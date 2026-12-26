@@ -22,10 +22,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -52,7 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
 import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.StatsSummary
 import com.muaraai.sonora.ui.components.FilterPill
@@ -78,7 +84,10 @@ fun StatsScreen(
     onSaveBitmapToGallery: (Bitmap, ShareCardFormat) -> Unit,
     onOpenTimezoneSettings: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    artworkByTrackId: Map<String, String?> = emptyMap(),
+    selectedSourceFilter: StatsSourceFilter = StatsSourceFilter.ALL,
+    onSelectSourceFilter: (StatsSourceFilter) -> Unit = {}
 ) {
     val palette = SonoraTheme.colors
     var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
@@ -87,8 +96,9 @@ fun StatsScreen(
     var showDataOnCard by remember { mutableStateOf(true) }
     var showIdOnCard by remember { mutableStateOf(true) }
     var topTracksCount by remember { mutableStateOf(5) }
+    var visualSeed by remember { mutableStateOf(0) }
 
-    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId, visualSeed) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
@@ -102,7 +112,8 @@ fun StatsScreen(
                     dataUsageLabel = cardDataLabel,
                     topTracksCount = topTracksCount,
                     avatarPath = avatarUri.ifBlank { null },
-                    userIdLabel = cardIdLabel
+                    userIdLabel = cardIdLabel,
+                    visualSeed = visualSeed
                 )
             }.getOrNull()
         }
@@ -162,7 +173,7 @@ fun StatsScreen(
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 16.dp)
+                modifier = Modifier.padding(bottom = 10.dp)
             ) {
                 items(StatsPeriod.entries) { period ->
                     FilterPill(
@@ -171,6 +182,17 @@ fun StatsScreen(
                         onClick = { onSelectPeriod(period) }
                     )
                 }
+            }
+        }
+
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SonoraSegmentedControl(
+                    options = StatsSourceFilter.entries,
+                    selected = selectedSourceFilter,
+                    labelFor = { it.label },
+                    onSelect = onSelectSourceFilter
+                )
             }
         }
 
@@ -299,11 +321,13 @@ fun StatsScreen(
                 )
             }
             itemsIndexed(summary.topTracks, key = { _, stat -> "tr_${stat.key}" }) { idx, stat ->
+                val playsText = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays"
                 StatRankRow(
                     rank = idx + 1,
                     title = stat.title,
-                    subtitle = stat.subtitle,
-                    trailing = StatsAggregator.formatDurationHuman(stat.listenedMs)
+                    subtitle = "${stat.subtitle} · $playsText",
+                    trailing = StatsAggregator.formatDurationHuman(stat.listenedMs),
+                    artworkUri = artworkByTrackId[stat.key]
                 )
             }
         }
@@ -349,9 +373,10 @@ fun StatsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.surface)
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -366,13 +391,24 @@ fun StatsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text
                     )
-                    TextButton(
-                        onClick = {
-                            previewBitmap = null
-                            previewFormat = null
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { visualSeed = (visualSeed + 1) % 4 }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Change card style",
+                                tint = palette.accent
+                            )
                         }
-                    ) {
-                        Text("Close", color = palette.muted)
+                        TextButton(
+                            onClick = {
+                                previewBitmap = null
+                                previewFormat = null
+                            }
+                        ) {
+                            Text("Close", color = palette.muted)
+                        }
                     }
                 }
 
@@ -389,7 +425,7 @@ fun StatsScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .heightIn(max = 340.dp)
                         .aspectRatio(animatedRatio)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.bg),
@@ -412,6 +448,13 @@ fun StatsScreen(
                         )
                     }
                 }
+
+                SonoraSegmentedControl(
+                    options = StatsSourceFilter.entries,
+                    selected = selectedSourceFilter,
+                    labelFor = { it.label },
+                    onSelect = onSelectSourceFilter
+                )
 
                 SonoraSegmentedControl(
                     options = ShareCardFormat.entries,
@@ -529,7 +572,8 @@ private fun StatRankRow(
     rank: Int,
     title: String,
     subtitle: String,
-    trailing: String
+    trailing: String,
+    artworkUri: String? = null
 ) {
     val palette = SonoraTheme.colors
     Row(
@@ -544,6 +588,29 @@ private fun StatRankRow(
             style = SonoraTheme.monoStyle,
             color = palette.accent
         )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.surfaceAlt),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!artworkUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = artworkUri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = palette.muted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

@@ -67,6 +67,7 @@ import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.data.update.AppUpdateInfo
 import com.muaraai.sonora.data.update.UpdateChecker
 import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.LyricsResult
@@ -137,6 +138,7 @@ private fun SonoraRoot(
     var isLoadingLyrics by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
     var statsPeriod by remember { mutableStateOf(StatsPeriod.THIS_WEEK) }
+    var statsSourceFilter by remember { mutableStateOf(StatsSourceFilter.ALL) }
 
     var searchQuery by remember { mutableStateOf("") }
     var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -435,12 +437,16 @@ private fun SonoraRoot(
     val zoneId = remember(prefs.timezoneId) {
         runCatching { ZoneId.of(prefs.timezoneId) }.getOrDefault(ZoneId.systemDefault())
     }
-    val statsSummary = remember(listeningEvents, statsPeriod, zoneId) {
+    val statsSummary = remember(listeningEvents, statsPeriod, zoneId, statsSourceFilter) {
         StatsAggregator.aggregate(
             events = listeningEvents,
             period = statsPeriod,
-            zoneId = zoneId
+            zoneId = zoneId,
+            sourceFilter = statsSourceFilter
         )
+    }
+    val artworkByTrackId = remember(allTracks) {
+        allTracks.associate { it.id to it.artworkUri }
     }
 
     val palette = SonoraTheme.colors
@@ -536,6 +542,9 @@ private fun SonoraRoot(
                         userNumberId = prefs.userNumberId,
                         selectedPeriod = statsPeriod,
                         onSelectPeriod = { statsPeriod = it },
+                        artworkByTrackId = artworkByTrackId,
+                        selectedSourceFilter = statsSourceFilter,
+                        onSelectSourceFilter = { statsSourceFilter = it },
                         onShareBitmap = { bitmap, format ->
                             scope.launch {
                                 ShareCardRenderer.shareBitmap(context, bitmap, format)

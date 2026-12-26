@@ -136,7 +136,8 @@ object ShareCardRenderer {
         dataUsageLabel: String? = null,
         topTracksCount: Int = 5,
         avatarPath: String? = null,
-        userIdLabel: String? = null
+        userIdLabel: String? = null,
+        visualSeed: Int = 0
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -154,6 +155,7 @@ object ShareCardRenderer {
             strokeWidth = 3f
         }
         canvas.drawRoundRect(cardRect, 40f, 40f, surfacePaint)
+        drawCardBackdrop(canvas, cardRect, visualSeed)
         canvas.drawRoundRect(cardRect, 40f, 40f, borderPaint)
 
         val iconLeft = margin + 56f
@@ -298,7 +300,9 @@ object ShareCardRenderer {
         shownTracks.forEachIndexed { idx, stat ->
             val rawTitle = "${idx + 1}. ${stat.title}"
             val title = TextUtils.ellipsize(rawTitle, titleMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
-            val sub = TextUtils.ellipsize(stat.subtitle, subMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
+            val playsLabel = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays"
+            val subRaw = "${stat.subtitle} · $playsLabel"
+            val sub = TextUtils.ellipsize(subRaw, subMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
             canvas.drawText(title, iconLeft, rowY, rowTitlePaint)
             canvas.drawText(sub, iconLeft + 34f, rowY + subOffset, rowSubPaint)
             canvas.drawText(
@@ -323,6 +327,92 @@ object ShareCardRenderer {
         canvas.drawText(WATERMARK, w / 2f, h - margin - 44f, watermarkPaint)
 
         return bitmap
+    }
+
+    private fun drawCardBackdrop(canvas: Canvas, cardRect: RectF, seed: Int) {
+        val clipPath = Path().apply {
+            addRoundRect(cardRect, 40f, 40f, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clipPath)
+        val style = ((seed % 4) + 4) % 4
+        val rng = java.util.Random(seed.toLong() * 2654435761L + 17L)
+        when (style) {
+            0 -> {
+                // Acoustic rings radiating softly from upper-right corner.
+                val cx = cardRect.right - 80f
+                val cy = cardRect.top + 180f + rng.nextInt(120)
+                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3f
+                }
+                for (i in 1..6) {
+                    ringPaint.color = if (i % 2 == 0) COLOR_ACCENT else COLOR_BORDER
+                    ringPaint.alpha = (38 - i * 4).coerceAtLeast(10)
+                    canvas.drawCircle(cx, cy, i * 115f, ringPaint)
+                }
+            }
+            1 -> {
+                // Matte equalizer bars along bottom-right edge.
+                val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+                val barW = 24f
+                val gap = 14f
+                val count = 14
+                var x = cardRect.right - 56f - count * (barW + gap)
+                for (i in 0 until count) {
+                    val h = 70f + rng.nextFloat() * 240f
+                    barPaint.alpha = 14 + rng.nextInt(24)
+                    canvas.drawRoundRect(
+                        RectF(x, cardRect.bottom - h, x + barW, cardRect.bottom + 20f),
+                        10f,
+                        10f,
+                        barPaint
+                    )
+                    x += barW + gap
+                }
+            }
+            2 -> {
+                // Diagonal topographic bands.
+                val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 42f
+                }
+                for (i in 0..5) {
+                    bandPaint.color = if (i % 2 == 0) COLOR_SURFACE_ALT else COLOR_ACCENT
+                    bandPaint.alpha = if (i % 2 == 0) 95 else 20
+                    val offset = i * 120f + rng.nextInt(40)
+                    canvas.drawLine(
+                        cardRect.left + offset - 200f,
+                        cardRect.top - 40f,
+                        cardRect.right + 120f,
+                        cardRect.top + offset + 380f,
+                        bandPaint
+                    )
+                }
+            }
+            else -> {
+                // Ordered dot matrix fading from top-right.
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val step = 56f
+                var y = cardRect.top + 36f
+                while (y < cardRect.top + cardRect.height() * 0.55f) {
+                    var x = cardRect.left + cardRect.width() * 0.35f
+                    while (x < cardRect.right - 24f) {
+                        val dx = (x - cardRect.right) / cardRect.width()
+                        val dy = (y - cardRect.top) / cardRect.height()
+                        val alpha = ((1f - (dx * dx + dy * dy) * 2.2f) * 44f).toInt().coerceIn(0, 44)
+                        if (alpha > 4) {
+                            dotPaint.color = if (rng.nextInt(5) == 0) COLOR_ACCENT else COLOR_BORDER
+                            dotPaint.alpha = alpha
+                            canvas.drawCircle(x, y, 5f, dotPaint)
+                        }
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
+        canvas.restore()
     }
 
     private fun drawCircularAvatar(canvas: Canvas, path: String, left: Float, top: Float, size: Float) {

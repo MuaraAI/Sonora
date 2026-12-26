@@ -13,6 +13,12 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
+enum class StatsSourceFilter(val label: String) {
+    ALL("All"),
+    YOUTUBE("YouTube"),
+    LOCAL("Local")
+}
+
 object StatsAggregator {
 
     fun aggregate(
@@ -20,7 +26,8 @@ object StatsAggregator {
         period: StatsPeriod,
         zoneId: ZoneId,
         now: Instant = Instant.now(),
-        topLimit: Int = 5
+        topLimit: Int = 5,
+        sourceFilter: StatsSourceFilter = StatsSourceFilter.ALL
     ): StatsSummary {
         val nowLocalDate = now.atZone(zoneId).toLocalDate()
         val windowStartDate: LocalDate? = when (period) {
@@ -32,6 +39,11 @@ object StatsAggregator {
 
         val filtered = events.filter { event ->
             if (event.listenedMs <= 0L) return@filter false
+            when (sourceFilter) {
+                StatsSourceFilter.LOCAL -> if (event.source != TrackSource.LOCAL) return@filter false
+                StatsSourceFilter.YOUTUBE -> if (event.source != TrackSource.YOUTUBE) return@filter false
+                StatsSourceFilter.ALL -> Unit
+            }
             if (windowStartDate == null) return@filter true
             val eventDate = Instant.ofEpochMilli(event.startedAtEpochMs).atZone(zoneId).toLocalDate()
             !eventDate.isBefore(windowStartDate) && !eventDate.isAfter(nowLocalDate)
