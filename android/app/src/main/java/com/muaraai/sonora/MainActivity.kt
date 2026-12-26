@@ -109,6 +109,8 @@ private fun SonoraRoot(
 
     var searchQuery by remember { mutableStateOf("") }
     var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var popularTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var isLoadingPopular by remember { mutableStateOf(false) }
     var isSearchingYt by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
 
@@ -222,6 +224,10 @@ private fun SonoraRoot(
             "error: ${err.message ?: err::class.java.simpleName}"
         }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+        isLoadingPopular = true
+        container.searchRepository.searchYouTube("top music hits indonesia", limit = 10)
+            .onSuccess { popularTracks = it }
+        isLoadingPopular = false
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
             if (update != null && update.versionTag != prefs.dismissedUpdateTag) {
                 availableUpdate = update
@@ -441,11 +447,19 @@ private fun SonoraRoot(
                     when (activeTab) {
                         SonoraTab.HOME -> HomeScreen(
                             recentTracks = recentTracks,
+                            popularTracks = popularTracks,
+                            isLoadingPopular = isLoadingPopular,
                             downloadsCount = downloadTracks.size,
                             localCount = localTracks.size,
                             currentTrackId = playbackState.currentTrack?.id,
                             onPlayTrack = container.playbackController::playTrack,
                             onPlayNext = container.playbackController::playNext,
+                            onDownloadTrack = { track ->
+                                scope.launch {
+                                    container.downloadRepository.enqueue(track)
+                                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
+                                }
+                            },
                             onOpenDownloads = {
                                 libraryFilter = LibraryFilter.DOWNLOADS
                                 activeTab = SonoraTab.LIBRARY

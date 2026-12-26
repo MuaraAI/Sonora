@@ -2,6 +2,17 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.2] - 2026-12-26
+
+### Added
+- Home discovery sections (`Artists` strip and `Popular on YouTube` via Mediora) and Search quick category chips.
+- Smart local audio scan filters (skip tracks shorter than 60s, files smaller than 100 KB, excluded folders, auto-skip WhatsApp/Ringtones/Alarms).
+- Live stats checkpointing (updates on pause and when opening Stats) and Share Card preview dialog before sharing.
+- Profile display name in Settings (shown on Wrapped share cards) and AES-256-GCM encrypted backup/restore (`.sonora`).
+
+### Fixed
+- `libmediora.so` dynamic SONAME linking (`DT_NEEDED`), double status-bar top inset, and `FileProvider` `ClipData` permissions when sharing PNG cards.
+
 ## [0.0.1] - 2026-12-26
 
 ### Added

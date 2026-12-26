@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,8 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
+
+private val DISCOVERY_CHIPS = listOf(
+    "Top Hits Indonesia",
+    "Pop",
+    "Lo-Fi",
+    "Chill",
+    "Acoustic",
+    "Rock",
+    "Jazz",
+    "EDM"
+)
 
 @Composable
 fun SearchScreen(
@@ -106,10 +119,28 @@ fun SearchScreen(
         ) {
             if (query.isBlank()) {
                 item {
+                    Text(
+                        text = "Browse YouTube",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(DISCOVERY_CHIPS) { chip ->
+                            FilterPill(
+                                label = chip,
+                                selected = false,
+                                onClick = { onQueryChange(chip) }
+                            )
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 32.dp),
+                            .padding(horizontal = 16.dp, vertical = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
@@ -118,7 +149,7 @@ fun SearchScreen(
                             color = palette.text
                         )
                         Text(
-                            text = "Type to filter your MP3/offline files and search YouTube via Mediora.",
+                            text = "Tap a category above or type to search your offline files and YouTube via Mediora.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.muted
                         )

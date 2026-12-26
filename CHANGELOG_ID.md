@@ -2,6 +2,17 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.2] - 2026-12-26
+
+### Ditambahkan
+- Bagian discovery di Home (strip `Artists` dan `Popular on YouTube` via Mediora) serta chip kategori cepat di Search.
+- Filter pemindaian audio lokal (lewati track < 60 detik, file < 100 KB, folder dikecualikan, auto-skip WhatsApp/Ringtones/Alarms).
+- Checkpoint statistik langsung (update saat pause dan saat membuka Stats) serta dialog preview Share Card sebelum dibagikan.
+- Nama profil di Settings (tampil di kartu share Wrapped) serta backup/restore terenkripsi AES-256-GCM (`.sonora`).
+
+### Diperbaiki
+- Linking dinamis `libmediora.so` (`DT_NEEDED`), double inset status bar atas, dan izin `ClipData` `FileProvider` saat share PNG.
+
 ## [0.0.1] - 2026-12-26
 
 ### Ditambahkan

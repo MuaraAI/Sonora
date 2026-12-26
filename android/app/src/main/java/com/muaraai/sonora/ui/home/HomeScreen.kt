@@ -42,11 +42,14 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 @Composable
 fun HomeScreen(
     recentTracks: List<Track>,
+    popularTracks: List<Track>,
+    isLoadingPopular: Boolean,
     downloadsCount: Int,
     localCount: Int,
     currentTrackId: String?,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocal: () -> Unit,
     onOpenStats: () -> Unit,
@@ -117,12 +120,12 @@ fun HomeScreen(
             }
         }
 
-        if (recentTracks.isEmpty()) {
+        if (recentTracks.isEmpty() && popularTracks.isEmpty() && !isLoadingPopular) {
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 48.dp),
+                        .padding(horizontal = 16.dp, vertical = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
@@ -137,7 +140,9 @@ fun HomeScreen(
                     )
                 }
             }
-        } else {
+        }
+
+        if (recentTracks.isNotEmpty()) {
             item {
                 Text(
                     text = "Continue listening",
@@ -157,7 +162,86 @@ fun HomeScreen(
                     }
                 }
             }
+        }
 
+        val knownArtists = (recentTracks + popularTracks)
+            .map { it.artist }
+            .filter { it.isNotBlank() && it != "Unknown Artist" && it != "Local Folder" }
+            .distinct()
+            .take(10)
+
+        if (knownArtists.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Artists",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(knownArtists, key = { "art_$it" }) { artist ->
+                        val artistTracks = (recentTracks + popularTracks).filter { it.artist == artist }
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .clickable {
+                                    artistTracks.firstOrNull()?.let { first ->
+                                        onPlayTrack(first, artistTracks)
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(palette.surfaceAlt),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = artist.first().uppercaseChar().toString(),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = palette.accent
+                                )
+                            }
+                            Text(
+                                text = artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (popularTracks.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Popular on YouTube",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+            }
+            items(popularTracks, key = { "pop_${it.id}" }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlaying = track.id == currentTrackId,
+                    onClick = { onPlayTrack(track, popularTracks) },
+                    onPlayNext = { onPlayNext(track) },
+                    onDownloadClick = { onDownloadTrack(track) }
+                )
+            }
+        }
+
+        if (recentTracks.isNotEmpty()) {
             item {
                 Text(
                     text = "Recently played",
@@ -166,7 +250,6 @@ fun HomeScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
                 )
             }
-
             items(recentTracks, key = { "recent_${it.id}" }) { track ->
                 TrackRow(
                     track = track,

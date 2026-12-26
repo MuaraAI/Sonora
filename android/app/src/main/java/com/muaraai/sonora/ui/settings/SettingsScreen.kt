@@ -112,24 +112,24 @@ fun SettingsScreen(
                 text = "Profile",
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
             )
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = nameDraft,
                     onValueChange = { nameDraft = it.take(40) },
-                    placeholder = { Text("Your display name", color = palette.muted) },
+                    label = { Text("Display name") },
+                    placeholder = { Text("Your name", color = palette.muted) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
                 FilterPill(
-                    label = "Save",
+                    label = "Save profile",
                     selected = true,
                     onClick = { onSaveDisplayName(nameDraft) }
                 )
