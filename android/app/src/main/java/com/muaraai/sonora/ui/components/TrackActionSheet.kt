@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,9 +65,12 @@ fun TrackActionSheet(
     onDownload: (Track) -> Unit,
     onEditMetadata: (Track, String, String, String?) -> Unit,
     onPickCustomCover: (Track) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCancelDownload: ((Track) -> Unit)? = null
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
+    val activeDownload = LocalActiveDownloads.current[track.id]
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
 
@@ -178,6 +182,55 @@ fun TrackActionSheet(
                     iconTint = palette.accent,
                     onClick = onDismiss
                 )
+            } else if (activeDownload?.isActive == true) {
+                val pct = activeDownload.percent
+                val label = if (pct in 0..100) {
+                    "${strings.downloading}... $pct%"
+                } else {
+                    strings.preparingDownload
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onCancelDownload?.invoke(track)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (pct in 0..100) {
+                        CircularProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.size(22.dp),
+                            color = palette.accent,
+                            trackColor = palette.surfaceAlt,
+                            strokeWidth = 2.2.dp
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = palette.accent,
+                            trackColor = palette.surfaceAlt,
+                            strokeWidth = 2.2.dp
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.accent
+                        )
+                        if (onCancelDownload != null) {
+                            Text(
+                                text = strings.cancelDownload,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted
+                            )
+                        }
+                    }
+                }
             } else if (!track.isOfflineAvailable) {
                 ActionRow(
                     icon = Icons.Rounded.Download,

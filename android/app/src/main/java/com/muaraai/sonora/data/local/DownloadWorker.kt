@@ -71,6 +71,7 @@ class DownloadWorker(
             conn.inputStream.use { input ->
                 FileOutputStream(part, validResume).use { output ->
                     val buffer = ByteArray(16 * 1024)
+                    var lastReportedPct = -1
                     while (true) {
                         if (isStopped) {
                             conn.disconnect()
@@ -88,7 +89,10 @@ class DownloadWorker(
                         output.write(buffer, 0, read)
                         if (totalExpected > 0L) {
                             val pct = ((downloaded * 100L) / totalExpected).toInt().coerceIn(0, 100)
-                            setProgress(workDataOf(KEY_PROGRESS to pct))
+                            if (pct != lastReportedPct) {
+                                lastReportedPct = pct
+                                setProgress(workDataOf(KEY_PROGRESS to pct))
+                            }
                         }
                     }
                     output.flush()

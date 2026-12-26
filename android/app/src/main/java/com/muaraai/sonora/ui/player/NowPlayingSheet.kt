@@ -95,6 +95,7 @@ import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.playback.RepeatMode
+import com.muaraai.sonora.ui.components.LocalActiveDownloads
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import java.util.Locale
 
@@ -117,10 +118,13 @@ fun NowPlayingSheet(
     onAddToPlaylist: (Long, Track) -> Unit,
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
     onOpenLyrics: () -> Unit,
-    onOpenQueue: () -> Unit
+    onOpenQueue: () -> Unit,
+    onCancelDownload: ((Track) -> Unit)? = null
 ) {
     val track = state.currentTrack ?: return
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
+    val activeDownload = LocalActiveDownloads.current[track.id]
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -313,22 +317,69 @@ fun NowPlayingSheet(
                             tint = if (track.isLiked) palette.accent else palette.text
                         )
                     }
-                    if (track.isDownloaded) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Downloaded offline",
-                            tint = palette.accent,
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp)
-                                .size(22.dp)
-                        )
-                    } else if (!track.isOfflineAvailable) {
-                        IconButton(onClick = { onDownload(track) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = "Download offline",
-                                tint = palette.text
+                    val dlState = when {
+                        track.isDownloaded -> 2
+                        activeDownload?.isActive == true -> 1
+                        !track.isOfflineAvailable -> 0
+                        else -> -1
+                    }
+                    AnimatedContent(
+                        targetState = dlState,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                        label = "nowPlayingDownloadState"
+                    ) { target ->
+                        when (target) {
+                            2 -> Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Downloaded offline",
+                                tint = palette.accent,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp)
+                                    .size(22.dp)
                             )
+                            1 -> {
+                                val pct = activeDownload?.percent ?: -1
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(enabled = onCancelDownload != null) {
+                                            onCancelDownload?.invoke(track)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (pct in 0..100) {
+                                        CircularProgressIndicator(
+                                            progress = { pct / 100f },
+                                            modifier = Modifier.size(20.dp),
+                                            color = palette.accent,
+                                            trackColor = palette.surfaceAlt,
+                                            strokeWidth = 2.2.dp
+                                        )
+                                        Text(
+                                            text = "$pct%",
+                                            style = SonoraTheme.monoStyle,
+                                            color = palette.accent
+                                        )
+                                    } else {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = palette.accent,
+                                            trackColor = palette.surfaceAlt,
+                                            strokeWidth = 2.2.dp
+                                        )
+                                    }
+                                }
+                            }
+                            0 -> IconButton(onClick = { onDownload(track) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Download offline",
+                                    tint = palette.text
+                                )
+                            }
+                            else -> Unit
                         }
                     }
                 }

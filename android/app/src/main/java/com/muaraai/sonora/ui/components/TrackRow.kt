@@ -1,5 +1,10 @@
 package com.muaraai.sonora.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -20,6 +25,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,9 +44,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.muaraai.sonora.data.local.DownloadTaskProgress
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.theme.SonoraTheme
+
+val LocalActiveDownloads = compositionLocalOf<Map<String, DownloadTaskProgress>> { emptyMap() }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -125,13 +135,53 @@ fun TrackRow(
                 }
             }
 
-            if (track.isDownloaded) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Downloaded offline",
-                    tint = palette.accent,
-                    modifier = Modifier.size(18.dp)
-                )
+            val activeDownload = LocalActiveDownloads.current[track.id]
+            val badgeState = when {
+                track.isDownloaded -> 2
+                activeDownload?.isActive == true -> 1
+                else -> 0
+            }
+            AnimatedContent(
+                targetState = badgeState,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "trackDownloadBadge"
+            ) { state ->
+                when (state) {
+                    2 -> Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Downloaded offline",
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    1 -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val pct = activeDownload?.percent ?: -1
+                        if (pct in 0..100) {
+                            CircularProgressIndicator(
+                                progress = { pct / 100f },
+                                modifier = Modifier.size(16.dp),
+                                color = palette.accent,
+                                trackColor = palette.surfaceAlt,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "$pct%",
+                                style = SonoraTheme.monoStyle,
+                                color = palette.accent
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = palette.accent,
+                                trackColor = palette.surfaceAlt,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
             }
 
             if (onToggleLike != null) {

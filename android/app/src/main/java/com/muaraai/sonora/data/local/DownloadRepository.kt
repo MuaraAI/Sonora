@@ -5,14 +5,27 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.muaraai.sonora.data.db.TrackDao
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.model.toEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
+
+data class DownloadTaskProgress(
+    val trackId: String,
+    val state: WorkInfo.State,
+    val percent: Int = -1,
+    val error: String? = null
+) {
+    val isActive: Boolean
+        get() = state == WorkInfo.State.ENQUEUED || state == WorkInfo.State.RUNNING
+}
 
 class DownloadRepository(
     private val context: Context,
@@ -20,6 +33,34 @@ class DownloadRepository(
 ) {
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads").apply { mkdirs() }
+
+    fun observeAllDownloads(): Flow<Map<String, DownloadTaskProgress>> {
+        return WorkManager.getInstance(context)
+            .getWorkInfosByTagFlow(TAG_ALL_DOWNLOADS)
+            .map { infos ->
+                val result = LinkedHashMap<String, DownloadTaskProgress>()
+                for (info in infos) {
+                    val trackId = info.tags
+                        .firstOrNull { it.startsWith(TAG_TRACK_PREFIX) }
+                        ?.removePrefix(TAG_TRACK_PREFIX)
+                        ?: continue
+                    val percent = info.progress.getInt(DownloadWorker.KEY_PROGRESS, -1)
+                    val error = info.outputData.getString(DownloadWorker.KEY_ERROR)
+                    val next = DownloadTaskProgress(
+                        trackId = trackId,
+                        state = info.state,
+                        percent = if (percent in 0..100) percent else -1,
+                        error = error
+                    )
+                    // Keep active work over older finished entries for the same trackId.
+                    val existing = result[trackId]
+                    if (existing == null || next.isActive || !existing.isActive) {
+                        result[trackId] = next
+                    }
+                }
+                result
+            }
+    }
 
     suspend fun enqueue(track: Track) = withContext(Dispatchers.IO) {
         trackDao.upsert(track.toEntity())
@@ -30,6 +71,7 @@ class DownloadRepository(
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
             )
+            .addTag(TAG_ALL_DOWNLOADS)
             .addTag(workTagFor(track.id))
             .build()
 
@@ -73,5 +115,10 @@ class DownloadRepository(
     }
 
     private fun uniqueNameFor(trackId: String): String = "sonora_dl_$trackId"
-    private fun workTagFor(trackId: String): String = "dl:$trackId"
+    private fun workTagFor(trackId: String): String = "$TAG_TRACK_PREFIX$trackId"
+
+    companion object {
+        const val TAG_ALL_DOWNLOADS = "sonora_download"
+        private const val TAG_TRACK_PREFIX = "dl:"
+    }
 }

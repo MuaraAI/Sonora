@@ -72,7 +72,14 @@ data class SonoraStrings(
     val cancel: String,
     val update: String,
     val later: String,
-    val updateAvailable: (String) -> String
+    val updateAvailable: (String) -> String,
+    val downloading: String,
+    val preparingDownload: String,
+    val downloadStarted: (String) -> String,
+    val downloadComplete: (String) -> String,
+    val downloadFailed: (String) -> String,
+    val downloadCancelled: String,
+    val cancelDownload: String
 )
 
 val EnStrings = SonoraStrings(
@@ -138,7 +145,14 @@ val EnStrings = SonoraStrings(
     cancel = "Cancel",
     update = "Update",
     later = "Later",
-    updateAvailable = { "Update available ($it)" }
+    updateAvailable = { "Update available ($it)" },
+    downloading = "Downloading",
+    preparingDownload = "Preparing download...",
+    downloadStarted = { "Downloading \"$it\"..." },
+    downloadComplete = { "Saved offline: $it" },
+    downloadFailed = { "Download failed: $it" },
+    downloadCancelled = "Download cancelled",
+    cancelDownload = "Cancel download"
 )
 
 val IdStrings = SonoraStrings(
@@ -204,7 +218,14 @@ val IdStrings = SonoraStrings(
     cancel = "Batal",
     update = "Perbarui",
     later = "Nanti",
-    updateAvailable = { "Pembaruan tersedia ($it)" }
+    updateAvailable = { "Pembaruan tersedia ($it)" },
+    downloading = "Mengunduh",
+    preparingDownload = "Menyiapkan unduhan...",
+    downloadStarted = { "Mengunduh \"$it\"..." },
+    downloadComplete = { "Tersimpan offline: $it" },
+    downloadFailed = { "Unduhan gagal: $it" },
+    downloadCancelled = "Unduhan dibatalkan",
+    cancelDownload = "Batalkan unduhan"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

@@ -42,6 +42,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.work.WorkInfo
 import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.backup.BackupManager
 import com.muaraai.sonora.data.db.PlaylistEntity
@@ -68,6 +70,7 @@ import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.LyricsResult
+import com.muaraai.sonora.ui.components.LocalActiveDownloads
 import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
 import com.muaraai.sonora.ui.components.SonoraTab
@@ -162,6 +165,10 @@ private fun SonoraRoot(
     val playlists by container.playlistRepository.observeAll().collectAsState(initial = emptyList())
     val listeningEvents by container.trackRepository.observeListeningEvents().collectAsState(initial = emptyList())
     val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
+    val allDownloadStates by container.downloadRepository.observeAllDownloads().collectAsState(initial = emptyMap())
+    val activeDownloads = remember(allDownloadStates) { allDownloadStates.filterValues { it.isActive } }
+    var previousActiveDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var trackTitleById by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val context = container.application
     val currentScanFilter = remember(prefs.minAudioDurationSec, prefs.minAudioSizeKb, prefs.excludedFolderUris) {
@@ -439,6 +446,43 @@ private fun SonoraRoot(
     val palette = SonoraTheme.colors
     val strings = SonoraTheme.strings
 
+    LaunchedEffect(allDownloadStates) {
+        val currentActive = allDownloadStates.filterValues { it.isActive }.keys
+        val finishedIds = previousActiveDownloadIds - currentActive
+        previousActiveDownloadIds = currentActive
+        if (finishedIds.isEmpty()) return@LaunchedEffect
+        for (id in finishedIds) {
+            val done = allDownloadStates[id] ?: continue
+            val title = trackTitleById[id] ?: allTracks.firstOrNull { it.id == id }?.title ?: id
+            when (done.state) {
+                WorkInfo.State.SUCCEEDED -> {
+                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                    snackbarHostState.showSnackbar(strings.downloadComplete(title))
+                }
+                WorkInfo.State.FAILED -> {
+                    snackbarHostState.showSnackbar(strings.downloadFailed(done.error ?: title))
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    val startDownload: (Track) -> Unit = { track ->
+        trackTitleById = trackTitleById + (track.id to track.title)
+        scope.launch {
+            container.downloadRepository.enqueue(track)
+            snackbarHostState.showSnackbar(strings.downloadStarted(track.title))
+        }
+    }
+
+    val cancelDownload: (Track) -> Unit = { track ->
+        container.downloadRepository.cancel(track.id)
+        scope.launch {
+            snackbarHostState.showSnackbar(strings.downloadCancelled)
+        }
+    }
+
+    CompositionLocalProvider(LocalActiveDownloads provides activeDownloads) {
     Scaffold(
         containerColor = palette.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -725,12 +769,7 @@ private fun SonoraRoot(
                                 currentTrackId = playbackState.currentTrack?.id,
                                 onPlayTrack = container.playbackController::playTrack,
                                 onPlayNext = container.playbackController::playNext,
-                                onDownloadTrack = { track ->
-                                    scope.launch {
-                                        container.downloadRepository.enqueue(track)
-                                        snackbarHostState.showSnackbar("Queued download: ${track.title}")
-                                    }
-                                },
+                                onDownloadTrack = startDownload,
                                 onToggleLike = toggleLike,
                                 onOpenTrackActions = { track -> actionSheetTrack = track },
                                 onOpenDownloads = {
@@ -772,12 +811,7 @@ private fun SonoraRoot(
                                 },
                                 onPlayTrack = container.playbackController::playTrack,
                                 onPlayNext = container.playbackController::playNext,
-                                onDownloadTrack = { track ->
-                                    scope.launch {
-                                        container.downloadRepository.enqueue(track)
-                                        snackbarHostState.showSnackbar("Queued download: ${track.title}")
-                                    }
-                                },
+                                onDownloadTrack = startDownload,
                                 onToggleLike = toggleLike,
                                 onOpenTrackActions = { track -> actionSheetTrack = track }
                             )
@@ -855,12 +889,8 @@ private fun SonoraRoot(
             onCycleSpeed = container.playbackController::cyclePlaybackSpeed,
             onCycleSleepTimer = container.playbackController::cycleSleepTimer,
             onToggleLike = toggleLike,
-            onDownload = { track ->
-                scope.launch {
-                    container.downloadRepository.enqueue(track)
-                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
-                }
-            },
+            onDownload = startDownload,
+            onCancelDownload = cancelDownload,
             onAddToPlaylist = { playlistId, track ->
                 scope.launch {
                     container.trackRepository.upsert(track)
@@ -965,12 +995,8 @@ private fun SonoraRoot(
                     snackbarHostState.showSnackbar("Added to \"$name\"")
                 }
             },
-            onDownload = { t ->
-                scope.launch {
-                    container.downloadRepository.enqueue(t)
-                    snackbarHostState.showSnackbar("Queued download: ${t.title}")
-                }
-            },
+            onDownload = startDownload,
+            onCancelDownload = cancelDownload,
             onEditMetadata = { t, title, artist, album ->
                 scope.launch {
                     val updated = container.trackRepository.updateTrackMetadata(
@@ -1054,5 +1080,6 @@ private fun SonoraRoot(
                 }
             }
         )
+    }
     }
 }
