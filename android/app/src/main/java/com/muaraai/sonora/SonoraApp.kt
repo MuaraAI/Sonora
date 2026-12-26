@@ -1,6 +1,12 @@
 package com.muaraai.sonora
 
 import android.app.Application
+import android.content.Context
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
 import com.muaraai.sonora.data.db.SonoraDatabase
 import com.muaraai.sonora.data.local.DownloadRepository
 import com.muaraai.sonora.data.local.FolderTreeScanner
@@ -32,12 +38,28 @@ class AppContainer(app: Application) {
     val playbackController: PlaybackController = PlaybackController(app, trackRepository)
 }
 
-class SonoraApp : Application() {
+class SonoraApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    override fun newImageLoader(context: Context): ImageLoader {
+        return ImageLoader.Builder(context)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.12)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(32L * 1024L * 1024L)
+                    .build()
+            }
+            .build()
     }
 }
