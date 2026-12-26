@@ -20,18 +20,18 @@ The current version is `0.0.11` (Apache-2.0). A desktop client is planned for v2
   <img src="assets/screenshots/09_share_card.png" alt="Wrapped Share Card preview" width="180" />
 </p>
 
-## Benchmarks (`v0.0.10` on `RMX2195`)
+## Benchmarks (`v0.0.11` on `RMX2195`)
 
 Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
 | Metric | Result |
 |---|---|
 | APK size (`arm64-v8a`) | **3.58 MB** (`3,582,751 bytes`) |
-| RAM usage (`TOTAL PSS`) | **~78.6 MB** (`80,467 KB`: Native `17 MB`, Dalvik `19 MB`, Graphics `16 MB`) |
-| Cold startup (`am start -W`, first post-install launch) | **2.94 s** (`2940 ms`) |
+| RAM usage (`TOTAL PSS`) | **~69.8 MB** (`71,438 KB`, down `-8.8 MB` / `-11.2%` from `v0.0.10`) |
+| Cold startup (`am start -W`, steady-state) | **1.75 s** (`1,748 ms`; first post-install launch `3.34 s` during initial ART dexopt) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Highlights (0.0.10)
+## Highlights (0.0.11)
 
 - Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube streaming.
 - 256 MB LRU `SimpleCache` for streaming, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, and estimated data usage tracker.
