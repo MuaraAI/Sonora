@@ -335,9 +335,9 @@ object ShareCardRenderer {
         }
         canvas.save()
         canvas.clipPath(clipPath)
-        val style = ((seed % 4) + 4) % 4
+        val pattern = ((seed % 4) + 4) % 4
         val rng = java.util.Random(seed.toLong() * 2654435761L + 17L)
-        when (style) {
+        when (pattern) {
             0 -> {
                 // Acoustic rings radiating softly from upper-right corner.
                 val cx = cardRect.right - 80f
