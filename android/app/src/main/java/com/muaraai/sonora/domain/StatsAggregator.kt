@@ -1,0 +1,123 @@
+package com.muaraai.sonora.domain
+
+import com.muaraai.sonora.data.db.ListeningEventEntity
+import com.muaraai.sonora.data.db.TrackSource
+import com.muaraai.sonora.domain.model.RankedStat
+import com.muaraai.sonora.domain.model.StatsPeriod
+import com.muaraai.sonora.domain.model.StatsSummary
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+
+object StatsAggregator {
+
+    fun aggregate(
+        events: List<ListeningEventEntity>,
+        period: StatsPeriod,
+        zoneId: ZoneId,
+        now: Instant = Instant.now(),
+        topLimit: Int = 5
+    ): StatsSummary {
+        val nowLocalDate = now.atZone(zoneId).toLocalDate()
+        val windowStartDate: LocalDate? = when (period) {
+            StatsPeriod.TODAY -> nowLocalDate
+            StatsPeriod.THIS_WEEK -> nowLocalDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            StatsPeriod.THIS_MONTH -> nowLocalDate.withDayOfMonth(1)
+            StatsPeriod.ALL_TIME -> null
+        }
+
+        val filtered = events.filter { event ->
+            if (event.listenedMs <= 0L) return@filter false
+            if (windowStartDate == null) return@filter true
+            val eventDate = Instant.ofEpochMilli(event.startedAtEpochMs).atZone(zoneId).toLocalDate()
+            !eventDate.isBefore(windowStartDate) && !eventDate.isAfter(nowLocalDate)
+        }
+
+        val totalMs = filtered.sumOf { it.listenedMs }
+        val localMs = filtered.filter { it.source == TrackSource.LOCAL }.sumOf { it.listenedMs }
+        val youtubeMs = filtered.filter { it.source == TrackSource.YOUTUBE }.sumOf { it.listenedMs }
+
+        val topTracks = filtered
+            .groupBy { it.trackId }
+            .map { (trackId, items) ->
+                val sample = items.first()
+                RankedStat(
+                    key = trackId,
+                    title = sample.trackTitle,
+                    subtitle = sample.artist,
+                    listenedMs = items.sumOf { it.listenedMs },
+                    playCount = items.size
+                )
+            }
+            .sortedByDescending { it.listenedMs }
+            .take(topLimit)
+
+        val topArtists = filtered
+            .groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            .map { (artist, items) ->
+                RankedStat(
+                    key = artist,
+                    title = artist,
+                    subtitle = "${items.size} plays",
+                    listenedMs = items.sumOf { it.listenedMs },
+                    playCount = items.size
+                )
+            }
+            .sortedByDescending { it.listenedMs }
+            .take(topLimit)
+
+        val activeDates = events
+            .filter { it.listenedMs > 0L }
+            .map { Instant.ofEpochMilli(it.startedAtEpochMs).atZone(zoneId).toLocalDate() }
+            .toSet()
+
+        val streakDays = computeStreak(activeDates, nowLocalDate)
+
+        return StatsSummary(
+            totalListenedMs = totalMs,
+            localMs = localMs,
+            youtubeMs = youtubeMs,
+            streakDays = streakDays,
+            topTracks = topTracks,
+            topArtists = topArtists,
+            zoneId = zoneId.id,
+            period = period
+        )
+    }
+
+    private fun computeStreak(activeDates: Set<LocalDate>, today: LocalDate): Int {
+        if (activeDates.isEmpty()) return 0
+        var cursor = when {
+            activeDates.contains(today) -> today
+            activeDates.contains(today.minusDays(1)) -> today.minusDays(1)
+            else -> return 0
+        }
+        var streak = 0
+        while (activeDates.contains(cursor)) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    fun formatDurationHuman(durationMs: Long): String {
+        val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return if (hours > 0L) "${hours}h ${minutes}m" else "${minutes}m"
+    }
+
+    fun formatTimerMono(durationMs: Long): String {
+        val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format("%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format("%d:%02d", minutes, seconds)
+        }
+    }
+}

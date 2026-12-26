@@ -1,0 +1,129 @@
+package com.muaraai.sonora.domain.repository
+
+import com.muaraai.sonora.data.db.HistoryDao
+import com.muaraai.sonora.data.db.ListeningEventDao
+import com.muaraai.sonora.data.db.ListeningEventEntity
+import com.muaraai.sonora.data.db.PlaybackHistoryEntity
+import com.muaraai.sonora.data.db.PlaylistDao
+import com.muaraai.sonora.data.db.PlaylistEntity
+import com.muaraai.sonora.data.db.TrackDao
+import com.muaraai.sonora.data.db.TrackSource
+import com.muaraai.sonora.data.local.MediaStoreScanner
+import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.domain.model.toDomain
+import com.muaraai.sonora.domain.model.toEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class TrackRepository(
+    private val trackDao: TrackDao,
+    private val historyDao: HistoryDao,
+    private val listeningEventDao: ListeningEventDao,
+    private val mediaStoreScanner: MediaStoreScanner
+) {
+    fun observeAll(): Flow<List<Track>> =
+        trackDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    fun observeLocal(): Flow<List<Track>> =
+        trackDao.observeLocal().map { list -> list.map { it.toDomain() } }
+
+    fun observeDownloads(): Flow<List<Track>> =
+        trackDao.observeDownloads().map { list -> list.map { it.toDomain() } }
+
+    fun observeRecent(limit: Int = 15): Flow<List<Track>> =
+        historyDao.observeRecentTracks(limit).map { list -> list.map { it.toDomain() } }
+
+    fun observeListeningEvents(): Flow<List<ListeningEventEntity>> =
+        listeningEventDao.observeAll()
+
+    suspend fun getById(id: String): Track? = trackDao.getById(id)?.toDomain()
+
+    suspend fun upsert(track: Track) {
+        trackDao.upsert(track.toEntity())
+    }
+
+    suspend fun saveHistory(trackId: String, positionMs: Long) {
+        historyDao.upsert(
+            PlaybackHistoryEntity(
+                trackId = trackId,
+                playedAt = System.currentTimeMillis(),
+                lastPositionMs = positionMs.coerceAtLeast(0L)
+            )
+        )
+    }
+
+    suspend fun recordListeningEvent(
+        track: Track,
+        startedAtEpochMs: Long,
+        listenedMs: Long
+    ) {
+        if (listenedMs < 1000L) return
+        listeningEventDao.insert(
+            ListeningEventEntity(
+                trackId = track.id,
+                trackTitle = track.title,
+                artist = track.artist,
+                source = track.source,
+                startedAtEpochMs = startedAtEpochMs,
+                listenedMs = listenedMs
+            )
+        )
+    }
+
+    suspend fun syncLocalMediaStore(): Int {
+        if (!mediaStoreScanner.hasAudioPermission()) return 0
+        val scanned = mediaStoreScanner.scanAudioTracks()
+        if (scanned.isNotEmpty()) {
+            trackDao.upsertAll(scanned)
+            trackDao.deleteMissingLocalTracks(scanned.map { it.id })
+        }
+        return scanned.size
+    }
+}
+
+class PlaylistRepository(private val playlistDao: PlaylistDao) {
+    fun observeAll(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
+
+    fun observeTracks(playlistId: Long): Flow<List<Track>> =
+        playlistDao.observeTracksForPlaylist(playlistId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun create(name: String): Long =
+        playlistDao.insert(PlaylistEntity(name = name.trim().ifBlank { "New Playlist" }))
+
+    suspend fun rename(id: Long, name: String) {
+        playlistDao.rename(id, name.trim().ifBlank { "Playlist" })
+    }
+
+    suspend fun delete(id: Long) {
+        playlistDao.delete(id)
+    }
+
+    suspend fun addTrack(playlistId: Long, trackId: String) {
+        playlistDao.addTrack(playlistId, trackId)
+    }
+
+    suspend fun removeTrack(playlistId: Long, trackId: String) {
+        playlistDao.removeTrack(playlistId, trackId)
+    }
+}
+
+class SearchRepository(private val trackDao: TrackDao) {
+    fun searchLocal(query: String): Flow<List<Track>> =
+        trackDao.search(query.trim()).map { list -> list.map { it.toDomain() } }
+
+    suspend fun searchYouTube(query: String, limit: Int = 15): Result<List<Track>> {
+        return MedioraBridge.searchYouTube(query, limit).map { items ->
+            items.map { item ->
+                Track(
+                    id = "yt:${item.id}",
+                    source = TrackSource.YOUTUBE,
+                    title = item.title,
+                    artist = item.author.ifBlank { "YouTube" },
+                    durationMs = item.durationSec * 1000L,
+                    artworkUri = item.thumbnailUrl
+                )
+            }
+        }
+    }
+}
