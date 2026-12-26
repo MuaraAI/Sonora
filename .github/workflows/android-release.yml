@@ -23,7 +23,13 @@ jobs:
           path: temp/yt-dlp-mora/mediora
 
       - name: Install Mora
-        run: curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
+        run: |
+          for i in 1 2 3; do
+            curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh && break
+            sleep 3
+          done
+          test -x "$HOME/.local/bin/mora"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Check & Test Bridge
         working-directory: sonora
@@ -48,7 +54,13 @@ jobs:
           path: temp/yt-dlp-mora/mediora
 
       - name: Install Mora
-        run: curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
+        run: |
+          for i in 1 2 3; do
+            curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh && break
+            sleep 3
+          done
+          test -x "$HOME/.local/bin/mora"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

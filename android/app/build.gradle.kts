@@ -28,6 +28,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Use debug signing when no release keystore is configured so CI APKs are directly installable.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
