@@ -379,6 +379,13 @@ private fun SonoraRoot(
             val generated = UserIdentityHelper.generateOfflineId()
             container.userPreferences.setUserIds(generated.numberId, generated.hashId)
         }
+        if (loadedPrefs.lastSeenVersionCode == 0) {
+            container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        } else if (loadedPrefs.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
+            showWhatsNewDialog = true
+        }
+        // Let the first Compose frame render smoothly before starting IO/network work.
+        delay(350L)
         val startupFilter = LocalScanFilter(
             minDurationSec = loadedPrefs.minAudioDurationSec,
             minSizeKb = loadedPrefs.minAudioSizeKb,
@@ -389,9 +396,6 @@ private fun SonoraRoot(
         )
         if (hasAudioPermission || loadedPrefs.localFolderUris.isNotEmpty()) {
             container.trackRepository.syncLocalMediaStore(loadedPrefs.localFolderUris, startupFilter)
-        }
-        medioraVersion = MedioraBridge.getVersion().getOrElse { err ->
-            "error: ${err.message ?: err::class.java.simpleName}"
         }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
         isLoadingPopular = true
@@ -405,11 +409,6 @@ private fun SonoraRoot(
         }
         popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         isLoadingPopular = false
-        if (loadedPrefs.lastSeenVersionCode == 0) {
-            container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
-        } else if (loadedPrefs.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
-            showWhatsNewDialog = true
-        }
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
             if (update != null && update.versionTag != loadedPrefs.dismissedUpdateTag) {
                 availableUpdate = update
@@ -892,6 +891,11 @@ private fun SonoraRoot(
                                 },
                                 onOpenSettings = {
                                     scope.launch {
+                                        if (medioraVersion == "checking...") {
+                                            medioraVersion = MedioraBridge.getVersion().getOrElse { err ->
+                                                "error: ${err.message ?: err::class.java.simpleName}"
+                                            }
+                                        }
                                         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
                                     }
                                     previousSubScreen = SubScreen.NONE
