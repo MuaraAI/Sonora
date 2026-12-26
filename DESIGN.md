@@ -56,4 +56,4 @@ Visual identity and UI direction for **Sonora**, a lightweight open-source nativ
 - Rendered offline on-device to PNG using Dark Theme tokens above:
   - Wrapped Stats Cards: `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), and `1:1` Square (`1080×1080`), supporting `Top 3` or `Top 5` tracks.
   - Lyric Quote Cards: `4:5` Portrait (`1080×1350`) generated from synced or plain lyrics in `LyricsSheet`.
-- Subtle footer watermark: `sonora.muaraai.com` · `github.com/MuaraAI/Sonora`.
+- Subtle footer watermark: `sonora.muaraai.com`.

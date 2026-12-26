@@ -355,7 +355,7 @@ fun StatsScreen(
 
         item {
             Text(
-                text = "Share cards include watermark: sonora.muaraai.com · github.com/MuaraAI/Sonora",
+                text = "Share cards include watermark: sonora.muaraai.com",
                 style = SonoraTheme.monoStyle,
                 color = palette.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)

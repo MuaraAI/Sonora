@@ -35,7 +35,7 @@
 - **User ID Offline**: Dibuat otomatis saat pertama install via 128-bit `SecureRandom` + `SHA-256` (Hash ID `SNR-XXXXXXXXXX` + Number ID 10 digit), ikut tersimpan di backup terenkripsi `.sonora`.
 - **Avatar Profil 1:1**: Pilih foto avatar di Settings (crop tengah 512px JPEG, batas input 12 MB), tampil bulat di Share Card.
 - **Statistik berbasis zona waktu**: Hanya mencatat durasi putar aktif untuk Today, This Week, This Month, dan All Time sesuai `ZoneId` pilihan (`Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`, dll.), lengkap dengan **jumlah putar per lagu**, **thumbnail cover**, dan filter sumber **All / YouTube / Local**.
-- **Wrapped Share Card**: Ekspor PNG offline dalam format `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), atau `1:1` Square (`1080×1080`), pilihan `Top 3` / `Top 5`, filter `All / YouTube / Local`, 4 motif latar generatif matte yang bisa diacak (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), dialog preview yang bisa di-scroll, toggle tampil/sembunyikan Data Usage dan User ID, simpan ke galeri (`Pictures/Sonora`), serta watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
+- **Wrapped Share Card**: Ekspor PNG offline dalam format `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), atau `1:1` Square (`1080×1080`), pilihan `Top 3` / `Top 5`, filter `All / YouTube / Local`, 4 motif latar generatif matte yang bisa diacak (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), dialog preview yang bisa di-scroll, toggle tampil/sembunyikan Data Usage dan User ID, simpan ke galeri (`Pictures/Sonora`), serta watermark `sonora.muaraai.com`.
 
 ## Settings, Backup, Update, dan Bahasa
 

@@ -35,7 +35,7 @@
 - **Offline User ID**: Generated once on first launch via 128-bit `SecureRandom` + `SHA-256` (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID), preserved across encrypted `.sonora` backups.
 - **1:1 Profile Avatar**: Pick a custom avatar in Settings (center-cropped 512px JPEG, 12 MB input cap), rendered circularly on Share Cards.
 - **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`), complete with per-track **play counts**, **cover artwork thumbnails**, and **All / YouTube / Local** source filter.
-- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` filter, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
+- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` filter, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com`.
 
 ## Settings, Backup, Updates, and i18n
 

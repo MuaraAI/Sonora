@@ -45,7 +45,7 @@ object ShareCardRenderer {
     private const val COLOR_MUTED = 0xFFA3A8B2.toInt()
     private const val COLOR_ACCENT = 0xFF2DC49A.toInt()
     private const val COLOR_BORDER = 0xFF3B4250.toInt()
-    private const val WATERMARK = "sonora.muaraai.com · github.com/MuaraAI/Sonora"
+    private const val WATERMARK = "sonora.muaraai.com"
 
     suspend fun renderAndShare(
         context: Context,
