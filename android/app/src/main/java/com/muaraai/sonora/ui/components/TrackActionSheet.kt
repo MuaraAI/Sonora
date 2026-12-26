@@ -327,7 +327,56 @@ fun TrackActionSheet(
             containerColor = palette.surface,
             title = { Text("Edit info & cover", color = palette.text) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surfaceAlt)
+                                .clickable { onPickCustomCover(track) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!track.artworkUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = track.artworkUri,
+                                    contentDescription = track.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(76.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "1:1 cover preview",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.text
+                            )
+                            TextButton(
+                                onClick = { onPickCustomCover(track) },
+                                modifier = Modifier.padding(0.dp)
+                            ) {
+                                Text("Choose 1:1 cover photo", color = palette.accent)
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = titleDraft,
                         onValueChange = { titleDraft = it.take(120) },
@@ -349,13 +398,6 @@ fun TrackActionSheet(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    TextButton(
-                        onClick = {
-                            onPickCustomCover(track)
-                        }
-                    ) {
-                        Text("Choose 1:1 cover photo", color = palette.accent)
-                    }
                 }
             },
             confirmButton = {

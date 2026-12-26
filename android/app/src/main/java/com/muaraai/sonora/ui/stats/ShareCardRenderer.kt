@@ -416,7 +416,7 @@ object ShareCardRenderer {
     }
 
     private fun drawCircularAvatar(canvas: Canvas, path: String, left: Float, top: Float, size: Float) {
-        val cleanPath = path.removePrefix("file://")
+        val cleanPath = path.removePrefix("file://").substringBefore('?')
         val bmp = runCatching { BitmapFactory.decodeFile(cleanPath) }.getOrNull() ?: return
         val shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         val matrix = Matrix().apply {

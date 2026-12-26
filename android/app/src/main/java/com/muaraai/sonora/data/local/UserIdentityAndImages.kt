@@ -105,7 +105,11 @@ object SquareImageHelper {
                 decoded.recycle()
             }
 
-            Uri.fromFile(destFile).toString()
+            Uri.fromFile(destFile)
+                .buildUpon()
+                .appendQueryParameter("v", System.currentTimeMillis().toString())
+                .build()
+                .toString()
         }
     }
 
