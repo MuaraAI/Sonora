@@ -249,7 +249,7 @@ private fun SonoraRoot(
             isSearchingYt = false
             return@LaunchedEffect
         }
-        delay(350L)
+        delay(120L)
         isSearchingYt = true
         searchError = null
         container.searchRepository.searchYouTube(trimmed)
@@ -483,6 +483,7 @@ private fun SonoraRoot(
                             query = searchQuery,
                             localResults = localSearchResults,
                             youtubeResults = youtubeResults,
+                            popularTracks = popularTracks,
                             isSearchingYouTube = isSearchingYt,
                             errorMessage = searchError,
                             currentTrackId = playbackState.currentTrack?.id,

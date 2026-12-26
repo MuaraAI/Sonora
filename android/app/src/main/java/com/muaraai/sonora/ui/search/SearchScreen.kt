@@ -47,6 +47,7 @@ fun SearchScreen(
     query: String,
     localResults: List<Track>,
     youtubeResults: List<Track>,
+    popularTracks: List<Track>,
     isSearchingYouTube: Boolean,
     errorMessage: String?,
     currentTrackId: String?,
@@ -137,22 +138,45 @@ fun SearchScreen(
                             )
                         }
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                }
+
+                if (popularTracks.isNotEmpty()) {
+                    item {
                         Text(
-                            text = "Local results show instantly",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.text
+                            text = "Popular right now",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = palette.text,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
                         )
-                        Text(
-                            text = "Tap a category above or type to search your offline files and YouTube via Mediora.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.muted
+                    }
+                    items(popularTracks, key = { "spop_${it.id}" }) { track ->
+                        TrackRow(
+                            track = track,
+                            isPlaying = track.id == currentTrackId,
+                            onClick = { onPlayTrack(track, popularTracks) },
+                            onPlayNext = { onPlayNext(track) },
+                            onDownloadClick = { onDownloadTrack(track) }
                         )
+                    }
+                } else {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Local results show instantly",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.text
+                            )
+                            Text(
+                                text = "Tap a category above or start typing to search offline files and YouTube.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.muted
+                            )
+                        }
                     }
                 }
             } else {
