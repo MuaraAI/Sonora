@@ -829,7 +829,8 @@ private fun SonoraRoot(
                                     onPlayTrack = container.playbackController::playTrack,
                                     onPlayNext = container.playbackController::playNext,
                                     onToggleLike = toggleLike,
-                                    onOpenTrackActions = { track -> actionSheetTrack = track }
+                                    onOpenTrackActions = { track -> actionSheetTrack = track },
+                                    playlistArtworkFlow = container.playlistRepository::observePreviewArtworks
                                 )
                             }
                         }
@@ -889,6 +890,21 @@ private fun SonoraRoot(
             errorMessage = lyricsError,
             positionMs = playbackState.positionMs,
             onSeek = container.playbackController::seekTo,
+            onShareQuote = { quoteText ->
+                val active = playbackState.currentTrack ?: return@LyricsSheet
+                scope.launch {
+                    val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        ShareCardRenderer.renderLyricQuoteBitmap(
+                            quoteText = quoteText,
+                            trackTitle = active.title,
+                            trackArtist = active.artist,
+                            displayName = prefs.displayName
+                        )
+                    }
+                    ShareCardRenderer.shareBitmap(context, bmp, ShareCardFormat.PORTRAIT)
+                        .onFailure { snackbarHostState.showSnackbar("Could not share quote card") }
+                }
+            },
             onDismiss = { showLyrics = false }
         )
     }

@@ -173,6 +173,9 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
     fun observeTracks(playlistId: Long): Flow<List<Track>> =
         playlistDao.observeTracksForPlaylist(playlistId).map { list -> list.map { it.toDomain() } }
 
+    fun observePreviewArtworks(playlistId: Long): Flow<List<String>> =
+        playlistDao.observePreviewArtworks(playlistId)
+
     suspend fun create(name: String): Long =
         playlistDao.insert(PlaylistEntity(name = name.trim().ifBlank { "New Playlist" }))
 

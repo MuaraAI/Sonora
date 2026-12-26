@@ -128,6 +128,14 @@ interface PlaylistDao {
     )
     fun observeTracksForPlaylist(playlistId: Long): Flow<List<TrackEntity>>
 
+    @Query(
+        "SELECT t.artworkUri FROM tracks t " +
+            "INNER JOIN playlist_tracks pt ON pt.trackId = t.id " +
+            "WHERE pt.playlistId = :playlistId AND t.artworkUri IS NOT NULL AND t.artworkUri != '' " +
+            "ORDER BY pt.position ASC LIMIT 4"
+    )
+    fun observePreviewArtworks(playlistId: Long): Flow<List<String>>
+
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun nextPosition(playlistId: Long): Int
 

@@ -68,6 +68,10 @@ class PlaybackController(
     private var queueGeneration = 0L
     private var preferredQuality: AudioQuality = AudioQuality.MEDIUM
     private var onEstimatedDataBytes: ((Long) -> Unit)? = null
+    private var prefetchedForTrackId: String? = null
+    private val prefetchedAudio = object : LinkedHashMap<String, com.muaraai.sonora.data.native.ExtractedAudio>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, com.muaraai.sonora.data.native.ExtractedAudio>?): Boolean = size > 4
+    }
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads")
 
@@ -501,19 +505,34 @@ class PlaybackController(
             }
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
-                val result = YouTubeClient.extractAudio(videoId, preferredQuality)
-                val extracted = result.getOrNull()
-                val streamUrl = extracted?.streamUrl
-                if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
-                    val detail = result.exceptionOrNull()?.message?.take(60)
+                val cached = synchronized(prefetchedAudio) { prefetchedAudio.remove(videoId) }
+                val extracted = if (cached != null) {
+                    cached
+                } else {
+                    val result = YouTubeClient.extractAudio(videoId, preferredQuality)
+                    val got = result.getOrNull()
+                    if (got == null) {
+                        val detail = result.exceptionOrNull()?.message?.take(60)
+                        _state.update {
+                            it.copy(
+                                isBuffering = false,
+                                errorMessage = if (!detail.isNullOrBlank()) {
+                                    "Stream error: $detail"
+                                } else {
+                                    "Could not load audio stream"
+                                }
+                            )
+                        }
+                        return
+                    }
+                    got
+                }
+                val streamUrl = extracted.streamUrl
+                if (streamUrl.isBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
                     _state.update {
                         it.copy(
                             isBuffering = false,
-                            errorMessage = if (!detail.isNullOrBlank()) {
-                                "Stream error: $detail"
-                            } else {
-                                "Could not load audio stream"
-                            }
+                            errorMessage = "Could not load audio stream"
                         )
                     }
                     return
@@ -587,14 +606,28 @@ class PlaybackController(
             while (true) {
                 val controller = mediaController
                 if (controller != null && controller.isPlaying) {
-                    _state.update {
-                        it.copy(
-                            positionMs = controller.currentPosition.coerceAtLeast(0L),
-                            durationMs = controller.duration.coerceAtLeast(0L)
-                        )
+                    val pos = controller.currentPosition.coerceAtLeast(0L)
+                    val dur = controller.duration.coerceAtLeast(0L)
+                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                    if (dur > 10_000L && pos >= (dur * 7) / 10) {
+                        maybePrefetchNext()
                     }
                 }
                 delay(500L)
+            }
+        }
+    }
+
+    private fun maybePrefetchNext() {
+        val current = queueManager.currentTrack ?: return
+        if (prefetchedForTrackId == current.id) return
+        val nextTrack = queueManager.items.getOrNull(queueManager.currentIndex + 1) ?: return
+        if (nextTrack.source != TrackSource.YOUTUBE || nextTrack.isDownloaded) return
+        val nextVid = nextTrack.id.removePrefix("yt:")
+        prefetchedForTrackId = current.id
+        scope.launch(Dispatchers.IO) {
+            YouTubeClient.extractAudio(nextVid, preferredQuality).onSuccess { audio ->
+                synchronized(prefetchedAudio) { prefetchedAudio[nextVid] = audio }
             }
         }
     }

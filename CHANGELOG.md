@@ -16,6 +16,10 @@ All notable changes to Sonora will be documented in this file.
 - 1:1 Profile Avatar picker in Settings (displayed circularly on Share Cards).
 - Offline unique User ID (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID) generated on first launch, preserved in encrypted `.sonora` backups, with show/hide toggle on Share Cards.
 - `4:5` Share Card format and `Top 3` / `Top 5` track count selector.
+- Lyric Quote Card (long-press any lyric line or tap Share in `LyricsSheet`).
+- Background next-track prefetch at 70% playback progress for faster transitions.
+- Auto-mosaic 2x2 playlist covers built from the first 4 track artworks.
+- `SHA256SUMS.txt` checksum file published alongside release APKs in GitHub Actions.
 
 ### Fixed
 - Chunked local track deletions per 500 IDs to avoid SQLite's 999 bind-parameter crash on API 26-29.

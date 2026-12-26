@@ -16,6 +16,10 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - Picker avatar profil 1:1 di Pengaturan (ikut tampil bulat di Share Card).
 - User ID unik offline (`SNR-XXXXXXXXXX` Hash ID + Number ID 10 digit) dibuat otomatis saat pertama install, ikut masuk backup terenkripsi `.sonora`, dengan toggle tampil/sembunyikan di Share Card.
 - Format Share Card `4:5` dan pilihan jumlah `Top 3` / `Top 5`.
+- Lyric Quote Card (tahan baris lirik atau tekan ikon Share di `LyricsSheet`).
+- Prefetch lagu berikutnya di background saat progres mencapai 70% agar transisi lebih cepat.
+- Cover playlist auto-mosaic 2x2 otomatis dari 4 artwork lagu pertama.
+- File checksum `SHA256SUMS.txt` ikut dipublikasikan di setiap rilis APK GitHub Actions.
 
 ### Diperbaiki
 - Chunk hapus track lokal per 500 ID untuk mencegah crash SQLite batas 999 parameter di API 26-29.

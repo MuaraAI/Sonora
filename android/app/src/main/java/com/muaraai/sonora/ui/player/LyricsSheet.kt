@@ -3,7 +3,9 @@ package com.muaraai.sonora.ui.player
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -36,7 +42,7 @@ import com.muaraai.sonora.domain.repository.LyricsResult
 import com.muaraai.sonora.ui.components.SonoraSkeletonBox
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LyricsSheet(
     trackTitle: String,
@@ -46,6 +52,7 @@ fun LyricsSheet(
     errorMessage: String?,
     positionMs: Long,
     onSeek: (Long) -> Unit,
+    onShareQuote: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = SonoraTheme.colors
@@ -91,6 +98,16 @@ fun LyricsSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
+                }
+                val shareable = lines.getOrNull(activeIdx)?.text ?: lines.firstOrNull()?.text
+                if (!shareable.isNullOrBlank()) {
+                    IconButton(onClick = { onShareQuote(shareable) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Share lyric quote",
+                            tint = palette.accent
+                        )
+                    }
                 }
             }
 
@@ -163,9 +180,10 @@ fun LyricsSheet(
                                         scaleY = scale
                                         transformOrigin = TransformOrigin(0f, 0.5f)
                                     }
-                                    .clickable(enabled = line.timestampMs != null) {
-                                        line.timestampMs?.let(onSeek)
-                                    }
+                                    .combinedClickable(
+                                        onClick = { line.timestampMs?.let(onSeek) },
+                                        onLongClick = { if (line.text.isNotBlank()) onShareQuote(line.text) }
+                                    )
                             )
                         }
                     }

@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.muaraai.sonora.data.db.PlaylistEntity
@@ -51,6 +52,9 @@ import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import androidx.compose.runtime.collectAsState
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -86,6 +90,7 @@ fun LibraryScreen(
     onPlayNext: (Track) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
     onOpenTrackActions: ((Track) -> Unit)? = null,
+    playlistArtworkFlow: (Long) -> Flow<List<String>> = { emptyFlow() },
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -229,20 +234,17 @@ fun LibraryScreen(
                 ) {
                     items(sortedPlaylists, key = { it.id }) { playlist ->
                         val pinned = pinnedPlaylistIds.contains(playlist.id)
+                        val covers by remember(playlist.id) { playlistArtworkFlow(playlist.id) }
+                            .collectAsState(initial = emptyList())
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.surface)
                                 .clickable { onOpenPlaylist(playlist) }
                                 .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(28.dp)
-                            )
+                            PlaylistMosaicCover(artworkUris = covers, size = 128.dp, modifier = Modifier.fillMaxWidth())
                             Text(
                                 text = playlist.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -264,6 +266,8 @@ fun LibraryScreen(
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(sortedPlaylists, key = { it.id }) { playlist ->
                         val pinned = pinnedPlaylistIds.contains(playlist.id)
+                        val covers by remember(playlist.id) { playlistArtworkFlow(playlist.id) }
+                            .collectAsState(initial = emptyList())
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -277,19 +281,7 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.surfaceAlt),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        tint = palette.accent
-                                    )
-                                }
+                                PlaylistMosaicCover(artworkUris = covers, size = 48.dp)
                                 Column {
                                     Text(
                                         text = playlist.name,
@@ -427,6 +419,53 @@ fun LibraryScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PlaylistMosaicCover(
+    artworkUris: List<String>,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val palette = SonoraTheme.colors
+    val unique = artworkUris.filter { it.isNotBlank() }.distinct()
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.surfaceAlt),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            unique.size >= 4 -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AsyncImage(model = unique[0], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
+                        AsyncImage(model = unique[1], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
+                    }
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AsyncImage(model = unique[2], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
+                        AsyncImage(model = unique[3], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
+                    }
+                }
+            }
+            unique.isNotEmpty() -> {
+                AsyncImage(
+                    model = unique.first(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = palette.accent
+                )
+            }
+        }
     }
 }
 

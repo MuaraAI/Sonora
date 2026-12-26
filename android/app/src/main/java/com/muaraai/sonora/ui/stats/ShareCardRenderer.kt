@@ -339,6 +339,91 @@ object ShareCardRenderer {
         bmp.recycle()
     }
 
+    fun renderLyricQuoteBitmap(
+        quoteText: String,
+        trackTitle: String,
+        trackArtist: String,
+        displayName: String = ""
+    ): Bitmap {
+        val w = 1080
+        val h = 1350
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(COLOR_BG)
+
+        val margin = 64f
+        val cardRect = RectF(margin, margin, w - margin, h - margin)
+        val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(cardRect, 40f, 40f, surfacePaint)
+        canvas.drawRoundRect(cardRect, 40f, 40f, borderPaint)
+
+        val left = margin + 64f
+        val top = margin + 64f
+        drawSonoraMark(canvas, left, top, 64f)
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 40f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("sonora", left + 84f, top + 46f, brandPaint)
+
+        // Subtle accent quote bar
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+        canvas.drawRoundRect(RectF(left, 360f, left + 8f, 640f), 4f, 4f, barPaint)
+
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 54f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val maxWidth = (w - margin * 2 - 164f).toInt().coerceAtLeast(400)
+        val layout = android.text.StaticLayout.Builder
+            .obtain(quoteText.trim().take(240), 0, quoteText.trim().take(240).length, quotePaint, maxWidth)
+            .setMaxLines(6)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        canvas.save()
+        canvas.translate(left + 34f, 368f)
+        layout.draw(canvas)
+        canvas.restore()
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            textSize = 36f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 30f
+            typeface = Typeface.SANS_SERIF
+        }
+        val titleWidth = w - margin * 2 - 128f
+        val safeTitle = TextUtils.ellipsize(trackTitle, titlePaint, titleWidth, TextUtils.TruncateAt.END).toString()
+        val safeArtist = TextUtils.ellipsize(
+            if (displayName.isNotBlank()) "$trackArtist · $displayName" else trackArtist,
+            artistPaint,
+            titleWidth,
+            TextUtils.TruncateAt.END
+        ).toString()
+        canvas.drawText(safeTitle, left, h - margin - 170f, titlePaint)
+        canvas.drawText(safeArtist, left, h - margin - 124f, artistPaint)
+
+        val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 24f
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
+        return bitmap
+    }
+
     private fun drawSonoraMark(canvas: Canvas, left: Float, top: Float, size: Float) {
         val box = RectF(left, top, left + size, top + size)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG }
