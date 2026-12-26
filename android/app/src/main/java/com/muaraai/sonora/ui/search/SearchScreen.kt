@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.components.TrackRow
+import com.muaraai.sonora.ui.components.TrackRowSkeleton
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 private val DISCOVERY_CATEGORIES = listOf(
@@ -293,6 +295,9 @@ fun SearchScreen(
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                     }
+                    if (youtubeResults.isEmpty()) {
+                        items(4) { TrackRowSkeleton() }
+                    }
                 }
                 if (!errorMessage.isNullOrBlank() && youtubeResults.isEmpty()) {
                     item {
@@ -324,7 +329,8 @@ fun SearchScreen(
                         onPlayNext = { onPlayNext(track) },
                         onDownloadClick = { onDownloadTrack(track) },
                         onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
-                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
+                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } },
+                        modifier = Modifier.alpha(if (isSearchingYouTube) 0.55f else 1f)
                     )
                 }
             }

@@ -1,5 +1,14 @@
 package com.muaraai.sonora.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -26,9 +35,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +51,7 @@ import coil3.compose.AsyncImage
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.ui.theme.SonoraTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun MiniPlayer(
@@ -51,12 +65,19 @@ fun MiniPlayer(
 ) {
     val track = state.currentTrack ?: return
     val palette = SonoraTheme.colors
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember(track.id) { Animatable(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val progress = if (state.durationMs > 0L) {
+    val rawProgress = if (state.durationMs > 0L) {
         (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val progress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(180),
+        label = "miniProgress"
+    )
 
     Box(
         modifier = modifier
@@ -67,18 +88,30 @@ fun MiniPlayer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer { translationX = dragOffset.value * 0.35f }
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.surfaceAlt)
                 .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                 .clickable(onClick = onExpand)
                 .pointerInput(track.id) {
-                    var dragTotal = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { dragTotal = 0f },
-                        onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                        onHorizontalDrag = { _, dragAmount ->
+                            scope.launch {
+                                dragOffset.snapTo((dragOffset.value + dragAmount).coerceIn(-180f, 180f))
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                dragOffset.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium))
+                            }
+                        },
                         onDragEnd = {
-                            if (dragTotal < -swipeThresholdPx) onSkipNext()
-                            else if (dragTotal > swipeThresholdPx) onSkipPrevious()
+                            val total = dragOffset.value
+                            if (total < -swipeThresholdPx) onSkipNext()
+                            else if (total > swipeThresholdPx) onSkipPrevious()
+                            scope.launch {
+                                dragOffset.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium))
+                            }
                         }
                     )
                 }
@@ -145,19 +178,34 @@ fun MiniPlayer(
                 }
 
                 IconButton(onClick = onTogglePlayPause) {
-                    if (state.isBuffering) {
-                        CircularProgressIndicator(
-                            color = palette.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.isPlaying) "Pause" else "Play",
-                            tint = palette.text,
-                            modifier = Modifier.size(28.dp)
-                        )
+                    AnimatedContent(
+                        targetState = when {
+                            state.isBuffering -> 0
+                            state.isPlaying -> 1
+                            else -> 2
+                        },
+                        transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
+                        label = "miniPlayState"
+                    ) { iconState ->
+                        when (iconState) {
+                            0 -> CircularProgressIndicator(
+                                color = palette.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            1 -> Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = "Pause",
+                                tint = palette.text,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play",
+                                tint = palette.text,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
             }

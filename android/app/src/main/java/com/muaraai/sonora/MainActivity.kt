@@ -12,15 +12,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -37,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.backup.BackupManager
@@ -124,7 +138,7 @@ private fun SonoraRoot(
     var searchQuery by remember { mutableStateOf("") }
     var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
     var popularTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var isLoadingPopular by remember { mutableStateOf(false) }
+    var isLoadingPopular by remember { mutableStateOf(true) }
     var isSearchingYt by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
 
@@ -429,7 +443,11 @@ private fun SonoraRoot(
         containerColor = palette.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (subScreen == SubScreen.NONE) {
+            AnimatedVisibility(
+                visible = subScreen == SubScreen.NONE,
+                enter = fadeIn(tween(150)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(120)) + slideOutVertically { it / 2 }
+            ) {
                 Column {
                     MiniPlayer(
                         state = playbackState,
@@ -455,7 +473,15 @@ private fun SonoraRoot(
                 .background(palette.bg)
                 .padding(padding)
         ) {
-            when (subScreen) {
+            AnimatedContent(
+                targetState = subScreen,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInHorizontally { it / 12 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutHorizontally { -it / 16 })
+                },
+                label = "subScreenTransition"
+            ) { screen ->
+            when (screen) {
                 SubScreen.STATS -> {
                     StatsScreen(
                         summary = statsSummary,
@@ -810,6 +836,7 @@ private fun SonoraRoot(
                     }
                 }
             }
+            }
         }
     }
 
@@ -961,14 +988,24 @@ private fun SonoraRoot(
                 )
             },
             text = {
-                Text(
-                    text = if (isDownloadingUpdate) {
-                        "Downloading update APK from GitHub Releases..."
-                    } else {
-                        pendingUpdate.releaseNotes.take(400)
-                    },
-                    color = palette.muted
-                )
+                if (isDownloadingUpdate) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Downloading update APK from GitHub Releases...",
+                            color = palette.muted
+                        )
+                        LinearProgressIndicator(
+                            color = palette.accent,
+                            trackColor = palette.surfaceAlt,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Text(
+                        text = pendingUpdate.releaseNotes.take(400),
+                        color = palette.muted
+                    )
+                }
             },
             confirmButton = {
                 TextButton(

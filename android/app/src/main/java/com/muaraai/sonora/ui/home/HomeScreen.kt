@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.TrackRow
+import com.muaraai.sonora.ui.components.TrackRowSkeleton
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 @Composable
@@ -249,39 +250,7 @@ fun HomeScreen(
                 )
             }
             items(4) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.surfaceAlt)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.65f)
-                                .height(14.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(palette.surfaceAlt)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.4f)
-                                .height(11.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(palette.surface)
-                        )
-                    }
-                }
+                TrackRowSkeleton()
             }
         } else if (popularTracks.isNotEmpty()) {
             item {

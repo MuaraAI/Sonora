@@ -1,6 +1,8 @@
 package com.muaraai.sonora.ui.stats
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,10 +91,9 @@ fun StatsScreen(
     LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
-        previewBitmap = null
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
         val cardIdLabel = if (showIdOnCard && userHashId.isNotBlank()) "$userHashId · #$userNumberId" else null
-        previewBitmap = withContext(Dispatchers.Default) {
+        val rendered = withContext(Dispatchers.Default) {
             runCatching {
                 ShareCardRenderer.renderBitmap(
                     summary = summary,
@@ -105,6 +106,7 @@ fun StatsScreen(
                 )
             }.getOrNull()
         }
+        if (rendered != null) previewBitmap = rendered
         isRenderingPreview = false
     }
 
@@ -207,7 +209,12 @@ fun StatsScreen(
                 )
 
                 val total = summary.totalListenedMs.coerceAtLeast(1L)
-                val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val targetYtFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val ytFraction by animateFloatAsState(
+                    targetValue = targetYtFraction,
+                    animationSpec = tween(280),
+                    label = "ytSplit"
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -370,32 +377,38 @@ fun StatsScreen(
                 }
 
                 val bmp = previewBitmap
+                val targetRatio = when (activeFormat) {
+                    ShareCardFormat.STORY -> 9f / 16f
+                    ShareCardFormat.PORTRAIT -> 4f / 5f
+                    ShareCardFormat.SQUARE -> 1f
+                }
+                val animatedRatio by animateFloatAsState(
+                    targetValue = targetRatio,
+                    animationSpec = tween(220),
+                    label = "cardRatio"
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(
-                            when (activeFormat) {
-                                ShareCardFormat.STORY -> 9f / 16f
-                                ShareCardFormat.PORTRAIT -> 4f / 5f
-                                ShareCardFormat.SQUARE -> 1f
-                            }
-                        )
+                        .aspectRatio(animatedRatio)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.bg),
                     contentAlignment = Alignment.Center
                 ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Share card preview",
+                            contentScale = ContentScale.Fit,
+                            alpha = if (isRenderingPreview) 0.45f else 1f,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     if (isRenderingPreview || bmp == null) {
                         CircularProgressIndicator(
                             color = palette.accent,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(32.dp)
-                        )
-                    } else {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Share card preview",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }

@@ -1,5 +1,7 @@
 package com.muaraai.sonora.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,9 +54,21 @@ fun FilterPill(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
-    val bg = if (selected) palette.accent else palette.surfaceAlt
-    val fg = if (selected) palette.accentInk else palette.text
-    val borderColor = if (selected) palette.accent else palette.borderStrong
+    val bg by animateColorAsState(
+        targetValue = if (selected) palette.accent else palette.surfaceAlt,
+        animationSpec = tween(160),
+        label = "pillBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) palette.accentInk else palette.text,
+        animationSpec = tween(160),
+        label = "pillFg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) palette.accent else palette.borderStrong,
+        animationSpec = tween(160),
+        label = "pillBorder"
+    )
 
     Box(
         modifier = modifier
@@ -172,12 +187,22 @@ fun <T> SonoraSegmentedControl(
     ) {
         options.forEach { opt ->
             val isSelected = opt == selected
+            val segBg by animateColorAsState(
+                targetValue = if (isSelected) palette.surfaceAlt else palette.bg,
+                animationSpec = tween(160),
+                label = "segBg"
+            )
+            val segFg by animateColorAsState(
+                targetValue = if (isSelected) palette.accent else palette.muted,
+                animationSpec = tween(160),
+                label = "segFg"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) palette.surfaceAlt else palette.bg)
+                    .background(segBg)
                     .clickable { onSelect(opt) }
                     .padding(horizontal = 6.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
@@ -185,7 +210,7 @@ fun <T> SonoraSegmentedControl(
                 Text(
                     text = labelFor(opt),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) palette.accent else palette.muted,
+                    color = segFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

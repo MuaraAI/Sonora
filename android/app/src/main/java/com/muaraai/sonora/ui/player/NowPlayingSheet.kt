@@ -1,6 +1,16 @@
 package com.muaraai.sonora.ui.player
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -55,11 +65,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,11 +122,17 @@ fun NowPlayingSheet(
     val track = state.currentTrack ?: return
     val palette = SonoraTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddToPlaylist by remember { mutableStateOf(false) }
-    var dragOffsetX by remember(track.id) { mutableFloatStateOf(0f) }
+    val dragOffsetX = remember(track.id) { Animatable(0f) }
 
     var dominantTint by remember(track.artworkUri, palette.isDark) { mutableStateOf(palette.surfaceAlt) }
+    val animatedTint by animateColorAsState(
+        targetValue = dominantTint,
+        animationSpec = tween(350),
+        label = "nowPlayingTint"
+    )
     val artSwipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     LaunchedEffect(track.artworkUri, palette.isDark) {
         val art = track.artworkUri
@@ -166,7 +183,7 @@ fun NowPlayingSheet(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(dominantTint.copy(alpha = 0.55f), palette.bg)
+                        colors = listOf(animatedTint.copy(alpha = 0.55f), palette.bg)
                     )
                 )
                 .verticalScroll(rememberScrollState())
@@ -206,41 +223,62 @@ fun NowPlayingSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .graphicsLayer { translationX = dragOffsetX * 0.45f }
+                    .graphicsLayer { translationX = dragOffsetX.value * 0.45f }
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
                     .pointerInput(track.id) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragOffsetX = 0f },
                             onHorizontalDrag = { _, dragAmount ->
-                                dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-220f, 220f)
+                                scope.launch {
+                                    dragOffsetX.snapTo((dragOffsetX.value + dragAmount).coerceIn(-220f, 220f))
+                                }
                             },
-                            onDragCancel = { dragOffsetX = 0f },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragOffsetX.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium))
+                                }
+                            },
                             onDragEnd = {
-                                if (dragOffsetX < -artSwipeThresholdPx) onSkipNext()
-                                else if (dragOffsetX > artSwipeThresholdPx) onSkipPrevious()
-                                dragOffsetX = 0f
+                                val total = dragOffsetX.value
+                                if (total < -artSwipeThresholdPx) onSkipNext()
+                                else if (total > artSwipeThresholdPx) onSkipPrevious()
+                                scope.launch {
+                                    dragOffsetX.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium))
+                                }
                             }
                         )
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (!track.artworkUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = track.artworkUri,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = palette.muted,
-                        modifier = Modifier.size(64.dp)
-                    )
+                Crossfade(
+                    targetState = track.artworkUri,
+                    animationSpec = tween(220),
+                    label = "artworkCrossfade"
+                ) { art ->
+                    if (!art.isNullOrBlank()) {
+                        AsyncImage(
+                            model = art,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = palette.muted,
+                                modifier = Modifier.size(64.dp)
+                            )
+                        }
+                    }
                 }
             }
 
