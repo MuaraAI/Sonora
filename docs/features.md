@@ -1,4 +1,4 @@
-# Features Guide (0.0.11)
+# Features Guide (0.0.12)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
@@ -35,7 +35,7 @@
 - **Offline User ID**: Generated once on first launch via 128-bit `SecureRandom` + `SHA-256` (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID), preserved across encrypted `.sonora` backups.
 - **1:1 Profile Avatar**: Pick a custom avatar in Settings (center-cropped 512px JPEG, 12 MB input cap), rendered circularly on Share Cards.
 - **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `Asia/Kuala_Lumpur` / MYT, US zones, `UTC`), complete with per-track **play counts**, **cover artwork thumbnails**, and **All / YouTube / Local** source filter.
-- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` single-source filter, rounded track cover thumbnails, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com`.
+- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` single-source filter, rounded track cover thumbnails, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), offline QR code badge + `sonora.muaraai.com` (bottom-right), and compact ISO export timestamp (bottom-left).
 
 ## Settings, Backup, Updates, and i18n
 
@@ -45,7 +45,7 @@
 - **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Displays Sonora version, lazy-loaded Mediora bridge version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.11`)
+## Known Limitations (`0.0.12`)
 
 - On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).

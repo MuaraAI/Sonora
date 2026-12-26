@@ -2,6 +2,16 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.12] - 2026-12-27
+
+### Added
+- Offline QR code badge (`res/drawable-nodpi/qr_sonora.png`, 11 KB, linking to `https://sonora.muaraai.com/`) on exported Wrapped Share Cards (`9:16`, `4:5`, `1:1`) and Lyric Quote Cards (`4:5`).
+- Live total GitHub Releases APK download counter on `sonora.muaraai.com` (summing `*.apk` assets only, localized EN/ID).
+
+### Improved
+- Share Card footer layout: QR badge + `sonora.muaraai.com` right-aligned in the bottom-right corner, with optional User ID and compact ISO export timestamp (`yyyy-MM-dd HH:mm (ZoneId)`) in the bottom-left corner.
+- Synced `README*`, `docs/features*`, and `sonora.muaraai.com` with `v0.0.11` measured benchmarks (`~69.8 MB` RAM, `1.75 s` steady-state cold start).
+
 ## [0.0.11] - 2026-12-27
 
 ### Added
