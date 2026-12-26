@@ -1,0 +1,110 @@
+package com.muaraai.sonora.data.local
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.muaraai.sonora.data.db.TrackEntity
+import com.muaraai.sonora.data.db.TrackSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Recursively scans user-picked Storage Access Framework (SAF) folder trees
+ * for offline audio files without needing broad storage permissions.
+ */
+class FolderTreeScanner(private val context: Context) {
+
+    private val audioExtensions = setOf("mp3", "m4a", "opus", "flac", "wav", "ogg", "aac")
+
+    suspend fun scanFolders(treeUriStrings: Set<String>): List<TrackEntity> = withContext(Dispatchers.IO) {
+        val results = mutableListOf<TrackEntity>()
+        treeUriStrings.forEach { rawUri ->
+            val treeUri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return@forEach
+            val rootDocId = runCatching {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            }.getOrNull() ?: return@forEach
+            scanDirectory(treeUri, rootDocId, results)
+        }
+        results.distinctBy { it.id }
+    }
+
+    private fun scanDirectory(
+        treeUri: Uri,
+        parentDocId: String,
+        out: MutableList<TrackEntity>,
+        depth: Int = 0
+    ) {
+        if (depth > MAX_DEPTH) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+
+        runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+
+                while (cursor.moveToNext()) {
+                    val docId = cursor.getString(idCol) ?: continue
+                    val displayName = cursor.getString(nameCol).orEmpty()
+                    val mime = cursor.getString(mimeCol).orEmpty()
+
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        scanDirectory(treeUri, docId, out, depth + 1)
+                    } else if (isAudioFile(displayName, mime)) {
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        out += buildTrackEntity(docUri, displayName, mime)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isAudioFile(displayName: String, mime: String): Boolean {
+        if (mime.startsWith("audio/", ignoreCase = true)) return true
+        val ext = displayName.substringAfterLast('.', "").lowercase()
+        return ext in audioExtensions
+    }
+
+    private fun buildTrackEntity(docUri: Uri, displayName: String, mime: String): TrackEntity {
+        val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "Untitled" }
+        var title = fallbackTitle
+        var artist = "Local Folder"
+        var album: String? = null
+        var durationMs = 0L
+
+        val retriever = MediaMetadataRetriever()
+        runCatching {
+            retriever.setDataSource(context, docUri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                ?.takeIf { it.isNotBlank() }?.let { title = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.takeIf { it.isNotBlank() && it != "<unknown>" }?.let { artist = it }
+            album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.takeIf { it.isNotBlank() }
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        }
+        runCatching { retriever.release() }
+
+        return TrackEntity(
+            id = "saf:${docUri.toString().hashCode()}",
+            source = TrackSource.LOCAL,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            localUri = docUri.toString(),
+            mimeType = mime.ifBlank { "audio/*" }
+        )
+    }
+
+    companion object {
+        private const val MAX_DEPTH = 6
+    }
+}

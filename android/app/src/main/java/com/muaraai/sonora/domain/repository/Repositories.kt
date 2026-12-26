@@ -8,6 +8,7 @@ import com.muaraai.sonora.data.db.PlaylistDao
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.db.TrackDao
 import com.muaraai.sonora.data.db.TrackSource
+import com.muaraai.sonora.data.local.FolderTreeScanner
 import com.muaraai.sonora.data.local.MediaStoreScanner
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.domain.model.Track
@@ -20,7 +21,8 @@ class TrackRepository(
     private val trackDao: TrackDao,
     private val historyDao: HistoryDao,
     private val listeningEventDao: ListeningEventDao,
-    private val mediaStoreScanner: MediaStoreScanner
+    private val mediaStoreScanner: MediaStoreScanner,
+    private val folderTreeScanner: FolderTreeScanner
 ) {
     fun observeAll(): Flow<List<Track>> =
         trackDao.observeAll().map { list -> list.map { it.toDomain() } }
@@ -71,11 +73,20 @@ class TrackRepository(
         )
     }
 
-    suspend fun syncLocalMediaStore(): Int {
-        if (!mediaStoreScanner.hasAudioPermission()) return 0
-        val scanned = mediaStoreScanner.scanAudioTracks()
-        trackDao.syncLocalTracks(scanned)
-        return scanned.size
+    suspend fun syncLocalMediaStore(customFolders: Set<String> = emptySet()): Int {
+        val fromMediaStore = if (mediaStoreScanner.hasAudioPermission()) {
+            mediaStoreScanner.scanAudioTracks()
+        } else {
+            emptyList()
+        }
+        val fromFolders = if (customFolders.isNotEmpty()) {
+            folderTreeScanner.scanFolders(customFolders)
+        } else {
+            emptyList()
+        }
+        val merged = (fromFolders + fromMediaStore).distinctBy { it.localUri ?: it.id }
+        trackDao.syncLocalTracks(merged)
+        return merged.size
     }
 }
 

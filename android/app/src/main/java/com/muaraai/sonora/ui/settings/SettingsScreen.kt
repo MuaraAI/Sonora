@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,11 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     medioraVersion: String,
     downloadedSizeLabel: String,
+    localFolders: Set<String>,
+    onAddLocalFolder: () -> Unit,
+    onRemoveLocalFolder: (String) -> Unit,
+    onRescanLocalFolders: () -> Unit,
+    onCheckForUpdates: () -> Unit,
     onSelectTimezone: (String) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onClearDownloads: () -> Unit,
@@ -147,23 +154,87 @@ fun SettingsScreen(
         }
 
         item {
+            Text(
+                text = "Local music folders",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterPill(
+                    label = "Add folder",
+                    selected = true,
+                    onClick = onAddLocalFolder
+                )
+                FilterPill(
+                    label = "Rescan",
+                    selected = false,
+                    onClick = onRescanLocalFolders
+                )
+            }
+        }
+
+        items(localFolders.toList(), key = { "folder_$it" }) { folderUri ->
+            val label = android.net.Uri.decode(folderUri).substringAfterLast(':')
+                .substringAfterLast('/').ifBlank { folderUri }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = palette.accent
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.text,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { onRemoveLocalFolder(folderUri) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Remove folder",
+                        tint = palette.muted
+                    )
+                }
+            }
+        }
+
+        item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Offline storage: $downloadedSizeLabel",
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )
-                FilterPill(
-                    label = "Clear downloads",
-                    selected = false,
-                    onClick = { confirmClear = true },
-                    modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill(
+                        label = "Clear downloads",
+                        selected = false,
+                        onClick = { confirmClear = true }
+                    )
+                    FilterPill(
+                        label = "Check updates",
+                        selected = false,
+                        onClick = onCheckForUpdates
+                    )
+                }
                 Text(
                     text = "Mediora engine: $medioraVersion",
                     style = SonoraTheme.monoStyle,

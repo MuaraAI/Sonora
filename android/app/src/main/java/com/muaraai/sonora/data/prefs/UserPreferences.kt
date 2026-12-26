@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -18,7 +19,9 @@ data class SonoraPrefs(
     val timezoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
-    val pinnedPlaylistIds: List<Long> = emptyList()
+    val pinnedPlaylistIds: List<Long> = emptyList(),
+    val localFolderUris: Set<String> = emptySet(),
+    val dismissedUpdateTag: String = ""
 )
 
 object PinnedPlaylistRules {
@@ -47,6 +50,8 @@ class UserPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val PINNED_PLAYLIST_IDS = stringPreferencesKey("pinned_playlist_ids")
+        val LOCAL_FOLDER_URIS = stringSetPreferencesKey("local_folder_uris")
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -74,7 +79,9 @@ class UserPreferences(private val context: Context) {
             timezoneId = tz,
             themeMode = theme,
             libraryViewMode = viewMode,
-            pinnedPlaylistIds = pinned
+            pinnedPlaylistIds = pinned,
+            localFolderUris = prefs[Keys.LOCAL_FOLDER_URIS].orEmpty(),
+            dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
         )
     }
 
@@ -99,6 +106,28 @@ class UserPreferences(private val context: Context) {
                 .mapNotNull { it.trim().toLongOrNull() }
             val updated = PinnedPlaylistRules.togglePin(current, playlistId)
             prefs[Keys.PINNED_PLAYLIST_IDS] = updated.joinToString(",")
+        }
+    }
+
+    suspend fun addLocalFolderUri(uriString: String) {
+        val clean = uriString.trim()
+        if (clean.isEmpty()) return
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.LOCAL_FOLDER_URIS].orEmpty()
+            prefs[Keys.LOCAL_FOLDER_URIS] = current + clean
+        }
+    }
+
+    suspend fun removeLocalFolderUri(uriString: String) {
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.LOCAL_FOLDER_URIS].orEmpty()
+            prefs[Keys.LOCAL_FOLDER_URIS] = current - uriString
+        }
+    }
+
+    suspend fun dismissUpdateTag(tag: String) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.DISMISSED_UPDATE_TAG] = tag.trim()
         }
     }
 }

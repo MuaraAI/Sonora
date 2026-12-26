@@ -1,6 +1,7 @@
 package com.muaraai.sonora
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,9 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +36,8 @@ import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
+import com.muaraai.sonora.data.update.AppUpdateInfo
+import com.muaraai.sonora.data.update.UpdateChecker
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.Track
@@ -101,6 +107,8 @@ private fun SonoraRoot(
     var medioraVersion by remember { mutableStateOf("checking...") }
     var downloadedBytes by remember { mutableStateOf(0L) }
     var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
 
     val playbackState by container.playbackController.state.collectAsState()
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
@@ -111,21 +119,45 @@ private fun SonoraRoot(
     val listeningEvents by container.trackRepository.observeListeningEvents().collectAsState(initial = emptyList())
     val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
 
+    val context = container.application
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPermission = granted
         if (granted) {
-            scope.launch { container.trackRepository.syncLocalMediaStore() }
+            scope.launch { container.trackRepository.syncLocalMediaStore(prefs.localFolderUris) }
+        }
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            scope.launch {
+                container.userPreferences.addLocalFolderUri(uri.toString())
+                val count = container.trackRepository.syncLocalMediaStore(prefs.localFolderUris + uri.toString())
+                snackbarHostState.showSnackbar("Indexed $count local tracks")
+            }
         }
     }
 
     LaunchedEffect(Unit) {
-        if (hasAudioPermission) {
-            container.trackRepository.syncLocalMediaStore()
+        if (hasAudioPermission || prefs.localFolderUris.isNotEmpty()) {
+            container.trackRepository.syncLocalMediaStore(prefs.localFolderUris)
         }
         medioraVersion = MedioraBridge.getVersion().getOrElse { "not bundled" }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+        UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
+            if (update != null && update.versionTag != prefs.dismissedUpdateTag) {
+                availableUpdate = update
+            }
+        }
     }
 
     LaunchedEffect(playbackState.errorMessage) {
@@ -163,7 +195,6 @@ private fun SonoraRoot(
     }
 
     val palette = SonoraTheme.colors
-    val context = container.application
 
     Scaffold(
         containerColor = palette.bg,
@@ -245,6 +276,35 @@ private fun SonoraRoot(
                         themeMode = prefs.themeMode,
                         medioraVersion = medioraVersion,
                         downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
+                        localFolders = prefs.localFolderUris,
+                        onAddLocalFolder = { folderPickerLauncher.launch(null) },
+                        onRemoveLocalFolder = { folderUri ->
+                            scope.launch {
+                                container.userPreferences.removeLocalFolderUri(folderUri)
+                                container.trackRepository.syncLocalMediaStore(prefs.localFolderUris - folderUri)
+                            }
+                        },
+                        onRescanLocalFolders = {
+                            scope.launch {
+                                val count = container.trackRepository.syncLocalMediaStore(prefs.localFolderUris)
+                                snackbarHostState.showSnackbar("Indexed $count local tracks")
+                            }
+                        },
+                        onCheckForUpdates = {
+                            scope.launch {
+                                UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+                                    .onSuccess { update ->
+                                        if (update != null) {
+                                            availableUpdate = update
+                                        } else {
+                                            snackbarHostState.showSnackbar("You are on the latest version (${BuildConfig.VERSION_NAME})")
+                                        }
+                                    }
+                                    .onFailure {
+                                        snackbarHostState.showSnackbar("Could not check for updates")
+                                    }
+                            }
+                        },
                         onSelectTimezone = { tz -> scope.launch { container.userPreferences.setTimezone(tz) } },
                         onSelectTheme = { mode -> scope.launch { container.userPreferences.setThemeMode(mode) } },
                         onClearDownloads = {
@@ -395,6 +455,60 @@ private fun SonoraRoot(
             onRemove = container.playbackController::removeFromQueue,
             onClear = container.playbackController::clearQueue,
             onDismiss = { showQueue = false }
+        )
+    }
+
+    val pendingUpdate = availableUpdate
+    if (pendingUpdate != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = "Update available (${pendingUpdate.versionTag})",
+                    color = palette.text
+                )
+            },
+            text = {
+                Text(
+                    text = if (isDownloadingUpdate) {
+                        "Downloading update APK from GitHub Releases..."
+                    } else {
+                        pendingUpdate.releaseNotes.take(400)
+                    },
+                    color = palette.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        isDownloadingUpdate = true
+                        scope.launch {
+                            UpdateChecker.downloadAndLaunchInstaller(context, pendingUpdate)
+                                .onFailure { snackbarHostState.showSnackbar("Update download failed") }
+                            isDownloadingUpdate = false
+                            availableUpdate = null
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (isDownloadingUpdate) "Downloading..." else "Update",
+                        color = palette.accent
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        scope.launch { container.userPreferences.dismissUpdateTag(pendingUpdate.versionTag) }
+                        availableUpdate = null
+                    }
+                ) {
+                    Text("Later", color = palette.muted)
+                }
+            }
         )
     }
 }

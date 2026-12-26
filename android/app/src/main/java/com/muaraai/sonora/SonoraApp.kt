@@ -3,6 +3,7 @@ package com.muaraai.sonora
 import android.app.Application
 import com.muaraai.sonora.data.db.SonoraDatabase
 import com.muaraai.sonora.data.local.DownloadRepository
+import com.muaraai.sonora.data.local.FolderTreeScanner
 import com.muaraai.sonora.data.local.MediaStoreScanner
 import com.muaraai.sonora.data.prefs.UserPreferences
 import com.muaraai.sonora.domain.repository.PlaylistRepository
@@ -15,12 +16,14 @@ class AppContainer(app: Application) {
     val database: SonoraDatabase = SonoraDatabase.build(app)
     val userPreferences: UserPreferences = UserPreferences(app)
     val mediaStoreScanner: MediaStoreScanner = MediaStoreScanner(app)
+    val folderTreeScanner: FolderTreeScanner = FolderTreeScanner(app)
     val downloadRepository: DownloadRepository = DownloadRepository(app, database.trackDao())
     val trackRepository: TrackRepository = TrackRepository(
         trackDao = database.trackDao(),
         historyDao = database.historyDao(),
         listeningEventDao = database.listeningEventDao(),
-        mediaStoreScanner = mediaStoreScanner
+        mediaStoreScanner = mediaStoreScanner,
+        folderTreeScanner = folderTreeScanner
     )
     val playlistRepository: PlaylistRepository = PlaylistRepository(database.playlistDao())
     val searchRepository: SearchRepository = SearchRepository(database.trackDao())
