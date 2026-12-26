@@ -54,11 +54,11 @@ val SonoraLightPalette = SonoraPalette(
     surfaceAlt = Color(0xFFEAE6DD),
     text = Color(0xFF14171D),
     muted = Color(0xFF4B5260),
-    accent = Color(0xFF0E7A5C),
+    accent = Color(0xFF0B6B50),
     accentInk = Color(0xFFFFFFFF),
-    warn = Color(0xFFD97706),
+    warn = Color(0xFFA14308),
     border = Color(0xFFD2CDC2),
-    borderStrong = Color(0xFF7B776F),
+    borderStrong = Color(0xFF6E6A63),
     isDark = false
 )
 

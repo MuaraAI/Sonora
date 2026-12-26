@@ -59,8 +59,10 @@ class PlaybackController(
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var resolveJob: Job? = null
     private var lastRemovedTrack: Triple<Int, Track, Int>? = null
     private var retriedExpiryForTrackId: String? = null
+    private var networkRetryCount: Int = 0
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
     private val downloadsDir: File
@@ -115,17 +117,23 @@ class PlaybackController(
                 val next = queueManager.next(autoAdvance = true)
                 if (next == null) {
                     val current = queueManager.currentTrack
-                    if (_state.value.autoplayEnabled && current != null && !isFetchingAutoplay) {
+                    val shouldAutoplay = _state.value.autoplayEnabled &&
+                        current != null &&
+                        current.source == TrackSource.YOUTUBE &&
+                        !isFetchingAutoplay
+                    if (shouldAutoplay && current != null) {
                         val gen = queueGeneration
-                        scope.launch { fetchAndPlayAutoplay(current, gen) }
+                        resolveJob?.cancel()
+                        resolveJob = scope.launch { fetchAndPlayAutoplay(current, gen) }
                     } else {
                         flushSession()
                         _state.update { it.copy(isPlaying = false, positionMs = 0L) }
                     }
                 } else {
                     retriedExpiryForTrackId = null
+                    networkRetryCount = 0
                     syncQueueState()
-                    scope.launch { resolveAndPlay(next) }
+                    launchResolve(next)
                 }
             }
         }
@@ -133,6 +141,8 @@ class PlaybackController(
         override fun onPlayerError(error: PlaybackException) {
             val current = queueManager.currentTrack
             val isExpiredUrl = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            val isNetworkDrop = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
             if (current != null &&
                 current.source == TrackSource.YOUTUBE &&
                 !current.isDownloaded &&
@@ -140,7 +150,17 @@ class PlaybackController(
                 retriedExpiryForTrackId != current.id
             ) {
                 retriedExpiryForTrackId = current.id
-                scope.launch { resolveAndPlay(current) }
+                launchResolve(current)
+                return
+            }
+            if (current != null && isNetworkDrop && networkRetryCount < 2) {
+                networkRetryCount += 1
+                val delayMs = 1200L * networkRetryCount
+                resolveJob?.cancel()
+                resolveJob = scope.launch {
+                    delay(delayMs)
+                    resolveAndPlay(current)
+                }
                 return
             }
             _state.update {
@@ -178,8 +198,9 @@ class PlaybackController(
         lastRemovedTrack = null
         queueManager.setQueue(queue, startIndex)
         retriedExpiryForTrackId = null
+        networkRetryCount = 0
         syncQueueState()
-        scope.launch { resolveAndPlay(track) }
+        launchResolve(track)
     }
 
     fun skipToQueueIndex(index: Int) {
@@ -187,8 +208,9 @@ class PlaybackController(
         queueGeneration++
         lastRemovedTrack = null
         retriedExpiryForTrackId = null
+        networkRetryCount = 0
         syncQueueState()
-        scope.launch { resolveAndPlay(track) }
+        launchResolve(track)
     }
 
     fun playNext(track: Track) {
@@ -378,6 +400,7 @@ class PlaybackController(
 
     fun release() {
         flushSession()
+        resolveJob?.cancel()
         sleepTimerJob?.cancel()
         progressJob?.cancel()
         mediaController?.removeListener(playerListener)
@@ -385,6 +408,11 @@ class PlaybackController(
         controllerFuture = null
         mediaController = null
         scope.cancel()
+    }
+
+    private fun launchResolve(track: Track) {
+        resolveJob?.cancel()
+        resolveJob = scope.launch { resolveAndPlay(track) }
     }
 
     private suspend fun fetchAndPlayAutoplay(seed: Track, expectedGeneration: Long) {

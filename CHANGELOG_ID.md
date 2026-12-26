@@ -6,8 +6,17 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 
 ### Ditambahkan
 - Tab `History` di Library untuk melihat lagu yang baru selesai/pernah diputar.
+- Cache streaming audio LRU 256 MB (`SimpleCache` + `CacheDataSource`) di `SonoraPlaybackService`.
+- Ekstraksi artwork embedded dari folder lokal SAF di `FolderTreeScanner`.
+- Fallback pencarian lirik LRCLIB `/api/search` dengan pembersihan tag `(Official Video)`/`[Lyrics]`.
+- Pilihan bahasa English / Indonesia (`EN` / `ID`) di Pengaturan.
 
 ### Diperbaiki
+- Chunk hapus track lokal per 500 ID untuk mencegah crash SQLite batas 999 parameter di API 26-29.
+- Membatalkan `resolveJob` lama saat skip cepat, tambah auto-retry saat sinyal putus, dan batasi autoplay YouTube hanya untuk track YouTube.
+- Perbaikan kontras Light Mode (`NowPlayingSheet` pakai `getLightMutedColor`, warna `accent` & `warn` dipergelap untuk WCAG AA).
+- Matikan bentrok swipe `HorizontalPager` vs `TrackRow`, threshold swipe pakai `dp`, batasi decode bitmap `Palette` ke `64x64`, perbesar tap target ke `44dp`, dan perbaiki wrap font besar.
+- Fix audit keamanan: verifikasi signature/package/version APK update, matikan redirect cross-protocol, batasi baca `errorStream` & lirik, dan validasi `source` backup.
 - Tab `Local` di Library sekarang langsung menampilkan lagu dari folder SAF yang sudah dipilih user meski izin MediaStore belum diaktifkan.
 - Menambahkan header `X-YouTube-Client-Name`/`X-YouTube-Client-Version`, unescape `visitorData`, serta probe `Range: bytes=0-` di `YouTubeClient` agar otomatis melewati client yang mengembalikan HTTP 403 dan mencatat detail error InnerTube di log.
 - Mengaktifkan `allowCrossProtocolRedirects` pada `DefaultHttpDataSource` di `SonoraPlaybackService`.

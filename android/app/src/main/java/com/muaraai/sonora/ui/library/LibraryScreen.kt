@@ -172,7 +172,7 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${tracks.size} tracks",
+                    text = strings.tracksCount(tracks.size),
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )
@@ -186,7 +186,7 @@ fun LibraryScreen(
                             val values = TrackSort.entries
                             sortMode = values[(sortMode.ordinal + 1) % values.size]
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
                 )
             }
         }
@@ -199,7 +199,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Allow audio access",
+                    text = strings.allowAudioAccess,
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.text
                 )
@@ -209,7 +209,7 @@ fun LibraryScreen(
                     color = palette.muted
                 )
                 SonoraPrimaryButton(
-                    label = "Grant permission",
+                    label = strings.grantPermission,
                     onClick = onRequestAudioPermission
                 )
             }
@@ -422,7 +422,7 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
         )

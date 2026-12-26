@@ -29,74 +29,95 @@ data class LyricsResult(
 class LyricsRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val cache = ConcurrentHashMap<String, LyricsResult>()
+    private val noiseRegex = Regex(
+        "\\((?:official|lyric|lyrics|music video|audio|mv|visualizer|hd|4k)[^)]*\\)|" +
+            "\\[(?:official|lyric|lyrics|music video|audio|mv|visualizer|hd|4k)[^]]*\\]",
+        RegexOption.IGNORE_CASE
+    )
 
     suspend fun fetchLyrics(track: Track): Result<LyricsResult?> = withContext(Dispatchers.IO) {
         cache[track.id]?.let { return@withContext Result.success(it) }
 
         runCatching {
-            val encodedTitle = URLEncoder.encode(track.title.trim(), "UTF-8")
-            val encodedArtist = URLEncoder.encode(track.artist.trim(), "UTF-8")
-            val durationParam = if (track.durationMs > 0L) {
-                "&duration=${track.durationMs / 1000L}"
-            } else {
-                ""
-            }
-            val url = "https://lrclib.net/api/get?track_name=$encodedTitle&artist_name=$encodedArtist$durationParam"
+            val cleanTitle = track.title.replace(noiseRegex, "").trim().ifBlank { track.title.trim() }
+            val cleanArtist = track.artist.replace(" - Topic", "", ignoreCase = true).trim()
 
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                connectTimeout = 8_000
-                readTimeout = 8_000
-                setRequestProperty("User-Agent", "Sonora-Android/0.0.7 (https://github.com/MuaraAI/Sonora)")
-            }
-            val body = try {
-                conn.connect()
-                val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@runCatching null
-                }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    error("HTTP $code")
-                }
-                val out = ByteArrayOutputStream()
-                conn.inputStream.use { input ->
-                    val buf = ByteArray(8 * 1024)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > 512 * 1024) error("Lyrics response exceeds size limit")
-                        out.write(buf, 0, n)
-                    }
-                }
-                out.toString(Charsets.UTF_8.name())
-            } finally {
-                conn.disconnect()
-            }
-
-            val payload = json.decodeFromString<LrcLibResponse>(body)
-            val syncedRaw = payload.syncedLyrics?.takeIf { it.isNotBlank() }
-            val plainRaw = payload.plainLyrics?.takeIf { it.isNotBlank() }
-
-            val result = when {
-                syncedRaw != null -> LyricsResult(
-                    source = "LRCLIB · Synced",
-                    lines = LrcParser.parse(syncedRaw),
-                    isSynced = true
-                )
-                plainRaw != null -> LyricsResult(
-                    source = "LRCLIB · Plain",
-                    lines = LrcParser.parse(plainRaw),
-                    isSynced = false
-                )
-                else -> null
-            }
+            val exact = fetchExact(cleanTitle, cleanArtist, track.durationMs)
+            val result = exact ?: fetchSearchFallback("$cleanTitle $cleanArtist".trim())
             if (result != null) {
                 cache[track.id] = result
             }
             result
+        }
+    }
+
+    private fun fetchExact(title: String, artist: String, durationMs: Long): LyricsResult? {
+        val encodedTitle = URLEncoder.encode(title, "UTF-8")
+        val encodedArtist = URLEncoder.encode(artist, "UTF-8")
+        val durationParam = if (durationMs > 0L) "&duration=${durationMs / 1000L}" else ""
+        val url = "https://lrclib.net/api/get?track_name=$encodedTitle&artist_name=$encodedArtist$durationParam"
+        val body = httpGetBounded(url) ?: return null
+        val payload = runCatching { json.decodeFromString<LrcLibResponse>(body) }.getOrNull() ?: return null
+        return toLyricsResult(payload)
+    }
+
+    private fun fetchSearchFallback(query: String): LyricsResult? {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = "https://lrclib.net/api/search?q=$encoded"
+        val body = httpGetBounded(url) ?: return null
+        val candidates = runCatching { json.decodeFromString<List<LrcLibResponse>>(body) }.getOrNull() ?: return null
+        val best = candidates.firstOrNull { !it.syncedLyrics.isNullOrBlank() }
+            ?: candidates.firstOrNull { !it.plainLyrics.isNullOrBlank() }
+            ?: return null
+        return toLyricsResult(best)
+    }
+
+    private fun toLyricsResult(payload: LrcLibResponse): LyricsResult? {
+        val syncedRaw = payload.syncedLyrics?.takeIf { it.isNotBlank() }
+        val plainRaw = payload.plainLyrics?.takeIf { it.isNotBlank() }
+        return when {
+            syncedRaw != null -> LyricsResult(
+                source = "LRCLIB · Synced",
+                lines = LrcParser.parse(syncedRaw),
+                isSynced = true
+            )
+            plainRaw != null -> LyricsResult(
+                source = "LRCLIB · Plain",
+                lines = LrcParser.parse(plainRaw),
+                isSynced = false
+            )
+            else -> null
+        }
+    }
+
+    private fun httpGetBounded(url: String): String? {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", "Sonora-Android/0.0.7 (https://github.com/MuaraAI/Sonora)")
+        }
+        return try {
+            conn.connect()
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) return null
+            if (code != HttpURLConnection.HTTP_OK) return null
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > 512 * 1024) error("Lyrics response exceeds size limit")
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toString(Charsets.UTF_8.name())
+        } finally {
+            conn.disconnect()
         }
     }
 }

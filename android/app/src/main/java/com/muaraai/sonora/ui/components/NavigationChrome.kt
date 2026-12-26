@@ -106,7 +106,8 @@ fun SonoraPrimaryButton(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) palette.accentInk else palette.muted,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -145,7 +146,8 @@ fun SonoraSecondaryButton(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = fg,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -215,7 +217,7 @@ fun SonoraBottomNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .heightIn(min = 60.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {

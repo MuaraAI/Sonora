@@ -8,6 +8,7 @@ import com.muaraai.sonora.data.db.TrackEntity
 import com.muaraai.sonora.data.db.TrackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -91,6 +92,8 @@ class FolderTreeScanner(private val context: Context) {
         var artist = "Local Folder"
         var album: String? = null
         var durationMs = 0L
+        var artworkUri: String? = null
+        val trackIdHash = stableHash(docUri.toString())
 
         val retriever = MediaMetadataRetriever()
         runCatching {
@@ -103,16 +106,26 @@ class FolderTreeScanner(private val context: Context) {
                 ?.takeIf { it.isNotBlank() }
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            val artBytes = retriever.embeddedPicture
+            if (artBytes != null && artBytes.isNotEmpty() && artBytes.size <= 2 * 1024 * 1024) {
+                val artDir = File(context.cacheDir, "artworks").apply { mkdirs() }
+                val artFile = File(artDir, "$trackIdHash.jpg")
+                if (!artFile.exists()) {
+                    artFile.writeBytes(artBytes)
+                }
+                artworkUri = Uri.fromFile(artFile).toString()
+            }
         }
         runCatching { retriever.release() }
 
         return TrackEntity(
-            id = "saf:${stableHash(docUri.toString())}",
+            id = "saf:$trackIdHash",
             source = TrackSource.LOCAL,
             title = title,
             artist = artist,
             album = album,
             durationMs = durationMs,
+            artworkUri = artworkUri,
             localUri = docUri.toString(),
             mimeType = mime.ifBlank { "audio/*" }
         )

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -275,7 +277,13 @@ fun SettingsScreen(
                     SonoraSegmentedControl(
                         options = listOf(0, 100, 500, 1000),
                         selected = minAudioSizeKb,
-                        labelFor = { if (it == 0) "Off" else "${it}K" },
+                        labelFor = {
+                            when (it) {
+                                0 -> "Off"
+                                1000 -> "1 MB"
+                                else -> "$it KB"
+                            }
+                        },
                         onSelect = onSelectMinSizeKb
                     )
 
@@ -431,12 +439,13 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Stats timezone",
+                    text = strings.statsTimezone,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(bottom = 8.dp)

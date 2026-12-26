@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
@@ -114,8 +115,9 @@ fun NowPlayingSheet(
     var showAddToPlaylist by remember { mutableStateOf(false) }
     var dragOffsetX by remember(track.id) { mutableFloatStateOf(0f) }
 
-    var dominantTint by remember(track.artworkUri) { mutableStateOf(palette.surfaceAlt) }
-    LaunchedEffect(track.artworkUri) {
+    var dominantTint by remember(track.artworkUri, palette.isDark) { mutableStateOf(palette.surfaceAlt) }
+    val artSwipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    LaunchedEffect(track.artworkUri, palette.isDark) {
         val art = track.artworkUri
         if (art.isNullOrBlank()) {
             dominantTint = palette.surfaceAlt
@@ -125,12 +127,18 @@ fun NowPlayingSheet(
             val loader = SingletonImageLoader.get(context)
             val request = ImageRequest.Builder(context)
                 .data(art)
+                .size(64, 64)
                 .allowHardware(false)
                 .build()
             val result = loader.execute(request)
             if (result is SuccessResult) {
                 val bmp = result.image.toBitmap().copy(Bitmap.Config.ARGB_8888, false)
-                val sw = Palette.from(bmp).generate().getDarkMutedColor(0xFF1E232B.toInt())
+                val pal = Palette.from(bmp).generate()
+                val sw = if (palette.isDark) {
+                    pal.getDarkMutedColor(0xFF1E232B.toInt())
+                } else {
+                    pal.getLightMutedColor(0xFFEAE6DD.toInt())
+                }
                 dominantTint = Color(sw)
             }
         }
@@ -209,8 +217,8 @@ fun NowPlayingSheet(
                             },
                             onDragCancel = { dragOffsetX = 0f },
                             onDragEnd = {
-                                if (dragOffsetX < -110f) onSkipNext()
-                                else if (dragOffsetX > 110f) onSkipPrevious()
+                                if (dragOffsetX < -artSwipeThresholdPx) onSkipNext()
+                                else if (dragOffsetX > artSwipeThresholdPx) onSkipPrevious()
                                 dragOffsetX = 0f
                             }
                         )
@@ -220,7 +228,7 @@ fun NowPlayingSheet(
                 if (!track.artworkUri.isNullOrBlank()) {
                     AsyncImage(
                         model = track.artworkUri,
-                        contentDescription = track.title,
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()

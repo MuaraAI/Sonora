@@ -357,13 +357,15 @@ private fun ShortcutCard(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.text,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = SonoraTheme.monoStyle,
                 color = palette.muted,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

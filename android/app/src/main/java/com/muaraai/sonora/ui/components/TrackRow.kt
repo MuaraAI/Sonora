@@ -78,7 +78,7 @@ fun TrackRow(
                 if (!track.artworkUri.isNullOrBlank()) {
                     AsyncImage(
                         model = track.artworkUri,
-                        contentDescription = track.title,
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(48.dp)
                     )
@@ -137,13 +137,13 @@ fun TrackRow(
             if (onToggleLike != null) {
                 IconButton(
                     onClick = onToggleLike,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (track.isLiked) "Unlike" else "Like",
                         tint = if (track.isLiked) palette.accent else palette.muted,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -151,7 +151,7 @@ fun TrackRow(
             if (onLongClick != null) {
                 IconButton(
                     onClick = onLongClick,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,

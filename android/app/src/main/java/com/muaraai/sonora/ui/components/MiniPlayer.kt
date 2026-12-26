@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -50,6 +51,7 @@ fun MiniPlayer(
 ) {
     val track = state.currentTrack ?: return
     val palette = SonoraTheme.colors
+    val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     val progress = if (state.durationMs > 0L) {
         (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -75,8 +77,8 @@ fun MiniPlayer(
                         onDragStart = { dragTotal = 0f },
                         onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
                         onDragEnd = {
-                            if (dragTotal < -90f) onSkipNext()
-                            else if (dragTotal > 90f) onSkipPrevious()
+                            if (dragTotal < -swipeThresholdPx) onSkipNext()
+                            else if (dragTotal > swipeThresholdPx) onSkipPrevious()
                         }
                     )
                 }
@@ -98,7 +100,7 @@ fun MiniPlayer(
                     if (!track.artworkUri.isNullOrBlank()) {
                         AsyncImage(
                             model = track.artworkUri,
-                            contentDescription = track.title,
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(42.dp)
                         )

@@ -50,6 +50,9 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id NOT IN (:activeIds)")
     suspend fun deleteMissingLocalTracks(activeIds: List<String>)
 
+    @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id IN (:ids)")
+    suspend fun deleteLocalByIds(ids: List<String>)
+
     @Query("DELETE FROM tracks WHERE source = 'LOCAL'")
     suspend fun deleteAllLocal()
 
@@ -67,6 +70,7 @@ interface TrackDao {
             val existing = existingById[incoming.id]
             if (existing != null) {
                 incoming.copy(
+                    artworkUri = incoming.artworkUri ?: existing.artworkUri,
                     downloadedPath = existing.downloadedPath ?: incoming.downloadedPath,
                     addedAt = existing.addedAt,
                     isLiked = existing.isLiked,
@@ -77,7 +81,12 @@ interface TrackDao {
             }
         }
         upsertAll(merged)
-        deleteMissingLocalTracks(merged.map { it.id })
+        val activeIds = merged.mapTo(mutableSetOf()) { it.id }
+        val toDelete = existingById.keys.filter { it !in activeIds }
+        // Chunk deletes under SQLite's 999 bind-parameter limit on API 26-29.
+        toDelete.chunked(500).forEach { batch ->
+            deleteLocalByIds(batch)
+        }
     }
 }
 

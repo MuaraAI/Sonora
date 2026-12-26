@@ -6,8 +6,17 @@ All notable changes to Sonora will be documented in this file.
 
 ### Added
 - `History` tab in Library showing recently played tracks.
+- 256 MB LRU streaming audio cache (`SimpleCache` + `CacheDataSource`) in `SonoraPlaybackService`.
+- Embedded artwork extraction for SAF local folders in `FolderTreeScanner`.
+- LRCLIB `/api/search` lyrics fallback after cleaning `(Official Video)`/`[Lyrics]` tags.
+- English / Indonesian (`EN` / `ID`) language selector in Settings.
 
 ### Fixed
+- Chunked local track deletions per 500 IDs to avoid SQLite's 999 bind-parameter crash on API 26-29.
+- Canceled superseded `resolveJob` on fast skip, added auto-retry on network drops, and scoped YouTube autoplay to YouTube tracks.
+- Fixed Light Mode contrast (`NowPlayingSheet` uses `getLightMutedColor`, darkened Light `accent` and `warn` tokens for WCAG AA).
+- Disabled `HorizontalPager` swipe conflict with `TrackRow` swipe, switched swipe thresholds to `dp`, constrained `Palette` bitmap decode to `64x64`, enlarged touch targets to `44dp`, and improved font-scale wrapping.
+- Security audit fixes: update APK signature/package/version verification, disabled cross-protocol redirects, bounded `errorStream` and lyrics reads, and validated backup `source`.
 - Library `Local` tab now displays songs from user-selected SAF folders immediately even when broad MediaStore audio permission is not granted.
 - Added `X-YouTube-Client-Name`/`X-YouTube-Client-Version` headers, unescaped `visitorData`, and a `Range: bytes=0-` stream probe in `YouTubeClient` so Sonora skips clients returning HTTP 403 and logs exact InnerTube HTTP error bodies.
 - Enabled `allowCrossProtocolRedirects` on `DefaultHttpDataSource` in `SonoraPlaybackService`.

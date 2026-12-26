@@ -123,7 +123,7 @@ fun QueueSheet(
                                 if (!track.artworkUri.isNullOrBlank()) {
                                     AsyncImage(
                                         model = track.artworkUri,
-                                        contentDescription = track.title,
+                                        contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(40.dp)
                                     )
@@ -168,7 +168,7 @@ fun QueueSheet(
                             if (index > 0) {
                                 IconButton(
                                     onClick = { onMove(index, index - 1) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowUpward,
@@ -181,7 +181,7 @@ fun QueueSheet(
                             if (index < queue.lastIndex) {
                                 IconButton(
                                     onClick = { onMove(index, index + 1) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowDownward,
@@ -193,7 +193,7 @@ fun QueueSheet(
                             }
                             IconButton(
                                 onClick = { onRemove(index) },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
