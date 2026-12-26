@@ -240,7 +240,11 @@ object YouTubeClient {
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
                 val errBody = runCatching {
-                    conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200)
+                    conn.errorStream?.use { stream ->
+                        val buf = ByteArray(1024)
+                        val n = stream.read(buf)
+                        if (n > 0) String(buf, 0, n, Charsets.UTF_8).take(200) else ""
+                    }
                 }.getOrNull().orEmpty()
                 error("InnerTube HTTP $code: $errBody")
             }

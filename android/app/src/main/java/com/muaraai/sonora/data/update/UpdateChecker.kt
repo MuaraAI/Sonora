@@ -74,8 +74,14 @@ object UpdateVersionRules {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         if (!uri.rawUserInfo.isNullOrEmpty()) return false
+        if (uri.port != -1 && uri.port != 443) return false
         val host = uri.host?.lowercase() ?: return false
-        return host in ALLOWED_GITHUB_HOSTS
+        if (host !in ALLOWED_GITHUB_HOSTS) return false
+        if (host == "github.com") {
+            val path = uri.rawPath.orEmpty()
+            return path.startsWith("/MuaraAI/Sonora/releases/")
+        }
+        return true
     }
 
     fun sanitizeVersionForFilename(raw: String): String {
@@ -242,6 +248,11 @@ object UpdateChecker {
                 partFile.delete()
             }
 
+            if (!verifyDownloadedApk(context, apkFile)) {
+                apkFile.delete()
+                error("Downloaded APK failed integrity or signature verification")
+            }
+
             val apkUri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -253,6 +264,49 @@ object UpdateChecker {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(installIntent)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyDownloadedApk(context: Context, apkFile: File): Boolean {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+        if (archiveInfo.packageName != context.packageName) return false
+
+        val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull() ?: return false
+        val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode
+        } else {
+            archiveInfo.versionCode.toLong()
+        }
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installedInfo.longVersionCode
+        } else {
+            installedInfo.versionCode.toLong()
+        }
+        if (archiveVersion <= installedVersion) return false
+
+        val archiveSigs = signingDigests(archiveInfo)
+        val installedSigs = signingDigests(installedInfo)
+        if (archiveSigs.isEmpty() || installedSigs.isEmpty()) return false
+        return archiveSigs.intersect(installedSigs).isNotEmpty()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        } else {
+            info.signatures?.map { it.toByteArray() }.orEmpty()
+        }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return raw.mapTo(mutableSetOf()) { bytes ->
+            md.digest(bytes).joinToString("") { "%02x".format(it) }
         }
     }
 }

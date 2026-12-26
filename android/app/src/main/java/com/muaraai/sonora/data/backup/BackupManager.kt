@@ -189,9 +189,13 @@ object BackupManager {
                 val existingTracks = database.trackDao().observeAll().first().associateBy { it.id }
                 val trackEntities = payload.tracks.map { dto ->
                     val existing = existingTracks[dto.id]
+                    val safeSource = when (dto.source) {
+                        com.muaraai.sonora.data.db.TrackSource.LOCAL -> com.muaraai.sonora.data.db.TrackSource.LOCAL
+                        else -> com.muaraai.sonora.data.db.TrackSource.YOUTUBE
+                    }
                     TrackEntity(
                         id = dto.id,
-                        source = dto.source,
+                        source = safeSource,
                         title = dto.title,
                         artist = dto.artist,
                         album = dto.album,
@@ -293,7 +297,7 @@ object BackupManager {
             userPreferences.setAutoplayEnabled(payload.autoplayEnabled)
             userPreferences.setMinAudioDurationSec(payload.minAudioDurationSec)
             userPreferences.setMinAudioSizeKb(payload.minAudioSizeKb)
-            payload.searchHistory.reversed().forEach { userPreferences.addSearchHistory(it) }
+            payload.searchHistory.take(10).reversed().forEach { userPreferences.addSearchHistory(it) }
 
             payload.tracks.size + payload.listeningEvents.size
         }

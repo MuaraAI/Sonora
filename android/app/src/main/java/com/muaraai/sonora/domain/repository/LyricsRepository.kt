@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -44,22 +45,36 @@ class LyricsRepository {
 
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = 8_000
                 readTimeout = 8_000
-                setRequestProperty("User-Agent", "Sonora-Android/0.0.1 (https://github.com/MuaraAI/Sonora)")
+                setRequestProperty("User-Agent", "Sonora-Android/0.0.7 (https://github.com/MuaraAI/Sonora)")
             }
-            conn.connect()
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+            val body = try {
+                conn.connect()
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    return@runCatching null
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    error("HTTP $code")
+                }
+                val out = ByteArrayOutputStream()
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 512 * 1024) error("Lyrics response exceeds size limit")
+                        out.write(buf, 0, n)
+                    }
+                }
+                out.toString(Charsets.UTF_8.name())
+            } finally {
                 conn.disconnect()
-                return@runCatching null
             }
-            if (code != HttpURLConnection.HTTP_OK) {
-                conn.disconnect()
-                error("HTTP $code")
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
 
             val payload = json.decodeFromString<LrcLibResponse>(body)
             val syncedRaw = payload.syncedLyrics?.takeIf { it.isNotBlank() }
