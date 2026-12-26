@@ -22,6 +22,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -39,7 +40,47 @@ object YouTubeClient {
     private const val MAX_INNERTUBE_JSON_BYTES = 2 * 1024 * 1024
     private val _artistAvatars = MutableStateFlow<Map<String, String>>(emptyMap())
     val artistAvatars: StateFlow<Map<String, String>> = _artistAvatars.asStateFlow()
+    private var avatarCacheFile: File? = null
     private const val VISITOR_DATA_TTL_MS = 10 * 60 * 1000L
+
+    fun loadAvatarCache(filesDir: File) {
+        val file = File(filesDir, "artist_avatars.json")
+        avatarCacheFile = file
+        if (!file.exists()) return
+        runCatching {
+            val raw = file.readText()
+            if (raw.length > 64 * 1024) return
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val loaded = LinkedHashMap<String, String>()
+            obj.forEach { (k, v) ->
+                val url = v.jsonPrimitive.content
+                if (isAllowedAvatarUrl(url) && loaded.size < 100) {
+                    loaded[k] = url
+                }
+            }
+            if (loaded.isNotEmpty()) {
+                _artistAvatars.update { current -> loaded + current }
+            }
+        }
+    }
+
+    private fun isAllowedAvatarUrl(url: String): Boolean =
+        url.startsWith("https://yt3.ggpht.com/") || url.startsWith("https://yt3.googleusercontent.com/")
+
+    private fun saveAvatarCache(map: Map<String, String>) {
+        val file = avatarCacheFile ?: return
+        runCatching {
+            val obj = buildJsonObject {
+                map.forEach { (k, v) -> put(k, v) }
+            }
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(obj.toString())
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
 
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -375,7 +416,7 @@ object YouTubeClient {
                 ?.let(::unescapeJsonBasic) ?: "YouTube"
             val avatarUrl = avatarRegex.find(block)?.groupValues?.getOrNull(1)
                 ?.let(::unescapeJsonBasic)
-                ?.takeIf { it.startsWith("https://yt3.ggpht.com/") || it.startsWith("https://yt3.googleusercontent.com/") }
+                ?.takeIf(::isAllowedAvatarUrl)
             if (avatarUrl != null && author.isNotBlank() && author != "YouTube") {
                 newAvatars[author.trim().lowercase()] = avatarUrl
             }
@@ -391,6 +432,7 @@ object YouTubeClient {
             )
         }
         if (newAvatars.isNotEmpty()) {
+            var snapshot: Map<String, String>? = null
             _artistAvatars.update { current ->
                 val merged = LinkedHashMap<String, String>(current)
                 merged.putAll(newAvatars)
@@ -398,8 +440,10 @@ object YouTubeClient {
                     val firstKey = merged.keys.firstOrNull() ?: break
                     merged.remove(firstKey)
                 }
+                snapshot = merged
                 merged
             }
+            snapshot?.let(::saveAvatarCache)
         }
         return results
     }

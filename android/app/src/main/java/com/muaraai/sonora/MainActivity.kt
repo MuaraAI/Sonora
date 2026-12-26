@@ -61,6 +61,7 @@ import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.local.SquareImageHelper
 import com.muaraai.sonora.data.local.UserIdentityHelper
 import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
@@ -402,6 +403,32 @@ private fun SonoraRoot(
         val msg = playbackState.errorMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         container.playbackController.clearError()
+    }
+
+    // Load cached YouTube artist avatars and lazily backfill missing ones from listening history.
+    val backfilledArtists = remember { mutableSetOf<String>() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            YouTubeClient.loadAvatarCache(context.filesDir)
+        }
+    }
+    LaunchedEffect(recentTracks) {
+        val cached = YouTubeClient.artistAvatars.value
+        val missing = recentTracks
+            .filter { it.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE }
+            .map { it.artist.trim() }
+            .filter {
+                it.isNotBlank() &&
+                    it != "YouTube" &&
+                    it != "Unknown Artist" &&
+                    it.lowercase() !in cached &&
+                    backfilledArtists.add(it.lowercase())
+            }
+            .distinct()
+            .take(5)
+        missing.forEach { artist ->
+            container.searchRepository.searchYouTube(artist, limit = 3)
+        }
     }
 
     // Re-fetch lyrics automatically when the active track changes while LyricsSheet is open.
