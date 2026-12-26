@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Sonora icon">
+  <rect width="64" height="64" rx="14" fill="#0F1115"/>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#3B4250" stroke-width="1.5"/>
+  <path d="M44 18 C36 12, 18 14, 18 24 C18 32, 46 32, 46 42 C46 51, 28 52, 20 46"
+        fill="none" stroke="#2DC49A" stroke-width="4" stroke-linecap="round"/>
+  <path d="M39 23 C33 19, 24 20, 24 25 C24 30, 40 31, 40 39 C40 44, 31 45, 25 41"
+        fill="none" stroke="#2DC49A" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+  <circle cx="44" cy="18" r="2.2" fill="#F0EEE9"/>
+</svg>

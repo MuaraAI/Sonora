@@ -1,5 +1,9 @@
 [English](README.md) | [Bahasa Indonesia](README_ID.md)
 
+<p align="left">
+  <img src="assets/logo.svg" alt="Sonora logo" width="212" />
+</p>
+
 # Sonora
 
 **A lightweight, open-source native Android music player powered by [Mediora](https://github.com/MuaraAI/mediora) (`MuaraAI`).**
