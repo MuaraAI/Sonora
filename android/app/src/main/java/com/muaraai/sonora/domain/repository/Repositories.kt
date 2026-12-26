@@ -11,7 +11,7 @@ import com.muaraai.sonora.data.db.TrackSource
 import com.muaraai.sonora.data.local.FolderTreeScanner
 import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.local.MediaStoreScanner
-import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.model.toDomain
 import com.muaraai.sonora.domain.model.toEntity
@@ -125,7 +125,7 @@ class SearchRepository(private val trackDao: TrackDao) {
         trackDao.search(query.trim()).map { list -> list.map { it.toDomain() } }
 
     suspend fun searchYouTube(query: String, limit: Int = 15): Result<List<Track>> {
-        return MedioraBridge.searchYouTube(query, limit).map { items ->
+        return YouTubeClient.search(query, limit).map { items ->
             items.map { item ->
                 Track(
                     id = "yt:${item.id}",

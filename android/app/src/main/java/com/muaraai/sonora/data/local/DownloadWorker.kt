@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.muaraai.sonora.SonoraApp
 import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.remote.YouTubeClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,7 +24,7 @@ class DownloadWorker(
             ?: return@withContext Result.failure()
         val videoId = trackId.removePrefix("yt:")
 
-        val extracted = MedioraBridge.extractAudio(videoId).getOrElse { err ->
+        val extracted = YouTubeClient.extractAudio(videoId).getOrElse { err ->
             return@withContext Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Extract failed")))
         }
 

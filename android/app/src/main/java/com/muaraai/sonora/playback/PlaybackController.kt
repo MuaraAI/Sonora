@@ -14,6 +14,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.muaraai.sonora.data.db.TrackSource
 import com.muaraai.sonora.data.local.DownloadFileHelper
 import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.TrackRepository
 import kotlinx.coroutines.CoroutineScope
@@ -252,7 +253,7 @@ class PlaybackController(
             }
             else -> {
                 val videoId = track.id.removePrefix("yt:")
-                val extracted = MedioraBridge.extractAudio(videoId).getOrNull()
+                val extracted = YouTubeClient.extractAudio(videoId).getOrNull()
                 val streamUrl = extracted?.streamUrl
                 if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
                     _state.update {
