@@ -765,7 +765,7 @@ private fun SonoraRoot(
                 SubScreen.NONE -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = false,
+                        userScrollEnabled = true,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
                         when (SonoraTab.entries[page]) {
