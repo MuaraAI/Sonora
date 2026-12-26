@@ -2,10 +2,13 @@ package com.muaraai.sonora.data.prefs
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import java.time.ZoneId
 
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
@@ -31,6 +34,7 @@ object PinnedPlaylistRules {
 
     fun normalizeZoneId(candidate: String, fallback: String = ZoneId.systemDefault().id): String {
         val trimmed = candidate.trim()
+        if (trimmed.isEmpty()) return fallback
         return runCatching { ZoneId.of(trimmed).id }.getOrDefault(fallback)
     }
 }
@@ -45,7 +49,11 @@ class UserPreferences(private val context: Context) {
         val PINNED_PLAYLIST_IDS = stringPreferencesKey("pinned_playlist_ids")
     }
 
-    val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data.map { prefs ->
+    val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
+        .catch { ex ->
+            if (ex is IOException) emit(emptyPreferences()) else throw ex
+        }
+        .map { prefs ->
         val tz = PinnedPlaylistRules.normalizeZoneId(
             prefs[Keys.TIMEZONE_ID].orEmpty()
         )

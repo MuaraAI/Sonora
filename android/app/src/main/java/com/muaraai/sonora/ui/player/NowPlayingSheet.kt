@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,11 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,7 +121,7 @@ fun NowPlayingSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(312.dp)
+                    .aspectRatio(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.surface),
                 contentAlignment = Alignment.Center
@@ -127,7 +133,7 @@ fun NowPlayingSheet(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(312.dp)
+                            .aspectRatio(1f)
                     )
                 } else {
                     Icon(
@@ -183,9 +189,20 @@ fun NowPlayingSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             val maxMs = state.durationMs.coerceAtLeast(1L)
+            var isDragging by remember { mutableStateOf(false) }
+            var dragPositionMs by remember { mutableLongStateOf(state.positionMs) }
+            val shownPositionMs = if (isDragging) dragPositionMs else state.positionMs
+
             Slider(
-                value = state.positionMs.coerceIn(0L, maxMs).toFloat(),
-                onValueChange = { onSeek(it.toLong()) },
+                value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
+                onValueChange = {
+                    isDragging = true
+                    dragPositionMs = it.toLong()
+                },
+                onValueChangeFinished = {
+                    isDragging = false
+                    onSeek(dragPositionMs)
+                },
                 valueRange = 0f..maxMs.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = palette.text,
@@ -200,7 +217,7 @@ fun NowPlayingSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = StatsAggregator.formatTimerMono(state.positionMs),
+                    text = StatsAggregator.formatTimerMono(shownPositionMs),
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )

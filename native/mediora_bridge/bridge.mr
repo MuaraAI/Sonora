@@ -12,12 +12,24 @@ import "../../../temp/yt-dlp-mora/mediora/src/http_client.mr"
 import "../../../temp/yt-dlp-mora/mediora/src/extractors/youtube.mr"
 
 fn json_escape(s: str) -> str {
-    var out = str.replace(s, "\\", "\\\\")
+    var out = str.replace(s, "\0", "")
+    out = str.replace(out, "\\", "\\\\")
     out = str.replace(out, "\"", "\\\"")
     out = str.replace(out, "\n", "\\n")
     out = str.replace(out, "\r", "\\r")
     out = str.replace(out, "\t", "\\t")
     return out
+}
+
+fn is_valid_video_id(vid: str) -> bool {
+    let cap = regex.captures("^([A-Za-z0-9_-]{11})$", vid).unwrap_or([])
+    return len(vid) == 11 && len(cap) >= 2
+}
+
+fn is_valid_youtube_url(url: str) -> bool {
+    let c1 = regex.captures("^(https://(?:www\\.|m\\.|music\\.)?youtube\\.com/)", url).unwrap_or([])
+    let c2 = regex.captures("^(https://youtu\\.be/)", url).unwrap_or([])
+    return len(c1) >= 2 || len(c2) >= 2
 }
 
 fn is_audio_only(f: Format) -> bool {
@@ -169,7 +181,7 @@ fn extract_yt_search_results_json(html: str, limit: i64) -> str {
             continue
         }
         let vid = str.slice(block, 0, 11)
-        if seen_video_id(seen, vid) {
+        if !is_valid_video_id(vid) || seen_video_id(seen, vid) {
             continue
         }
         seen.push(vid)
@@ -234,8 +246,10 @@ fn sonora_extract_audio_json(url_or_id: str) -> str {
         return "{\"ok\":false,\"error\":\"Empty YouTube URL or video ID\"}"
     }
     var target = trimmed
-    if !str.contains(target, "youtube.com/") && !str.contains(target, "youtu.be/") {
-        target = "https://www.youtube.com/watch?v=" + trimmed
+    if is_valid_video_id(target) {
+        target = "https://www.youtube.com/watch?v=" + target
+    } else if !is_valid_youtube_url(target) {
+        return "{\"ok\":false,\"error\":\"Invalid YouTube URL or video ID\"}"
     }
     let opts = Options::default()
     let cookies: list[CookieEntry] = []

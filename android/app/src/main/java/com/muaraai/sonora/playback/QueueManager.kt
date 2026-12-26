@@ -8,6 +8,9 @@ class QueueManager {
     private val _items = mutableListOf<Track>()
     val items: List<Track> get() = _items.toList()
 
+    private val _shuffleOrder = mutableListOf<Int>()
+    private var shufflePosition: Int = -1
+
     var currentIndex: Int = -1
         private set
 
@@ -24,16 +27,19 @@ class QueueManager {
         _items.clear()
         _items.addAll(tracks)
         currentIndex = if (_items.isEmpty()) -1 else startIndex.coerceIn(0, _items.lastIndex)
+        rebuildShuffleOrder()
     }
 
     fun playNext(track: Track) {
         if (_items.isEmpty()) {
             _items.add(track)
             currentIndex = 0
+            rebuildShuffleOrder()
             return
         }
         val insertAt = (currentIndex + 1).coerceIn(0, _items.size)
         _items.add(insertAt, track)
+        rebuildShuffleOrder()
     }
 
     fun addToEnd(track: Track) {
@@ -41,6 +47,7 @@ class QueueManager {
         if (currentIndex == -1) {
             currentIndex = 0
         }
+        rebuildShuffleOrder()
     }
 
     fun removeAt(index: Int) {
@@ -52,6 +59,7 @@ class QueueManager {
             index == currentIndex -> currentIndex.coerceAtMost(_items.lastIndex)
             else -> currentIndex
         }
+        rebuildShuffleOrder()
     }
 
     fun move(fromIndex: Int, toIndex: Int) {
@@ -64,22 +72,35 @@ class QueueManager {
             in toIndex until fromIndex -> currentIndex + 1
             else -> currentIndex
         }
+        rebuildShuffleOrder()
     }
 
     fun clear() {
         _items.clear()
+        _shuffleOrder.clear()
+        shufflePosition = -1
         currentIndex = -1
-    }
-
-    fun selectIndex(index: Int): Track? {
-        if (index !in _items.indices) return null
-        currentIndex = index
-        return _items[currentIndex]
     }
 
     fun next(): Track? {
         if (_items.isEmpty()) return null
         if (repeatMode == RepeatMode.ONE) return currentTrack
+
+        if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
+            if (shufflePosition + 1 < _shuffleOrder.size) {
+                shufflePosition += 1
+                currentIndex = _shuffleOrder[shufflePosition]
+                return _items[currentIndex]
+            }
+            return if (repeatMode == RepeatMode.ALL) {
+                shufflePosition = 0
+                currentIndex = _shuffleOrder[0]
+                _items[currentIndex]
+            } else {
+                null
+            }
+        }
+
         if (currentIndex + 1 < _items.size) {
             currentIndex += 1
             return _items[currentIndex]
@@ -94,6 +115,22 @@ class QueueManager {
 
     fun previous(): Track? {
         if (_items.isEmpty()) return null
+
+        if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
+            if (shufflePosition - 1 >= 0) {
+                shufflePosition -= 1
+                currentIndex = _shuffleOrder[shufflePosition]
+                return _items[currentIndex]
+            }
+            return if (repeatMode == RepeatMode.ALL) {
+                shufflePosition = _shuffleOrder.lastIndex
+                currentIndex = _shuffleOrder[shufflePosition]
+                _items[currentIndex]
+            } else {
+                null
+            }
+        }
+
         if (currentIndex - 1 >= 0) {
             currentIndex -= 1
             return _items[currentIndex]
@@ -102,12 +139,13 @@ class QueueManager {
             currentIndex = _items.lastIndex
             _items[currentIndex]
         } else {
-            _items[0]
+            null
         }
     }
 
     fun toggleShuffle() {
         shuffleEnabled = !shuffleEnabled
+        rebuildShuffleOrder()
     }
 
     fun cycleRepeatMode() {
@@ -116,5 +154,17 @@ class QueueManager {
             RepeatMode.ALL -> RepeatMode.ONE
             RepeatMode.ONE -> RepeatMode.OFF
         }
+    }
+
+    private fun rebuildShuffleOrder() {
+        _shuffleOrder.clear()
+        if (!shuffleEnabled || _items.isEmpty() || currentIndex !in _items.indices) {
+            shufflePosition = -1
+            return
+        }
+        val others = _items.indices.filter { it != currentIndex }.shuffled()
+        _shuffleOrder.add(currentIndex)
+        _shuffleOrder.addAll(others)
+        shufflePosition = 0
     }
 }

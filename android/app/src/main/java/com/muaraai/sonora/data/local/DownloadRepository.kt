@@ -49,8 +49,10 @@ class DownloadRepository(
         val path = existing?.downloadedPath
         if (!path.isNullOrBlank()) {
             val file = File(path)
-            if (file.exists()) file.delete()
-            DownloadFileHelper.cleanupPart(DownloadFileHelper.partFile(file))
+            if (DownloadFileHelper.isInsideDirectory(file, downloadsDir)) {
+                if (file.exists()) file.delete()
+                DownloadFileHelper.cleanupPart(DownloadFileHelper.partFile(file))
+            }
         }
         trackDao.updateDownloadPath(trackId, null, null)
     }

@@ -59,7 +59,8 @@ class MediaStoreScanner(private val context: Context) {
             while (cursor.moveToNext()) {
                 val mediaId = cursor.getLong(idCol)
                 val title = cursor.getString(titleCol).orEmpty().ifBlank { "Untitled" }
-                val artist = cursor.getString(artistCol).orEmpty().ifBlank { "Unknown Artist" }
+                val rawArtist = cursor.getString(artistCol).orEmpty().trim()
+                val artist = if (rawArtist.isBlank() || rawArtist == "<unknown>") "Unknown Artist" else rawArtist
                 val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() }
                 val albumId = cursor.getLong(albumIdCol)
                 val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)

@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.net.URI
 
 @Serializable
 data class MedioraVersionPayload(
@@ -48,9 +49,32 @@ data class ExtractedAudio(
 )
 
 object MedioraBridge {
+    private val ALLOWED_STREAM_HOST_SUFFIXES = listOf(".googlevideo.com", "googlevideo.com", ".youtube.com", "youtube.com")
+    private val ALLOWED_HEADER_KEYS = setOf("user-agent", "referer", "accept-language")
+
     private val json = Json {
         ignoreUnknownKeys = true
-        isLenient = true
+    }
+
+    fun isAllowedStreamUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return ALLOWED_STREAM_HOST_SUFFIXES.any { suffix ->
+            if (suffix.startsWith(".")) host.endsWith(suffix) else host == suffix
+        }
+    }
+
+    fun sanitizeHeaders(headers: Map<String, String>): Map<String, String> {
+        val clean = mutableMapOf<String, String>()
+        headers.forEach { (key, value) ->
+            val safeKey = key.trim().replace("\r", "").replace("\n", "")
+            val safeVal = value.replace("\r", "").replace("\n", "")
+            if (safeKey.lowercase() in ALLOWED_HEADER_KEYS && safeVal.isNotEmpty()) {
+                clean[safeKey] = safeVal
+            }
+        }
+        return clean
     }
 
     private val loaded: Boolean = runCatching {
@@ -110,7 +134,10 @@ object MedioraBridge {
             if (!payload.ok || payload.streamUrl.isBlank()) {
                 error(payload.error.ifBlank { "No audio stream found" })
             }
-            payload
+            if (!isAllowedStreamUrl(payload.streamUrl)) {
+                error("Rejected unexpected stream URL host or scheme")
+            }
+            payload.copy(headers = sanitizeHeaders(payload.headers))
         }
     }
 }

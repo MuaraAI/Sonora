@@ -74,10 +74,7 @@ class TrackRepository(
     suspend fun syncLocalMediaStore(): Int {
         if (!mediaStoreScanner.hasAudioPermission()) return 0
         val scanned = mediaStoreScanner.scanAudioTracks()
-        if (scanned.isNotEmpty()) {
-            trackDao.upsertAll(scanned)
-            trackDao.deleteMissingLocalTracks(scanned.map { it.id })
-        }
+        trackDao.syncLocalTracks(scanned)
         return scanned.size
     }
 }

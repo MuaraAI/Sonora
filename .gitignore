@@ -30,6 +30,11 @@ android/app/src/main/jniLibs/
 
 # Secrets & local runtime data
 .env
+.env.*
+keystore.properties
+signing.properties
 *.jks
 *.keystore
+*.pem
+*.p12
 downloads/

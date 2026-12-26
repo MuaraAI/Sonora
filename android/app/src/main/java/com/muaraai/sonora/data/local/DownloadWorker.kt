@@ -33,30 +33,34 @@ class DownloadWorker(
 
         try {
             val existingBytes = if (part.exists()) part.length() else 0L
-            val conn = (URL(extracted.streamUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                extracted.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (existingBytes > 0L) {
-                    setRequestProperty("Range", "bytes=$existingBytes-")
-                }
-            }
+            val conn = openValidatedConnection(
+                initialUrl = extracted.streamUrl,
+                headers = MedioraBridge.sanitizeHeaders(extracted.headers),
+                rangeStart = existingBytes
+            ) ?: return@withContext Result.failure(workDataOf(KEY_ERROR to "Download blocked by URL policy"))
 
-            conn.connect()
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 conn.disconnect()
-                DownloadFileHelper.cleanupPart(part)
                 return@withContext Result.failure(workDataOf(KEY_ERROR to "HTTP $code"))
             }
 
-            val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+            val contentRange = conn.getHeaderField("Content-Range").orEmpty()
+            val validResume = code == HttpURLConnection.HTTP_PARTIAL &&
+                existingBytes > 0L &&
+                contentRange.startsWith("bytes $existingBytes-")
             val contentLength = conn.contentLengthLong.coerceAtLeast(0L)
-            val totalExpected = if (append) existingBytes + contentLength else contentLength
-            var downloaded = if (append) existingBytes else 0L
+            val totalExpected = if (validResume) existingBytes + contentLength else contentLength
+            var downloaded = if (validResume) existingBytes else 0L
+
+            if (totalExpected > MAX_DOWNLOAD_BYTES) {
+                conn.disconnect()
+                DownloadFileHelper.cleanupPart(part)
+                return@withContext Result.failure(workDataOf(KEY_ERROR to "Audio file exceeds size limit"))
+            }
 
             conn.inputStream.use { input ->
-                FileOutputStream(part, append).use { output ->
+                FileOutputStream(part, validResume).use { output ->
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
                         if (isStopped) {
@@ -66,8 +70,13 @@ class DownloadWorker(
                         }
                         val read = input.read(buffer)
                         if (read <= 0) break
-                        output.write(buffer, 0, read)
                         downloaded += read
+                        if (downloaded > MAX_DOWNLOAD_BYTES) {
+                            conn.disconnect()
+                            DownloadFileHelper.cleanupPart(part)
+                            return@withContext Result.failure(workDataOf(KEY_ERROR to "Audio file exceeds size limit"))
+                        }
+                        output.write(buffer, 0, read)
                         if (totalExpected > 0L) {
                             val pct = ((downloaded * 100L) / totalExpected).toInt().coerceIn(0, 100)
                             setProgress(workDataOf(KEY_PROGRESS to pct))
@@ -91,12 +100,49 @@ class DownloadWorker(
 
             Result.success(workDataOf(KEY_OUTPUT_PATH to target.absolutePath))
         } catch (t: Throwable) {
-            DownloadFileHelper.cleanupPart(part)
-            Result.failure(workDataOf(KEY_ERROR to (t.message ?: "Download failed")))
+            // Keep .part file on transient IO failure so resume can continue; caller can cancel to wipe.
+            Result.failure(workDataOf(KEY_ERROR to "Download failed"))
         }
     }
 
+    private fun openValidatedConnection(
+        initialUrl: String,
+        headers: Map<String, String>,
+        rangeStart: Long,
+        maxRedirects: Int = 5
+    ): HttpURLConnection? {
+        var currentUrl = initialUrl
+        var hops = 0
+        while (hops <= maxRedirects) {
+            if (!MedioraBridge.isAllowedStreamUrl(currentUrl)) return null
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                if (hops == 0) {
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                }
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
+                }
+            }
+            conn.connect()
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val nextLocation = conn.getHeaderField("Location").orEmpty()
+                conn.disconnect()
+                if (nextLocation.isBlank()) return null
+                currentUrl = URL(URL(currentUrl), nextLocation).toString()
+                hops++
+                continue
+            }
+            return conn
+        }
+        return null
+    }
+
     companion object {
+        private const val MAX_DOWNLOAD_BYTES = 200L * 1024L * 1024L
         const val KEY_TRACK_ID = "track_id"
         const val KEY_PROGRESS = "progress"
         const val KEY_OUTPUT_PATH = "output_path"

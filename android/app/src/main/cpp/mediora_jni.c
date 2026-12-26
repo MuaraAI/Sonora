@@ -38,6 +38,9 @@ Java_com_muaraai_sonora_data_native_MedioraBridge_nativeSearchYouTubeJson(
     }
 #ifdef SONORA_HAS_MEDIORA
     const char *c_query = (*env)->GetStringUTFChars(env, query, NULL);
+    if (c_query == NULL) {
+        return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"oom\",\"items\":[]}");
+    }
     const char *res = mora_sonora_search_youtube_json(c_query, (int64_t)limit);
     (*env)->ReleaseStringUTFChars(env, query, c_query);
     if (res == NULL) {
@@ -65,6 +68,9 @@ Java_com_muaraai_sonora_data_native_MedioraBridge_nativeExtractAudioJson(
     }
 #ifdef SONORA_HAS_MEDIORA
     const char *c_target = (*env)->GetStringUTFChars(env, url_or_id, NULL);
+    if (c_target == NULL) {
+        return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"oom\"}");
+    }
     const char *res = mora_sonora_extract_audio_json(c_target);
     (*env)->ReleaseStringUTFChars(env, url_or_id, c_target);
     if (res == NULL) {

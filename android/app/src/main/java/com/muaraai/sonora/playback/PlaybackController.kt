@@ -10,7 +10,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.muaraai.sonora.data.db.TrackSource
+import com.muaraai.sonora.data.local.DownloadFileHelper
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.TrackRepository
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,9 +49,12 @@ class PlaybackController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val queueManager = QueueManager()
     private val sessionTracker = ListeningSessionTracker()
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
     private var retriedExpiryForTrackId: String? = null
+    private val downloadsDir: File
+        get() = File(context.filesDir, "downloads")
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -56,11 +62,15 @@ class PlaybackController(
     init {
         val token = SessionToken(context, ComponentName(context, SonoraPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
         future.addListener({
-            val controller = future.get()
-            mediaController = controller
-            controller.addListener(playerListener)
-            startProgressTicker()
+            runCatching { future.get() }.onSuccess { controller ->
+                mediaController = controller
+                controller.addListener(playerListener)
+                startProgressTicker()
+            }.onFailure {
+                _state.update { it.copy(errorMessage = "Could not connect to playback service") }
+            }
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -78,7 +88,15 @@ class PlaybackController(
                 )
             }
             if (playbackState == Player.STATE_ENDED) {
-                skipNext()
+                val next = queueManager.next()
+                if (next == null) {
+                    flushSession()
+                    _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+                } else {
+                    retriedExpiryForTrackId = null
+                    syncQueueState()
+                    scope.launch { resolveAndPlay(next) }
+                }
             }
         }
 
@@ -99,7 +117,7 @@ class PlaybackController(
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    errorMessage = error.message ?: "Playback error"
+                    errorMessage = "Playback failed. Please try again."
                 )
             }
         }
@@ -167,7 +185,11 @@ class PlaybackController(
             seekTo(0L)
             return
         }
-        val prev = queueManager.previous() ?: return
+        val prev = queueManager.previous()
+        if (prev == null) {
+            seekTo(0L)
+            return
+        }
         retriedExpiryForTrackId = null
         syncQueueState()
         scope.launch { resolveAndPlay(prev) }
@@ -187,38 +209,62 @@ class PlaybackController(
         _state.update { it.copy(errorMessage = null) }
     }
 
+    fun release() {
+        flushSession()
+        progressJob?.cancel()
+        mediaController?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
+        scope.cancel()
+    }
+
     private suspend fun resolveAndPlay(track: Track) {
         flushSession()
         _state.update { it.copy(currentTrack = track, isBuffering = true, errorMessage = null) }
         trackRepository.upsert(track)
 
+        val offlineFile = track.downloadedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
         val uri: Uri = when {
-            !track.downloadedPath.isNullOrBlank() && File(track.downloadedPath).exists() ->
-                Uri.fromFile(File(track.downloadedPath))
-            track.source == TrackSource.LOCAL && !track.localUri.isNullOrBlank() ->
+            offlineFile != null &&
+                DownloadFileHelper.isInsideDirectory(offlineFile, downloadsDir) &&
+                offlineFile.exists() -> {
+                Uri.fromFile(offlineFile)
+            }
+            track.source == TrackSource.LOCAL && !track.localUri.isNullOrBlank() -> {
                 Uri.parse(track.localUri)
+            }
             else -> {
                 val videoId = track.id.removePrefix("yt:")
-                val extracted = MedioraBridge.extractAudio(videoId)
-                val streamUrl = extracted.getOrNull()?.streamUrl
-                if (streamUrl.isNullOrBlank()) {
+                val extracted = MedioraBridge.extractAudio(videoId).getOrNull()
+                val streamUrl = extracted?.streamUrl
+                if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
                     _state.update {
                         it.copy(
                             isBuffering = false,
-                            errorMessage = extracted.exceptionOrNull()?.message ?: "Could not load audio stream"
+                            errorMessage = "Could not load audio stream"
                         )
                     }
                     return
                 }
+                StreamHeaderStore.put(streamUrl, MedioraBridge.sanitizeHeaders(extracted.headers))
                 Uri.parse(streamUrl)
             }
         }
+
+        val safeArtworkUri = track.artworkUri
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?.takeIf { parsed ->
+                val scheme = parsed.scheme?.lowercase()
+                scheme == "https" || scheme == "content" || scheme == "android.resource"
+            }
 
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
-            .setArtworkUri(track.artworkUri?.let { Uri.parse(it) })
+            .setArtworkUri(safeArtworkUri)
             .build()
 
         val mediaItem = MediaItem.Builder()
@@ -227,25 +273,27 @@ class PlaybackController(
             .setMediaMetadata(metadata)
             .build()
 
+        // Start paused in tracker; onIsPlayingChanged(true) starts counting once audio actually plays.
+        sessionTracker.onTrackStarted(track, isPlaying = false)
+        trackRepository.saveHistory(track.id, 0L)
+
         mediaController?.apply {
             setMediaItem(mediaItem)
             prepare()
             play()
         }
-
-        sessionTracker.onTrackStarted(track, isPlaying = true)
-        trackRepository.saveHistory(track.id, 0L)
     }
 
     private fun flushSession() {
         val completed = sessionTracker.flush() ?: return
+        val savedPositionMs = _state.value.positionMs
         scope.launch(Dispatchers.IO) {
             trackRepository.recordListeningEvent(
                 track = completed.track,
                 startedAtEpochMs = completed.startedAtEpochMs,
                 listenedMs = completed.listenedMs
             )
-            trackRepository.saveHistory(completed.track.id, _state.value.positionMs)
+            trackRepository.saveHistory(completed.track.id, savedPositionMs)
         }
     }
 

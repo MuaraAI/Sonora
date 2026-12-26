@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -23,14 +24,15 @@ interface TrackDao {
 
     @Query(
         "SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' " +
-            "ORDER BY (CASE WHEN downloadedPath IS NOT NULL THEN 0 WHEN source = 'LOCAL' THEN 1 ELSE 2 END), title ASC"
+            "ORDER BY (CASE WHEN downloadedPath IS NOT NULL AND downloadedPath != '' THEN 0 " +
+            "WHEN source = 'LOCAL' THEN 1 ELSE 2 END), title ASC"
     )
     fun search(query: String): Flow<List<TrackEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(track: TrackEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(tracks: List<TrackEntity>)
 
     @Query("UPDATE tracks SET downloadedPath = :path, mimeType = :mimeType WHERE id = :trackId")
@@ -38,6 +40,19 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id NOT IN (:activeIds)")
     suspend fun deleteMissingLocalTracks(activeIds: List<String>)
+
+    @Query("DELETE FROM tracks WHERE source = 'LOCAL'")
+    suspend fun deleteAllLocal()
+
+    @Transaction
+    suspend fun syncLocalTracks(scanned: List<TrackEntity>) {
+        if (scanned.isEmpty()) {
+            deleteAllLocal()
+        } else {
+            upsertAll(scanned)
+            deleteMissingLocalTracks(scanned.map { it.id })
+        }
+    }
 }
 
 @Dao

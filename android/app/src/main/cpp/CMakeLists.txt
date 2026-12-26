@@ -7,6 +7,8 @@ set(MEDIORA_HEADER_DIR "${CMAKE_SOURCE_DIR}/../../../../../native/mediora_bridge
 add_library(sonora_jni SHARED mediora_jni.c)
 
 target_include_directories(sonora_jni PRIVATE "${MEDIORA_HEADER_DIR}")
+target_compile_options(sonora_jni PRIVATE -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2)
+target_link_options(sonora_jni PRIVATE -Wl,-z,relro,-z,now -Wl,-z,noexecstack)
 
 if(EXISTS "${MEDIORA_SO_PATH}")
     add_library(mediora SHARED IMPORTED)
