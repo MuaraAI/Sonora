@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.data.db.PlaylistEntity
+import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
@@ -60,154 +62,189 @@ fun PlaylistDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     var confirmDelete by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var renameDraft by remember(playlist.name) { mutableStateOf(playlist.name) }
     val hasDownloadable = remember(tracks) { tracks.any { !it.isOfflineAvailable } }
+    val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
+    val artworkUris = remember(tracks) { tracks.mapNotNull { it.artworkUri } }
 
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.bg)
+            .background(palette.bg),
+        contentPadding = PaddingValues(bottom = 28.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        item {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = strings.back,
                         tint = palette.text
                     )
                 }
-                Column {
-                    Text(
-                        text = playlist.name,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = palette.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${tracks.size} tracks",
-                        style = SonoraTheme.monoStyle,
-                        color = palette.muted
-                    )
+                Row {
+                    IconButton(onClick = { showRename = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Rename playlist",
+                            tint = palette.muted
+                        )
+                    }
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "Delete playlist",
+                            tint = palette.muted
+                        )
+                    }
                 }
             }
-            Row {
-                IconButton(onClick = { showRename = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Rename playlist",
-                        tint = palette.muted
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    PlaylistMosaicCover(
+                        artworkUris = artworkUris,
+                        size = 104.dp
                     )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = playlist.name,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = palette.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = if (totalDurationMs > 0L) {
+                            "${strings.tracksCount(tracks.size)} · ${StatsAggregator.formatDurationHuman(totalDurationMs)}"
+                        } else {
+                            strings.tracksCount(tracks.size)
+                        }
+                        Text(
+                            text = meta,
+                            style = SonoraTheme.monoStyle,
+                            color = palette.muted
+                        )
+                    }
                 }
-                IconButton(onClick = { confirmDelete = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = "Delete playlist",
-                        tint = palette.muted
-                    )
+
+                if (tracks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SonoraPrimaryButton(
+                            label = "Play",
+                            leadingIcon = Icons.Rounded.PlayArrow,
+                            onClick = onPlayAll,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SonoraSecondaryButton(
+                            label = "Shuffle",
+                            leadingIcon = Icons.Rounded.Shuffle,
+                            onClick = onShuffleAll,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (hasDownloadable) {
+                            IconButton(onClick = onDownloadAll) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Download all offline",
+                                    tint = palette.accent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         if (tracks.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 40.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Playlist is empty",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.text
-                )
-                Text(
-                    text = "Tap the playlist button inside Now Playing to add songs here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.muted
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SonoraPrimaryButton(
-                    label = "Play",
-                    leadingIcon = Icons.Rounded.PlayArrow,
-                    onClick = onPlayAll,
-                    modifier = Modifier.weight(1f)
-                )
-                SonoraSecondaryButton(
-                    label = "Shuffle",
-                    leadingIcon = Icons.Rounded.Shuffle,
-                    onClick = onShuffleAll,
-                    modifier = Modifier.weight(1f)
-                )
-                if (hasDownloadable) {
-                    IconButton(onClick = onDownloadAll) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Download all offline",
-                            tint = palette.accent
-                        )
-                    }
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = palette.muted
+                    )
+                    Text(
+                        text = "Playlist is empty",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text
+                    )
+                    Text(
+                        text = "Tap the playlist button inside Now Playing or long-press tracks in Library to add songs here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
                 }
             }
-
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(tracks, key = { it.id }) { track ->
-                    var menuOpen by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TrackRow(
-                            track = track,
-                            isPlaying = track.id == currentTrackId,
-                            onClick = { onPlayTrack(track, tracks) },
-                            onPlayNext = { onPlayNext(track) },
-                            modifier = Modifier.weight(1f)
+        } else {
+            items(tracks, key = { it.id }) { track ->
+                var menuOpen by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackRow(
+                        track = track,
+                        isPlaying = track.id == currentTrackId,
+                        onClick = { onPlayTrack(track, tracks) },
+                        onPlayNext = { onPlayNext(track) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Track options",
+                            tint = palette.muted
                         )
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Track options",
-                                tint = palette.muted
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Play next") },
+                                onClick = {
+                                    menuOpen = false
+                                    onPlayNext(track)
+                                }
                             )
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Play next") },
-                                    onClick = {
-                                        menuOpen = false
-                                        onPlayNext(track)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Remove from playlist") },
-                                    onClick = {
-                                        menuOpen = false
-                                        onRemoveTrack(track)
-                                    }
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text("Remove from playlist") },
+                                onClick = {
+                                    menuOpen = false
+                                    onRemoveTrack(track)
+                                }
+                            )
                         }
                     }
                 }
@@ -236,12 +273,12 @@ fun PlaylistDetailScreen(
                         showRename = false
                     }
                 ) {
-                    Text("Save", color = palette.accent)
+                    Text(strings.save, color = palette.accent)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRename = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
         )
@@ -265,12 +302,12 @@ fun PlaylistDetailScreen(
                         onDeletePlaylist()
                     }
                 ) {
-                    Text("Delete", color = palette.warn)
+                    Text(strings.delete, color = palette.warn)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
         )

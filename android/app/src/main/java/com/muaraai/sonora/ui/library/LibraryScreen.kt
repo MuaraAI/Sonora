@@ -723,7 +723,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun PlaylistMosaicCover(
+internal fun PlaylistMosaicCover(
     artworkUris: List<String>,
     size: Dp,
     modifier: Modifier = Modifier
