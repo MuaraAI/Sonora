@@ -1,6 +1,6 @@
 # Sonora Design System (`DESIGN.md`)
 
-Visual identity and UI direction for **Sonora**, a lightweight open-source native Android music player powered by **Mediora** (`MuaraAI`). Adapted directly from `mediora/DESIGN.md`.
+Visual identity and UI direction for **Sonora**, a lightweight open-source native Android music player by **MuaraAI**.
 
 ## 1. Identity & Mood
 
