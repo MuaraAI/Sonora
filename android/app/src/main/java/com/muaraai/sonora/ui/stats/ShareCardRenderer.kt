@@ -26,8 +26,9 @@ import java.io.FileOutputStream
 import java.time.ZoneId
 
 enum class ShareCardFormat(val width: Int, val height: Int, val label: String) {
-    STORY(1080, 1920, "Story 9:16"),
-    SQUARE(1080, 1080, "Square 1:1")
+    STORY(1080, 1920, "9:16"),
+    PORTRAIT(1080, 1350, "4:5"),
+    SQUARE(1080, 1080, "1:1")
 }
 
 object ShareCardRenderer {
@@ -128,7 +129,8 @@ object ShareCardRenderer {
         summary: StatsSummary,
         format: ShareCardFormat,
         displayName: String = "",
-        dataUsageLabel: String? = null
+        dataUsageLabel: String? = null,
+        topTracksCount: Int = 5
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -176,7 +178,11 @@ object ShareCardRenderer {
         canvas.drawText(periodMeta, iconLeft, iconTop + 128f, metaPaint)
         canvas.drawText(dateRange, iconLeft, iconTop + 166f, metaPaint)
 
-        val heroY = if (format == ShareCardFormat.STORY) 470f else 390f
+        val heroY = when (format) {
+            ShareCardFormat.STORY -> 470f
+            ShareCardFormat.PORTRAIT -> 415f
+            ShareCardFormat.SQUARE -> 375f
+        }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
             textSize = 30f
@@ -229,7 +235,11 @@ object ShareCardRenderer {
             canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
         }
 
-        var rowY = barTop + if (format == ShareCardFormat.STORY) 156f else 132f
+        var rowY = barTop + when (format) {
+            ShareCardFormat.STORY -> 156f
+            ShareCardFormat.PORTRAIT -> 136f
+            ShareCardFormat.SQUARE -> 118f
+        }
         if (!dataUsageLabel.isNullOrBlank()) {
             rowY += 28f
         }
@@ -238,10 +248,15 @@ object ShareCardRenderer {
             textSize = 34f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("Top tracks", iconLeft, rowY, sectionPaint)
-        rowY += 58f
+        val maxTracks = topTracksCount.coerceIn(1, 5)
+        canvas.drawText("Top $maxTracks tracks", iconLeft, rowY, sectionPaint)
+        rowY += if (format == ShareCardFormat.SQUARE && maxTracks >= 5) 46f else 56f
 
-        val maxTracks = if (format == ShareCardFormat.STORY) 5 else 3
+        val rowStep = when {
+            format == ShareCardFormat.STORY -> 104f
+            format == ShareCardFormat.PORTRAIT -> if (maxTracks >= 5) 82f else 94f
+            else -> if (maxTracks >= 5) 66f else 78f
+        }
         val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 32f
@@ -274,7 +289,7 @@ object ShareCardRenderer {
                 rowY,
                 rowDurPaint
             )
-            rowY += if (format == ShareCardFormat.STORY) 104f else 84f
+            rowY += rowStep
         }
 
         val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

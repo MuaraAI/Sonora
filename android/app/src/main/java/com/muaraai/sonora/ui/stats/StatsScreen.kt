@@ -56,6 +56,7 @@ import com.muaraai.sonora.domain.model.StatsSummary
 import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
+import com.muaraai.sonora.ui.components.SonoraSegmentedControl
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,15 +80,16 @@ fun StatsScreen(
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingPreview by remember { mutableStateOf(false) }
     var showDataOnCard by remember { mutableStateOf(true) }
+    var topTracksCount by remember { mutableStateOf(5) }
 
-    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, dataUsageLabel) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, dataUsageLabel, topTracksCount) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         previewBitmap = null
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
         previewBitmap = withContext(Dispatchers.Default) {
             runCatching {
-                ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel)
+                ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel, topTracksCount)
             }.getOrNull()
         }
         isRenderingPreview = false
@@ -358,7 +360,13 @@ fun StatsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(if (activeFormat == ShareCardFormat.STORY) 9f / 16f else 1f)
+                        .aspectRatio(
+                            when (activeFormat) {
+                                ShareCardFormat.STORY -> 9f / 16f
+                                ShareCardFormat.PORTRAIT -> 4f / 5f
+                                ShareCardFormat.SQUARE -> 1f
+                            }
+                        )
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.bg),
                     contentAlignment = Alignment.Center
@@ -378,6 +386,20 @@ fun StatsScreen(
                         )
                     }
                 }
+
+                SonoraSegmentedControl(
+                    options = ShareCardFormat.entries,
+                    selected = activeFormat,
+                    labelFor = { it.label },
+                    onSelect = { previewFormat = it }
+                )
+
+                SonoraSegmentedControl(
+                    options = listOf(3, 5),
+                    selected = topTracksCount,
+                    labelFor = { "Top $it" },
+                    onSelect = { topTracksCount = it }
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
