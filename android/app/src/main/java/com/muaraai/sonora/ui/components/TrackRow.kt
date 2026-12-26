@@ -112,6 +112,21 @@ fun TrackRow(
                         modifier = Modifier.size(22.dp)
                     )
                 }
+                if (isPlaying) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(palette.bg.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SonoraEqualizerIndicator(
+                            isAnimating = true,
+                            height = 18.dp,
+                            barWidth = 3.dp,
+                            spacing = 2.dp
+                        )
+                    }
+                }
             }
 
             Column(

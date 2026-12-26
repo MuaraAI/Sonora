@@ -144,6 +144,21 @@ fun MiniPlayer(
                             tint = palette.muted
                         )
                     }
+                    if (state.isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .background(palette.bg.copy(alpha = 0.52f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SonoraEqualizerIndicator(
+                                isAnimating = true,
+                                height = 16.dp,
+                                barWidth = 2.5.dp,
+                                spacing = 2.dp
+                            )
+                        }
+                    }
                 }
 
                 Column(

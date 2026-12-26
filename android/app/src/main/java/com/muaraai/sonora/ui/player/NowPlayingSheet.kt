@@ -97,6 +97,7 @@ import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.playback.RepeatMode
 import com.muaraai.sonora.ui.components.LocalActiveDownloads
+import com.muaraai.sonora.ui.components.SonoraEqualizerIndicator
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import java.util.Locale
 
@@ -495,10 +496,13 @@ fun NowPlayingSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     if (state.isBuffering) {
-                        CircularProgressIndicator(
-                            color = palette.accentInk,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(28.dp)
+                        SonoraEqualizerIndicator(
+                            isAnimating = true,
+                            height = 24.dp,
+                            barWidth = 3.5.dp,
+                            spacing = 3.dp,
+                            barColor = palette.accentInk.copy(alpha = 0.85f),
+                            centerColor = palette.accentInk
                         )
                     } else {
                         Icon(
