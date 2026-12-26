@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -87,6 +88,7 @@ fun NowPlayingSheet(
     onDownload: (Track) -> Unit,
     onAddToPlaylist: (Long, Track) -> Unit,
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
+    onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
     val track = state.currentTrack ?: return
@@ -152,12 +154,21 @@ fun NowPlayingSheet(
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.muted
                 )
-                IconButton(onClick = onOpenQueue) {
-                    Icon(
-                        imageVector = Icons.Rounded.QueueMusic,
-                        contentDescription = "Open queue",
-                        tint = palette.text
-                    )
+                Row {
+                    IconButton(onClick = onOpenLyrics) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = palette.text
+                        )
+                    }
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueueMusic,
+                            contentDescription = "Open queue",
+                            tint = palette.text
+                        )
+                    }
                 }
             }
 

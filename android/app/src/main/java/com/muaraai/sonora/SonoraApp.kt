@@ -6,6 +6,7 @@ import com.muaraai.sonora.data.local.DownloadRepository
 import com.muaraai.sonora.data.local.FolderTreeScanner
 import com.muaraai.sonora.data.local.MediaStoreScanner
 import com.muaraai.sonora.data.prefs.UserPreferences
+import com.muaraai.sonora.domain.repository.LyricsRepository
 import com.muaraai.sonora.domain.repository.PlaylistRepository
 import com.muaraai.sonora.domain.repository.SearchRepository
 import com.muaraai.sonora.domain.repository.TrackRepository
@@ -27,6 +28,7 @@ class AppContainer(app: Application) {
     )
     val playlistRepository: PlaylistRepository = PlaylistRepository(database.playlistDao())
     val searchRepository: SearchRepository = SearchRepository(database.trackDao())
+    val lyricsRepository: LyricsRepository = LyricsRepository()
     val playbackController: PlaybackController = PlaybackController(app, trackRepository)
 }
 

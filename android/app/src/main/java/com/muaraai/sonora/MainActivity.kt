@@ -41,6 +41,7 @@ import com.muaraai.sonora.data.update.UpdateChecker
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.domain.repository.LyricsResult
 import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
 import com.muaraai.sonora.ui.components.SonoraTab
@@ -48,6 +49,7 @@ import com.muaraai.sonora.ui.home.HomeScreen
 import com.muaraai.sonora.ui.library.LibraryFilter
 import com.muaraai.sonora.ui.library.LibraryScreen
 import com.muaraai.sonora.ui.library.PlaylistDetailScreen
+import com.muaraai.sonora.ui.player.LyricsSheet
 import com.muaraai.sonora.ui.player.NowPlayingSheet
 import com.muaraai.sonora.ui.player.QueueSheet
 import com.muaraai.sonora.ui.search.SearchScreen
@@ -97,6 +99,10 @@ private fun SonoraRoot(
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var currentLyrics by remember { mutableStateOf<LyricsResult?>(null) }
+    var isLoadingLyrics by remember { mutableStateOf(false) }
+    var lyricsError by remember { mutableStateOf<String?>(null) }
     var statsPeriod by remember { mutableStateOf(StatsPeriod.THIS_WEEK) }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -443,7 +449,32 @@ private fun SonoraRoot(
                     snackbarHostState.showSnackbar("Added to \"$name\"")
                 }
             },
+            onOpenLyrics = {
+                val track = playbackState.currentTrack ?: return@NowPlayingSheet
+                showLyrics = true
+                isLoadingLyrics = true
+                lyricsError = null
+                currentLyrics = null
+                scope.launch {
+                    container.lyricsRepository.fetchLyrics(track)
+                        .onSuccess { currentLyrics = it }
+                        .onFailure { lyricsError = "Could not load lyrics" }
+                    isLoadingLyrics = false
+                }
+            },
             onOpenQueue = { showQueue = true }
+        )
+    }
+
+    if (showLyrics) {
+        LyricsSheet(
+            trackTitle = playbackState.currentTrack?.title.orEmpty(),
+            lyrics = currentLyrics,
+            isLoading = isLoadingLyrics,
+            errorMessage = lyricsError,
+            positionMs = playbackState.positionMs,
+            onSeek = container.playbackController::seekTo,
+            onDismiss = { showLyrics = false }
         )
     }
 
