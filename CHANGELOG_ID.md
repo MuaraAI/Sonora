@@ -2,6 +2,16 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.12] - 2026-12-27
+
+### Ditambahkan
+- Badge QR code offline (`res/drawable-nodpi/qr_sonora.png`, 11 KB, menuju `https://sonora.muaraai.com/`) pada Wrapped Share Card (`9:16`, `4:5`, `1:1`) dan Lyric Quote Card (`4:5`).
+- Counter live total unduhan APK dari GitHub Releases di `sonora.muaraai.com` (hanya menghitung asset `*.apk`, mendukung EN/ID).
+
+### Peningkatan
+- Tata letak footer Share Card: badge QR + `sonora.muaraai.com` rata kanan di pojok kanan bawah, serta User ID opsional dan timestamp ringkas ISO (`yyyy-MM-dd HH:mm (ZoneId)`) di pojok kiri bawah.
+- Sinkronisasi `README*`, `docs/features*`, dan `sonora.muaraai.com` dengan benchmark `v0.0.11` (`~69.8 MB` RAM, `1.75 s` steady-state cold start).
+
 ## [0.0.11] - 2026-12-27
 
 ### Ditambahkan
