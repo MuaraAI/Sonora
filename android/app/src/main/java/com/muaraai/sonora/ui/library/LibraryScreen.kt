@@ -55,6 +55,7 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 enum class LibraryFilter(val label: String) {
     ALL("All"),
     LIKED("Liked"),
+    HISTORY("History"),
     DOWNLOADS("Downloads"),
     LOCAL("Local"),
     PLAYLISTS("Playlists")
@@ -181,7 +182,7 @@ fun LibraryScreen(
             }
         }
 
-        if (selectedFilter == LibraryFilter.LOCAL && !hasAudioPermission) {
+        if (selectedFilter == LibraryFilter.LOCAL && !hasAudioPermission && displayedTracks.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -311,6 +312,7 @@ fun LibraryScreen(
         } else if (displayedTracks.isEmpty()) {
             val (emptyTitle, emptyBody) = when (selectedFilter) {
                 LibraryFilter.LIKED -> "No liked songs yet" to "Tap the heart icon on any track to save it here."
+                LibraryFilter.HISTORY -> "No listening history yet" to "Tracks you play for at least 1 second will appear here."
                 LibraryFilter.DOWNLOADS -> "No offline downloads" to "Download YouTube tracks to play them without internet."
                 LibraryFilter.LOCAL -> "No local audio found" to "Add music folders or adjust filters in Settings."
                 else -> "Your library is empty" to "Play a song from Search or scan your local music folders."

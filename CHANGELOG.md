@@ -4,7 +4,11 @@ All notable changes to Sonora will be documented in this file.
 
 ## [0.0.7] - 2026-12-26
 
+### Added
+- `History` tab in Library showing recently played tracks.
+
 ### Fixed
+- Library `Local` tab now displays songs from user-selected SAF folders immediately even when broad MediaStore audio permission is not granted.
 - Added `X-YouTube-Client-Name`/`X-YouTube-Client-Version` headers, unescaped `visitorData`, and a `Range: bytes=0-` stream probe in `YouTubeClient` so Sonora skips clients returning HTTP 403 and logs exact InnerTube HTTP error bodies.
 - Enabled `allowCrossProtocolRedirects` on `DefaultHttpDataSource` in `SonoraPlaybackService`.
 

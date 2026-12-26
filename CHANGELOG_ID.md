@@ -4,7 +4,11 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 
 ## [0.0.7] - 2026-12-26
 
+### Ditambahkan
+- Tab `History` di Library untuk melihat lagu yang baru selesai/pernah diputar.
+
 ### Diperbaiki
+- Tab `Local` di Library sekarang langsung menampilkan lagu dari folder SAF yang sudah dipilih user meski izin MediaStore belum diaktifkan.
 - Menambahkan header `X-YouTube-Client-Name`/`X-YouTube-Client-Version`, unescape `visitorData`, serta probe `Range: bytes=0-` di `YouTubeClient` agar otomatis melewati client yang mengembalikan HTTP 403 dan mencatat detail error InnerTube di log.
 - Mengaktifkan `allowCrossProtocolRedirects` pada `DefaultHttpDataSource` di `SonoraPlaybackService`.
 

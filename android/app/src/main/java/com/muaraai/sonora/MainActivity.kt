@@ -650,6 +650,7 @@ private fun SonoraRoot(
                                 val filtered = when (libraryFilter) {
                                     LibraryFilter.ALL -> allTracks
                                     LibraryFilter.LIKED -> likedTracks
+                                    LibraryFilter.HISTORY -> recentTracks
                                     LibraryFilter.DOWNLOADS -> downloadTracks
                                     LibraryFilter.LOCAL -> localTracks
                                     LibraryFilter.PLAYLISTS -> emptyList()
