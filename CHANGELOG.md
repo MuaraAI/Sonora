@@ -29,7 +29,6 @@ All notable changes to Sonora will be documented in this file.
 - Security audit fixes: update APK signature/package/version verification, disabled cross-protocol redirects, bounded `errorStream` and lyrics reads, and validated backup `source`.
 - Library `Local` tab now displays songs from user-selected SAF folders immediately even when broad MediaStore audio permission is not granted.
 - Added `X-YouTube-Client-Name`/`X-YouTube-Client-Version` headers, unescaped `visitorData`, and a `Range: bytes=0-` stream probe in `YouTubeClient` so Sonora skips clients returning HTTP 403 and logs exact InnerTube HTTP error bodies.
-- Enabled `allowCrossProtocolRedirects` on `DefaultHttpDataSource` in `SonoraPlaybackService`.
 
 ## [0.0.6] - 2026-12-26
 

@@ -6,25 +6,26 @@
 
 # Sonora
 
-Sonora is an open-source Android music player built by MuaraAI on top of [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
+Sonora is an open-source Android music player built by MuaraAI alongside [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
 
-The current version is `0.0.1` (Apache-2.0). A desktop client is planned for v2. YouTube extraction runs in-process through `libmediora.so`, compiled with `mora 0.6.5` for Android NDK instead of carrying a Python or WebView runtime.
+The current version is `0.0.7` (Apache-2.0). A desktop client is planned for v2. On Android, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (InnerTube fallback chain), while `native/mediora_bridge/` (`libmediora.so`) is retained for v2 Desktop, version display, and URL/header policy. No Python or WebView runtime is bundled.
 
-## What is included in 0.0.1
+## Highlights (0.0.7)
 
-- Local audio via `MediaStore` plus custom multi-folder selection (Storage Access Framework).
-- YouTube search, background streaming with Media3, and native `.m4a`/`.opus` offline downloads.
-- Three-tab navigation (`Home`, `Search`, `Library`), a sticky mini-player, swipe-to-queue, synced LRCLIB lyrics, playlist management, and a grid/list toggle.
-- Timezone-aware listening stats (such as `Asia/Jakarta` / WIB, WITA, WIT, or UTC) with offline PNG share cards marked `sonora.muaraai.com` and `github.com/MuaraAI/Sonora`.
-- Update checks against GitHub Releases (`MuaraAI/Sonora`).
+- Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube streaming.
+- 256 MB LRU `SimpleCache` for streaming, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, and estimated data usage tracker.
+- Three-tab navigation (`Home`, `Search`, `Library` with `All`, `Liked`, `History`, `Downloads`, `Local`, `Playlists`), sticky mini-player, `TrackActionSheet` (incl. non-destructive metadata & 1:1 custom cover editor), and auto-mosaic 2x2 playlist covers.
+- Synced and plain lyrics via LRCLIB (with `/api/search` fallback) and shareable Lyric Quote Cards.
+- Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB), 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, Save to Gallery).
+- Encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), Dark/Light/System themes, EN/ID language switcher, and signed GitHub Releases auto-update with `SHA256SUMS.txt`.
 
 ## Repository layout
 
-- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for Android v1 and Desktop v2
-- `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room, DataStore)
+- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for v2 Desktop and CI tests
+- `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room v3, DataStore)
 - `desktop/`: Placeholder for v2 Desktop
 - `assets/`: Brand SVG assets
-- `docs/`: Architecture and contributor guides
+- `docs/`: Architecture, features, and contributor guides
 
 ## Documentation
 

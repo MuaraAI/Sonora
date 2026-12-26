@@ -32,9 +32,11 @@ Visual identity and UI direction for **Sonora**, a lightweight open-source nativ
 - `--surface-alt`: `#EAE6DD` (Inputs & chip surface)
 - `--text`: `#14171D` (Deep Ink primary text, **16.19:1** on `--bg`)
 - `--muted`: `#4B5260` (Secondary text, **7.08:1** on `--bg`)
-- `--accent`: `#0E7A5C` (Deep River Teal primary accent, **4.79:1** on `--bg`)
-- `--accent-ink`: `#FFFFFF` (Icon / text on `--accent`, **5.31:1**)
+- `--accent`: `#0B6B50` (Deep River Teal primary accent, WCAG AA verified)
+- `--accent-ink`: `#FFFFFF` (Icon / text on `--accent`)
+- `--warn`: `#A14308` (Darkened warning / highlight indicator for WCAG AA)
 - `--border`: `#D2CDC2` (Hairline structural divider)
+- `--border-strong`: `#B9B2A3` (Stronger divider / outlined control border)
 
 ## 3. Typography (Bundled `.ttf` in `res/font/`)
 
@@ -49,7 +51,9 @@ Visual identity and UI direction for **Sonora**, a lightweight open-source nativ
 - **Soft square:** `4dp` list thumbnails, `8dp` cards, `12dp` Now Playing hero artwork.
 - **Matte tonal elevation:** Separate surfaces via `#0F1115` → `#171A20` → `#1E232B` instead of heavy drop shadows or frosted blur everywhere.
 
-## 5. Shareable Wrapped Cards
+## 5. Shareable Wrapped & Lyric Quote Cards
 
-- Rendered offline on-device to PNG (`1080×1920` Story & `1080×1080` Square) using Dark Theme tokens above.
+- Rendered offline on-device to PNG using Dark Theme tokens above:
+  - Wrapped Stats Cards: `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), and `1:1` Square (`1080×1080`), supporting `Top 3` or `Top 5` tracks.
+  - Lyric Quote Cards: `4:5` Portrait (`1080×1350`) generated from synced or plain lyrics in `LyricsSheet`.
 - Subtle footer watermark: `sonora.muaraai.com` · `github.com/MuaraAI/Sonora`.

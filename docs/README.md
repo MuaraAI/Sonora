@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README_ID.md)
 
-Documentation for Sonora `0.0.1`, a native Android music player built by MuaraAI on top of Mediora.
+Documentation for Sonora `0.0.7`, a native Android music player built by MuaraAI alongside Mediora.
 
-- [Architecture](architecture.md): High-level layers, directory layout, and playback source priority.
-- [Building from source](building.md): Prerequisites, cross-compiling `libmediora.so`, building APKs, and installing via `adb`.
-- [Features guide](features.md): Local audio folders, YouTube streaming and downloads, synced lyrics, timezone-aware stats, Wrapped cards, and auto-updates.
-- [Design System](../DESIGN.md): Color tokens, typography, geometry, and share card rules.
-- [Engineering Guide](../AGENTS.md): Repository conventions and safety rules.
+- [Architecture](architecture.md): Layer breakdown, Mermaid diagram, Room v3 schema, streaming cache, security, and contributor invariants.
+- [Building from source](building.md): Prerequisites, optional `libmediora.so` cross-compile, Gradle builds, `adb` install, and `SHA256SUMS.txt` verification.
+- [Features guide](features.md): Complete `0.0.7` feature reference and known limitations.
+- [Design System](../DESIGN.md): Color tokens (Dark & Light), typography, geometry, and share card specs.
+- [Engineering Guide](../AGENTS.md): Repository rules, mandatory checklists, and security practices.

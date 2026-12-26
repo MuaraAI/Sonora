@@ -1,35 +1,56 @@
-# Panduan Fitur (0.0.1)
+# Panduan Fitur (0.0.7)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
-## Pemutaran terpadu (lokal, offline, YouTube)
+## Home, Search, dan Library
 
-- File audio lokal dibaca lewat Android `MediaStore` jika izin audio diberikan.
-- Kamu juga bisa memilih satu atau beberapa folder secara manual di Settings, Local music folders (Storage Access Framework). Pilihan folder tersimpan permanen.
-- Pencarian dan ekstraksi stream YouTube dijalankan lewat `libmediora.so`. URL stream diambil ulang sebelum pemutaran dan otomatis diulang sekali jika kedaluwarsa.
+- **Navigasi tiga tab**: `Home` (Continue listening, daftar Artis, Popular on YouTube, More from history), `Search` (pencarian YouTube + lokal, chip kategori cepat, riwayat pencarian), dan `Library`.
+- **Tab Library**: `All`, `Liked`, `History`, `Downloads`, `Local`, dan `Playlists`.
+- **Urutan & tampilan**: Urutkan berdasarkan `Recent`, `A-Z`, atau `Artist`, serta pilih mode `LIST` atau `GRID` (tersimpan di DataStore).
+- **Playlist**: Buat playlist lokal, sematkan hingga 4 di atas, cover auto-mosaic 2x2 otomatis dari 4 artwork lagu pertama, serta halaman detail dengan Putar, Shuffle, Download all, Rename, dan Undo hapus lagu.
+- **Track action sheet**: Tahan lama atau ketuk `⋮` di baris lagu mana pun untuk Like, tambah ke playlist / buat playlist baru, Play next, Add to queue, Download offline, dan **Edit info & cover** (non-destruktif via Room v3 `hasCustomMetadata` + custom cover 1:1 dari `SquareImageHelper`).
+- **Animasi & skeleton**: Skeleton pulse tenang (`SonoraSkeletonBox`, `TrackRowSkeleton`), orientasi terkunci portrait, dan warna latar Now Playing adaptif (`Palette`).
 
-## Download offline tanpa FFmpeg
+## Pemutaran, Cache, dan Lirik
 
-- Ketuk ikon download pada lagu YouTube di halaman Search atau Now Playing.
-- Sonora mengunduh format audio asli (`.m4a` `itag 140` diprioritaskan, cadangan `.opus`) ke penyimpanan privat aplikasi (`filesDir/downloads/`).
-- Unduhan ditulis ke file sementara `.part`, mengecek `Content-Range` saat resume, dibatasi maksimal 200 MB, lalu dipindahkan secara atomik setelah selesai.
-- Semua file download YouTube bisa dihapus dari Settings, Clear downloads tanpa menyentuh file MP3 lokal milikmu.
+- **Media3 ExoPlayer `MediaSessionService`** dengan pemutaran latar belakang, audio focus, becoming-noisy handling, dan sleep timer (15m / 30m / 60m / Akhir lagu).
+- **Streaming YouTube**: Diambil langsung lewat `YouTubeClient.kt` (BoringSSL, rantai fallback InnerTube `VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID`).
+- **Pilihan kualitas audio**: Pilih `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), atau `Best` (`HIGH`) di Settings.
+- **Cache streaming LRU 256 MB**: `SimpleCache` + `CacheDataSource` di `cacheDir/stream_cache` dengan fallback aman jika gagal inisialisasi.
+- **Prefetch lagu berikutnya**: Menyiapkan stream lagu YouTube berikutnya di background saat progres mencapai 70%.
+- **Autoplay radio**: Toggle opsional di Settings untuk otomatis menambahkan lagu YouTube serupa saat antrean habis.
+- **Riwayat putar**: Lagu baru masuk `History` setelah minimal 1 detik benar-benar diputar.
+- **Panel Queue**: Ubah urutan, ketuk untuk lompat, hapus dengan Undo, atau kosongkan antrean; geser kanan di baris lagu untuk Play next.
+- **Lirik & Lyric Quote Card**: Lirik sinkron atau teks biasa dari LRCLIB (dengan fallback `/api/search` dan pembersihan tag noise). Ketuk baris sinkron untuk lompat ke waktu tersebut; tahan baris lirik atau ketuk Share untuk ekspor Lyric Quote Card `1080×1350`.
 
-## Playlist, antrean putar, dan lirik
+## Audio Lokal dan Download Offline
 
-- Buat playlist lokal di Library, sematkan hingga 4 playlist di atas, buka detail playlist untuk Putar semua atau hapus lagu, dan tambahkan lagu langsung dari Now Playing.
-- Geser baris lagu ke kanan untuk memasukkan ke Play next tanpa menghapus antrean manual yang sudah ada.
-- Buka panel Queue dari Now Playing untuk menggeser urutan, menghapus satu lagu, atau mengosongkan antrean.
-- Ketuk ikon lirik di Now Playing untuk mengambil lirik sinkron atau teks biasa dari LRCLIB. Ketuk baris lirik mana pun untuk langsung lompat ke waktunya.
+- **MediaStore + multi-folder SAF**: Pindai audio perangkat via `MediaStore` atau pilih satu/lebih folder khusus lewat Storage Access Framework (`FolderTreeScanner` mengekstrak artwork embedded maks. 2 MB). Lagu dari folder SAF langsung tampil di `Library -> Local` tanpa wajib izin MediaStore luas.
+- **Filter pintar**: Atur durasi minimum (default `60s`), ukuran minimum (default `100 KB`), dan folder yang dikecualikan.
+- **Download offline tanpa FFmpeg**: Mengunduh stream asli `.m4a`/`.opus`/`.webm` ke `filesDir/downloads/` lewat file sementara `.part`, cek `Content-Range` saat resume, batas 200 MB, dan swap atomik. Hapus semua unduhan kapan saja dari Settings tanpa menyentuh MP3 lokal.
 
-## Statistik dengar dan kartu Wrapped
+## Profil, Statistik, dan Share Card
 
-- Sonora hanya mencatat durasi pemutaran aktif (waktu jeda dan lompatan di bawah 1 detik diabaikan).
-- Rekap Today, This Week, This Month, dan All Time dihitung sesuai zona waktu di Settings (`Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`, dan lainnya).
-- Ekspor kartu PNG offline dalam ukuran Story (`1080×1920`) atau Square (`1080×1080`) lewat menu share Android. Setiap kartu menampilkan watermark kecil: `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
+- **User ID Offline**: Dibuat otomatis saat pertama install via 128-bit `SecureRandom` + `SHA-256` (Hash ID `SNR-XXXXXXXXXX` + Number ID 10 digit), ikut tersimpan di backup terenkripsi `.sonora`.
+- **Avatar Profil 1:1**: Pilih foto avatar di Settings (crop tengah 512px JPEG, batas input 12 MB), tampil bulat di Share Card.
+- **Statistik berbasis zona waktu**: Hanya mencatat durasi putar aktif untuk Today, This Week, This Month, dan All Time sesuai `ZoneId` pilihan (`Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`, dll.).
+- **Wrapped Share Card**: Ekspor PNG offline dalam format `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), atau `1:1` Square (`1080×1080`), pilihan `Top 3` / `Top 5`, toggle tampil/sembunyikan Data Usage dan User ID, simpan ke galeri (`Pictures/Sonora`), dialog preview, serta watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
 
-## Update dari GitHub Releases
+## Settings, Backup, Update, dan Bahasa
 
-- Saat aplikasi dibuka, Sonora mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest`.
-- Jika ada versi semver yang lebih baru, muncul dialog untuk menunda atau mengunduh APK sesuai ABI HP langsung dari GitHub lalu membuka installer sistem.
-- Pengecekan manual juga tersedia di Settings, Check updates.
+- **Bahasa & tema**: Pilihan bahasa English (`EN`) / Indonesia (`ID`), serta tema `Dark` (default), `Light`, dan `System`.
+- **Estimasi penggunaan kuota**: Mencatat estimasi kuota streaming dan unduhan dengan tombol Reset di Settings.
+- **Backup & Restore terenkripsi (`.sonora`)**: `BackupCrypto` v2 memakai PBKDF2-HMAC-SHA256 (`210.000` iterasi) + AES-256-GCM dengan header AAD 33-byte dan penghapusan key di memori (kompatibel decrypt v1 lama). Mencakup lagu, playlist, history, event dengar, preferensi, dan User ID.
+- **Auto-Update**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`.
+- **About & Donate**: Menampilkan versi Sonora, versi engine Mediora, link Website/GitHub, serta link Saweria dan SociaBuzz.
+
+## Batasan yang Diketahui (`0.0.7`)
+
+- Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi, kebijakan URL/header, dan v2 Desktop.
+- YouTube publik tidak menyediakan audio 320 kbps (paling tinggi biasanya Opus ~160 kbps `itag 251` atau AAC ~128 kbps `itag 140`).
+- Cover lagu custom, avatar profil, dan artwork embedded SAF (`file://`) bersifat lokal saja dan tidak ikut disalin ke dalam file backup `.sonora` lintas perangkat.
+- Artwork embedded SAF di atas 2 MB dilewati dan disimpan di `cacheDir/artworks/`.
+- Menghapus semua folder SAF tanpa mengaktifkan izin MediaStore tidak otomatis menghapus entri lokal lama (pengaman agar scan kosong tidak menghapus playlist/history).
+- Penghitung kuota data adalah estimasi berdasarkan bitrate dan durasi dengar, belum mengurangi hit dari `SimpleCache`.
+- Terjemahan EN/ID saat ini mencakup navigasi utama, tab, dan label inti Settings; beberapa panel sekunder dan share card masih berbahasa Inggris.
+- Pada Share Card `1:1` Square dengan `Top 5`, baris lagu ke-5 dapat sedikit bertumpuk dengan footer (masuk rencana perbaikan `0.0.8`).

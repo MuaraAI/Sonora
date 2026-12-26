@@ -29,7 +29,6 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - Fix audit keamanan: verifikasi signature/package/version APK update, matikan redirect cross-protocol, batasi baca `errorStream` & lirik, dan validasi `source` backup.
 - Tab `Local` di Library sekarang langsung menampilkan lagu dari folder SAF yang sudah dipilih user meski izin MediaStore belum diaktifkan.
 - Menambahkan header `X-YouTube-Client-Name`/`X-YouTube-Client-Version`, unescape `visitorData`, serta probe `Range: bytes=0-` di `YouTubeClient` agar otomatis melewati client yang mengembalikan HTTP 403 dan mencatat detail error InnerTube di log.
-- Mengaktifkan `allowCrossProtocolRedirects` pada `DefaultHttpDataSource` di `SonoraPlaybackService`.
 
 ## [0.0.6] - 2026-12-26
 
