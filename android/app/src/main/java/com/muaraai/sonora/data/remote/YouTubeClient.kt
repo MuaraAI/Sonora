@@ -4,6 +4,7 @@ import android.util.Log
 import com.muaraai.sonora.data.native.ExtractedAudio
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.native.YouTubeSearchItem
+import com.muaraai.sonora.data.prefs.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -115,7 +116,10 @@ object YouTubeClient {
             }
         }
 
-    suspend fun extractAudio(videoIdOrUrl: String): Result<ExtractedAudio> =
+    suspend fun extractAudio(
+        videoIdOrUrl: String,
+        quality: AudioQuality = AudioQuality.MEDIUM
+    ): Result<ExtractedAudio> =
         withContext(Dispatchers.IO) {
             val videoId = extractVideoId(videoIdOrUrl)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid YouTube ID or URL"))
@@ -125,7 +129,7 @@ object YouTubeClient {
             for (spec in PLAYER_CLIENTS) {
                 coroutineContext.ensureActive()
                 val attempt = runCatching {
-                    fetchInnerTubeAudio(videoId, spec, visitorData)
+                    fetchInnerTubeAudio(videoId, spec, visitorData, quality)
                 }
                 attempt.onSuccess { audio ->
                     return@withContext Result.success(audio)
@@ -189,7 +193,8 @@ object YouTubeClient {
     private fun fetchInnerTubeAudio(
         videoId: String,
         spec: InnerTubeClientSpec,
-        visitorData: String
+        visitorData: String,
+        quality: AudioQuality
     ): ExtractedAudio {
         val body = buildJsonObject {
             put("videoId", videoId)
@@ -285,7 +290,14 @@ object YouTubeClient {
             val itag = fmt["itag"]?.jsonPrimitive?.longOrNull ?: 0L
             val bitrate = fmt["averageBitrate"]?.jsonPrimitive?.longOrNull
                 ?: fmt["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L
-            val score = bitrate + if (itag == 140L) 1_000_000L else 0L
+            val score = when (quality) {
+                AudioQuality.LOW -> -bitrate + if (itag == 139L || itag == 249L) 1_000_000L else 0L
+                AudioQuality.MEDIUM -> {
+                    val dist = kotlin.math.abs(bitrate - 128_000L)
+                    -dist + if (itag == 140L) 1_000_000L else 0L
+                }
+                AudioQuality.HIGH -> bitrate + if (itag == 251L || itag == 140L) 500_000L else 0L
+            }
 
             if (mime.contains("mp4")) {
                 if (score > bestM4aScore) {

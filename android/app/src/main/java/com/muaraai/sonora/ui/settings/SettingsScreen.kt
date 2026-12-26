@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.data.backup.BackupCrypto
+import com.muaraai.sonora.data.prefs.AudioQuality
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
@@ -71,6 +72,8 @@ fun SettingsScreen(
     timezoneId: String,
     themeMode: ThemeMode,
     appLanguage: AppLanguage,
+    audioQuality: AudioQuality,
+    dataUsageLabel: String,
     autoplayEnabled: Boolean,
     appVersion: String,
     medioraVersion: String,
@@ -81,6 +84,8 @@ fun SettingsScreen(
     minAudioSizeKb: Int,
     onSaveDisplayName: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectAudioQuality: (AudioQuality) -> Unit,
+    onResetDataUsage: () -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onExportBackup: (String) -> Unit,
     onImportBackup: (String) -> Unit,
@@ -217,6 +222,17 @@ fun SettingsScreen(
                         labelFor = { it.label },
                         onSelect = onSelectLanguage
                     )
+                    Text(
+                        text = "Streaming audio quality",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSegmentedControl(
+                        options = AudioQuality.entries,
+                        selected = audioQuality,
+                        labelFor = { it.label },
+                        onSelect = onSelectAudioQuality
+                    )
                 }
             }
 
@@ -314,6 +330,21 @@ fun SettingsScreen(
                         style = SonoraTheme.monoStyle,
                         color = palette.muted
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Estimated data used: $dataUsageLabel",
+                            style = SonoraTheme.monoStyle,
+                            color = palette.muted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onResetDataUsage) {
+                            Text("Reset", color = palette.accent)
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)

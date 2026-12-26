@@ -278,6 +278,22 @@ private fun SonoraRoot(
         container.playbackController.setAutoplayEnabled(prefs.autoplayEnabled)
     }
 
+    LaunchedEffect(prefs.audioQuality) {
+        container.playbackController.setAudioQuality(prefs.audioQuality)
+    }
+
+    LaunchedEffect(Unit) {
+        container.playbackController.setDataUsageListener { bytes ->
+            scope.launch { container.userPreferences.addEstimatedDataBytes(bytes) }
+        }
+    }
+
+    val dataUsageLabel = remember(prefs.estimatedDataBytes) {
+        val mb = prefs.estimatedDataBytes / (1024.0 * 1024.0)
+        if (mb >= 1024.0) String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        else String.format(Locale.US, "%.1f MB", mb)
+    }
+
     LaunchedEffect(Unit) {
         val loadedPrefs = container.userPreferences.prefsFlow.first()
         val startupFilter = LocalScanFilter(
@@ -391,6 +407,7 @@ private fun SonoraRoot(
                     StatsScreen(
                         summary = statsSummary,
                         displayName = prefs.displayName,
+                        dataUsageLabel = dataUsageLabel,
                         selectedPeriod = statsPeriod,
                         onSelectPeriod = { statsPeriod = it },
                         onShareBitmap = { bitmap, format ->
@@ -492,6 +509,8 @@ private fun SonoraRoot(
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
                         appLanguage = prefs.appLanguage,
+                        audioQuality = prefs.audioQuality,
+                        dataUsageLabel = dataUsageLabel,
                         autoplayEnabled = prefs.autoplayEnabled,
                         appVersion = BuildConfig.VERSION_NAME,
                         medioraVersion = medioraVersion,
@@ -508,6 +527,15 @@ private fun SonoraRoot(
                         },
                         onSelectLanguage = { lang ->
                             scope.launch { container.userPreferences.setAppLanguage(lang) }
+                        },
+                        onSelectAudioQuality = { quality ->
+                            scope.launch { container.userPreferences.setAudioQuality(quality) }
+                        },
+                        onResetDataUsage = {
+                            scope.launch {
+                                container.userPreferences.resetEstimatedDataBytes()
+                                snackbarHostState.showSnackbar("Data usage counter reset")
+                            }
                         },
                         onToggleAutoplay = { enabled ->
                             scope.launch { container.userPreferences.setAutoplayEnabled(enabled) }

@@ -29,6 +29,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import java.time.ZoneId
 fun StatsScreen(
     summary: StatsSummary,
     displayName: String,
+    dataUsageLabel: String,
     selectedPeriod: StatsPeriod,
     onSelectPeriod: (StatsPeriod) -> Unit,
     onShareBitmap: (Bitmap, ShareCardFormat) -> Unit,
@@ -75,13 +78,15 @@ fun StatsScreen(
     var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingPreview by remember { mutableStateOf(false) }
+    var showDataOnCard by remember { mutableStateOf(true) }
 
-    LaunchedEffect(previewFormat, summary, displayName) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, dataUsageLabel) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         previewBitmap = null
+        val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
         previewBitmap = withContext(Dispatchers.Default) {
-            ShareCardRenderer.renderBitmap(summary, fmt, displayName)
+            ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel)
         }
         isRenderingPreview = false
     }
@@ -370,6 +375,27 @@ fun StatsScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Show data usage ($dataUsageLabel)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = showDataOnCard,
+                        onCheckedChange = { showDataOnCard = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.accentInk,
+                            checkedTrackColor = palette.accent
+                        )
+                    )
                 }
 
                 Row(

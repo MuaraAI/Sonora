@@ -10,6 +10,8 @@ All notable changes to Sonora will be documented in this file.
 - Embedded artwork extraction for SAF local folders in `FolderTreeScanner`.
 - LRCLIB `/api/search` lyrics fallback after cleaning `(Official Video)`/`[Lyrics]` tags.
 - English / Indonesian (`EN` / `ID`) language selector in Settings.
+- Streaming audio quality selector (`64 kbps`, `128 kbps`, `Best`) wired to `YouTubeClient`.
+- Estimated data usage tracker (downloads + streamed playback) in Settings with reset button and optional show/hide toggle on Share Cards.
 
 ### Fixed
 - Chunked local track deletions per 500 IDs to avoid SQLite's 999 bind-parameter crash on API 26-29.

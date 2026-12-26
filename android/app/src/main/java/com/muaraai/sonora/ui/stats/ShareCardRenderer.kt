@@ -123,7 +123,8 @@ object ShareCardRenderer {
     fun renderBitmap(
         summary: StatsSummary,
         format: ShareCardFormat,
-        displayName: String = ""
+        displayName: String = "",
+        dataUsageLabel: String? = null
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -220,8 +221,14 @@ object ShareCardRenderer {
         val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
             "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
         canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
+        if (!dataUsageLabel.isNullOrBlank()) {
+            canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
+        }
 
         var rowY = barTop + if (format == ShareCardFormat.STORY) 156f else 132f
+        if (!dataUsageLabel.isNullOrBlank()) {
+            rowY += 28f
+        }
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 34f

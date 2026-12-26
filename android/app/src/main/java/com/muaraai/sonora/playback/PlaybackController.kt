@@ -14,6 +14,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.muaraai.sonora.data.db.TrackSource
 import com.muaraai.sonora.data.local.DownloadFileHelper
 import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.prefs.AudioQuality
 import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.TrackRepository
@@ -65,6 +66,8 @@ class PlaybackController(
     private var networkRetryCount: Int = 0
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
+    private var preferredQuality: AudioQuality = AudioQuality.MEDIUM
+    private var onEstimatedDataBytes: ((Long) -> Unit)? = null
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads")
 
@@ -175,6 +178,14 @@ class PlaybackController(
 
     fun setAutoplayEnabled(enabled: Boolean) {
         _state.update { it.copy(autoplayEnabled = enabled) }
+    }
+
+    fun setAudioQuality(quality: AudioQuality) {
+        preferredQuality = quality
+    }
+
+    fun setDataUsageListener(listener: (Long) -> Unit) {
+        onEstimatedDataBytes = listener
     }
 
     fun notifyTrackLiked(trackId: String, liked: Boolean) {
@@ -395,6 +406,10 @@ class PlaybackController(
                 listenedMs = completed.listenedMs
             )
             trackRepository.saveHistory(completed.track.id, savedPositionMs)
+            if (completed.track.source == TrackSource.YOUTUBE && !completed.track.isDownloaded) {
+                val estBytes = (completed.listenedMs * preferredQuality.targetKbps.toLong()) / 8L
+                if (estBytes > 0L) onEstimatedDataBytes?.invoke(estBytes)
+            }
         }
     }
 
@@ -472,7 +487,7 @@ class PlaybackController(
             }
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
-                val result = YouTubeClient.extractAudio(videoId)
+                val result = YouTubeClient.extractAudio(videoId, preferredQuality)
                 val extracted = result.getOrNull()
                 val streamUrl = extracted?.streamUrl
                 if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
@@ -535,6 +550,10 @@ class PlaybackController(
                 listenedMs = completed.listenedMs
             )
             trackRepository.saveHistory(completed.track.id, savedPositionMs)
+            if (completed.track.source == TrackSource.YOUTUBE && !completed.track.isDownloaded) {
+                val estBytes = (completed.listenedMs * preferredQuality.targetKbps.toLong()) / 8L
+                if (estBytes > 0L) onEstimatedDataBytes?.invoke(estBytes)
+            }
         }
     }
 

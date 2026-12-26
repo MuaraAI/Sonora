@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,6 +18,11 @@ import java.time.ZoneId
 
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
 enum class LibraryViewMode { LIST, GRID }
+enum class AudioQuality(val label: String, val targetKbps: Int) {
+    LOW("64 kbps", 64),
+    MEDIUM("128 kbps", 128),
+    HIGH("Best", 256)
+}
 
 data class SonoraPrefs(
     val displayName: String = "",
@@ -31,7 +37,9 @@ data class SonoraPrefs(
     val searchHistory: List<String> = emptyList(),
     val dismissedUpdateTag: String = "",
     val autoplayEnabled: Boolean = true,
-    val appLanguage: AppLanguage = AppLanguage.EN
+    val appLanguage: AppLanguage = AppLanguage.EN,
+    val audioQuality: AudioQuality = AudioQuality.MEDIUM,
+    val estimatedDataBytes: Long = 0L
 )
 
 object PinnedPlaylistRules {
@@ -69,6 +77,8 @@ class UserPreferences(private val context: Context) {
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
         val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        val ESTIMATED_DATA_BYTES = longPreferencesKey("estimated_data_bytes")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -111,7 +121,11 @@ class UserPreferences(private val context: Context) {
             autoplayEnabled = prefs[Keys.AUTOPLAY_ENABLED] ?: true,
             appLanguage = prefs[Keys.APP_LANGUAGE]
                 ?.let { raw -> runCatching { AppLanguage.valueOf(raw) }.getOrNull() }
-                ?: AppLanguage.EN
+                ?: AppLanguage.EN,
+            audioQuality = prefs[Keys.AUDIO_QUALITY]
+                ?.let { raw -> runCatching { AudioQuality.valueOf(raw) }.getOrNull() }
+                ?: AudioQuality.MEDIUM,
+            estimatedDataBytes = (prefs[Keys.ESTIMATED_DATA_BYTES] ?: 0L).coerceAtLeast(0L)
         )
     }
 
@@ -220,6 +234,26 @@ class UserPreferences(private val context: Context) {
     suspend fun setAppLanguage(language: AppLanguage) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.APP_LANGUAGE] = language.name
+        }
+    }
+
+    suspend fun setAudioQuality(quality: AudioQuality) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.AUDIO_QUALITY] = quality.name
+        }
+    }
+
+    suspend fun addEstimatedDataBytes(bytes: Long) {
+        if (bytes <= 0L) return
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.ESTIMATED_DATA_BYTES] ?: 0L
+            prefs[Keys.ESTIMATED_DATA_BYTES] = current + bytes
+        }
+    }
+
+    suspend fun resetEstimatedDataBytes() {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.ESTIMATED_DATA_BYTES] = 0L
         }
     }
 }

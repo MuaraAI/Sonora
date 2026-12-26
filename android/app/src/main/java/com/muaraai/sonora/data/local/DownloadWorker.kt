@@ -29,6 +29,7 @@ class DownloadWorker(
         }
 
         val downloadsDir = File(applicationContext.filesDir, "downloads").apply { mkdirs() }
+        val appContainer = (applicationContext as SonoraApp).container
         val target = DownloadFileHelper.targetFile(downloadsDir, videoId, extracted.ext)
         if (!DownloadFileHelper.isInsideDirectory(target, downloadsDir)) {
             return@withContext Result.failure(workDataOf(KEY_ERROR to "Invalid download path"))
@@ -95,12 +96,15 @@ class DownloadWorker(
                 return@withContext Result.failure(workDataOf(KEY_ERROR to "Empty downloaded file"))
             }
 
-            val db = (applicationContext as SonoraApp).container.database
+            val db = appContainer.database
             db.trackDao().updateDownloadPath(
                 trackId = trackId,
                 path = target.absolutePath,
                 mimeType = extracted.mimeType
             )
+            runCatching {
+                appContainer.userPreferences.addEstimatedDataBytes(target.length())
+            }
 
             Result.success(workDataOf(KEY_OUTPUT_PATH to target.absolutePath))
         } catch (t: Throwable) {

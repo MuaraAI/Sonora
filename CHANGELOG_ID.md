@@ -10,6 +10,8 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - Ekstraksi artwork embedded dari folder lokal SAF di `FolderTreeScanner`.
 - Fallback pencarian lirik LRCLIB `/api/search` dengan pembersihan tag `(Official Video)`/`[Lyrics]`.
 - Pilihan bahasa English / Indonesia (`EN` / `ID`) di Pengaturan.
+- Pilihan kualitas audio streaming (`64 kbps`, `128 kbps`, `Best`) yang langsung mengatur pemilihan stream `YouTubeClient`.
+- Pelacak estimasi penggunaan kuota data (unduhan + streaming) di Pengaturan lengkap dengan tombol Reset dan toggle tampil/sembunyikan di Share Card.
 
 ### Diperbaiki
 - Chunk hapus track lokal per 500 ID untuk mencegah crash SQLite batas 999 parameter di API 26-29.
