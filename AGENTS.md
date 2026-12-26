@@ -8,7 +8,7 @@
 5. **Internal docs**: Keep `docs/superpowers/` gitignored; never commit internal specs or plans.
 6. **License**: Apache-2.0 (`LICENSE`, `NOTICE`).
 7. **Secrets & `.gitignore`**: Never hardcode or commit keys, tokens, passwords, or keystores in source code. Always inspect `.gitignore` and any new/unexpected folders before staging; scratch, temp, and working folders must stay gitignored.
-8. **Git & Releases**: Always create an atomic git commit for every completed change. Never push, open PRs, push tags, or publish releases without explicitly asking and verifying with the user first.
+8. **Git, Branches, PRs & Releases**: Always work on a **new branch** (never commit directly to `main`), create an atomic commit for every completed change, and deliver changes via a **Pull Request**. **Never** run `git push --force` to `main`. Always ask and verify with the user before pushing branches, opening PRs, pushing tags, or publishing releases.
 
 ## Mandatory Pre-Change & Post-Change Checklist
 Every time you add, edit, or fix anything in Sonora:
