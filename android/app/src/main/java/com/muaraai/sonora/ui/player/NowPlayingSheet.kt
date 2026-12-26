@@ -2,6 +2,7 @@ package com.muaraai.sonora.ui.player
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -12,16 +13,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +55,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +84,7 @@ import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.playback.RepeatMode
 import com.muaraai.sonora.ui.theme.SonoraTheme
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +100,7 @@ fun NowPlayingSheet(
     onCycleRepeat: () -> Unit,
     onCycleSpeed: () -> Unit,
     onCycleSleepTimer: () -> Unit,
+    onToggleLike: (Track) -> Unit,
     onDownload: (Track) -> Unit,
     onAddToPlaylist: (Long, Track) -> Unit,
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
@@ -101,8 +112,8 @@ fun NowPlayingSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddToPlaylist by remember { mutableStateOf(false) }
+    var dragOffsetX by remember(track.id) { mutableFloatStateOf(0f) }
 
-    // Restrained dynamic tint derived from album art (muted intensity to preserve AA contrast).
     var dominantTint by remember(track.artworkUri) { mutableStateOf(palette.surfaceAlt) }
     LaunchedEffect(track.artworkUri) {
         val art = track.artworkUri
@@ -125,6 +136,17 @@ fun NowPlayingSheet(
         }
     }
 
+    val sleepLabel = when {
+        state.sleepAtEndOfTrack -> "End of song"
+        state.sleepTimerRemainingSec != null -> {
+            val mins = state.sleepTimerRemainingSec / 60
+            val secs = state.sleepTimerRemainingSec % 60
+            String.format(Locale.US, "%d:%02d", mins, secs)
+        }
+        else -> "Sleep"
+    }
+    val sleepActive = state.sleepAtEndOfTrack || state.sleepTimerRemainingSec != null
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -139,6 +161,8 @@ fun NowPlayingSheet(
                         colors = listOf(dominantTint.copy(alpha = 0.55f), palette.bg)
                     )
                 )
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -159,40 +183,35 @@ fun NowPlayingSheet(
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.muted
                 )
-                Row {
-                    IconButton(onClick = onOpenLyrics) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Lyrics",
-                            tint = palette.text
-                        )
-                    }
-                    IconButton(onClick = onOpenQueue) {
-                        Icon(
-                            imageVector = Icons.Rounded.QueueMusic,
-                            contentDescription = "Open queue",
-                            tint = palette.text
-                        )
-                    }
+                IconButton(onClick = { showAddToPlaylist = true }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = palette.text
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .graphicsLayer { translationX = dragOffsetX * 0.45f }
+                    .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
                     .pointerInput(track.id) {
-                        var dragTotal = 0f
                         detectHorizontalDragGestures(
-                            onDragStart = { dragTotal = 0f },
-                            onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                            onDragStart = { dragOffsetX = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-220f, 220f)
+                            },
+                            onDragCancel = { dragOffsetX = 0f },
                             onDragEnd = {
-                                if (dragTotal < -120f) onSkipNext()
-                                else if (dragTotal > 120f) onSkipPrevious()
+                                if (dragOffsetX < -110f) onSkipNext()
+                                else if (dragOffsetX > 110f) onSkipPrevious()
+                                dragOffsetX = 0f
                             }
                         )
                     },
@@ -217,34 +236,7 @@ fun NowPlayingSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${state.playbackSpeed}x",
-                    style = SonoraTheme.monoStyle,
-                    color = if (state.playbackSpeed == 1.0f) palette.muted else palette.accent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onCycleSpeed)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-                Text(
-                    text = state.sleepTimerMinutes?.let { "Sleep: ${it}m" } ?: "Sleep timer",
-                    style = SonoraTheme.monoStyle,
-                    color = if (state.sleepTimerMinutes == null) palette.muted else palette.accent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onCycleSleepTimer)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -257,7 +249,7 @@ fun NowPlayingSheet(
                         style = MaterialTheme.typography.headlineMedium,
                         color = palette.text,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.basicMarquee()
                     )
                     Text(
                         text = track.artist,
@@ -268,11 +260,11 @@ fun NowPlayingSheet(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showAddToPlaylist = true }) {
+                    IconButton(onClick = { onToggleLike(track) }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "Add to playlist",
-                            tint = palette.text
+                            imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (track.isLiked) "Unlike" else "Like",
+                            tint = if (track.isLiked) palette.accent else palette.text
                         )
                     }
                     if (track.isDownloaded) {
@@ -281,8 +273,8 @@ fun NowPlayingSheet(
                             contentDescription = "Downloaded offline",
                             tint = palette.accent,
                             modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .size(24.dp)
+                                .padding(horizontal = 10.dp)
+                                .size(22.dp)
                         )
                     } else if (!track.isOfflineAvailable) {
                         IconButton(onClick = { onDownload(track) }) {
@@ -296,7 +288,7 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             val maxMs = state.durationMs.coerceAtLeast(1L)
             var isDragging by remember { mutableStateOf(false) }
@@ -338,7 +330,7 @@ fun NowPlayingSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -364,10 +356,17 @@ fun NowPlayingSheet(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(palette.accent),
+                        .background(palette.accent)
+                        .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    IconButton(onClick = onTogglePlayPause) {
+                    if (state.isBuffering) {
+                        CircularProgressIndicator(
+                            color = palette.accentInk,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    } else {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (state.isPlaying) "Pause" else "Play",
@@ -397,10 +396,15 @@ fun NowPlayingSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Single bottom thumb utility bar (no duplicates).
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface.copy(alpha = 0.7f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -409,22 +413,38 @@ fun NowPlayingSheet(
                     style = SonoraTheme.monoStyle,
                     color = if (state.playbackSpeed == 1.0f) palette.muted else palette.accent,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onCycleSpeed)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 Text(
-                    text = state.sleepTimerMinutes?.let { "Sleep: ${it}m" } ?: "Sleep timer",
+                    text = sleepLabel,
                     style = SonoraTheme.monoStyle,
-                    color = if (state.sleepTimerMinutes == null) palette.muted else palette.accent,
+                    color = if (sleepActive) palette.accent else palette.muted,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onCycleSleepTimer)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenLyrics) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = palette.text
+                        )
+                    }
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueueMusic,
+                            contentDescription = "Open queue",
+                            tint = palette.text
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 

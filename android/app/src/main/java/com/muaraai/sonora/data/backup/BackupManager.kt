@@ -9,6 +9,7 @@ import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.db.PlaylistTrackCrossRef
 import com.muaraai.sonora.data.db.SonoraDatabase
 import com.muaraai.sonora.data.db.TrackEntity
+import com.muaraai.sonora.data.prefs.PinnedPlaylistRules
 import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.data.prefs.UserPreferences
@@ -18,6 +19,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 @Serializable
 data class BackupTrackDto(
@@ -30,7 +33,9 @@ data class BackupTrackDto(
     val artworkUri: String? = null,
     val localUri: String? = null,
     val mimeType: String? = null,
-    val addedAt: Long = 0L
+    val addedAt: Long = 0L,
+    val isLiked: Boolean = false,
+    val likedAt: Long? = null
 )
 
 @Serializable
@@ -61,7 +66,7 @@ data class BackupListeningEventDto(
 
 @Serializable
 data class SonoraBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtMs: Long,
     val displayName: String = "",
     val timezoneId: String,
@@ -76,6 +81,7 @@ data class SonoraBackupPayload(
 
 object BackupManager {
     private val json = Json { ignoreUnknownKeys = true }
+    private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
 
     suspend fun exportEncrypted(
         context: Context,
@@ -88,9 +94,7 @@ object BackupManager {
             val prefs: SonoraPrefs = userPreferences.prefsFlow.first()
             val tracks = database.trackDao().observeAll().first()
             val playlists = database.playlistDao().observeAll().first()
-            val history = database.historyDao().observeRecentTracks(500).first().mapNotNull { t ->
-                database.historyDao().getForTrack(t.id)
-            }
+            val history = database.historyDao().getAll()
             val events = database.listeningEventDao().observeAll().first()
 
             val playlistDtos = playlists.map { pl ->
@@ -107,7 +111,7 @@ object BackupManager {
             val payload = SonoraBackupPayload(
                 exportedAtMs = System.currentTimeMillis(),
                 displayName = prefs.displayName,
-                timezoneId = prefs.timezoneId,
+                timezoneId = PinnedPlaylistRules.normalizeZoneId(prefs.timezoneId),
                 themeMode = prefs.themeMode.name,
                 minAudioDurationSec = prefs.minAudioDurationSec,
                 minAudioSizeKb = prefs.minAudioSizeKb,
@@ -122,7 +126,9 @@ object BackupManager {
                         artworkUri = it.artworkUri,
                         localUri = it.localUri,
                         mimeType = it.mimeType,
-                        addedAt = it.addedAt
+                        addedAt = it.addedAt,
+                        isLiked = it.isLiked,
+                        likedAt = it.likedAt
                     )
                 },
                 playlists = playlistDtos,
@@ -161,53 +167,72 @@ object BackupManager {
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val encrypted = context.contentResolver.openInputStream(srcUri)?.use { input ->
-                input.readBytes()
+                readBytesLimited(input, MAX_BACKUP_BYTES)
             } ?: error("Cannot open backup file")
 
             val plainBytes = BackupCrypto.decrypt(encrypted, passphrase)
             val payload = json.decodeFromString<SonoraBackupPayload>(plainBytes.toString(Charsets.UTF_8))
 
             database.withTransaction {
-                val trackEntities = payload.tracks.map {
+                val trackEntities = payload.tracks.map { dto ->
                     TrackEntity(
-                        id = it.id,
-                        source = it.source,
-                        title = it.title,
-                        artist = it.artist,
-                        album = it.album,
-                        durationMs = it.durationMs,
-                        artworkUri = it.artworkUri,
-                        localUri = it.localUri,
-                        mimeType = it.mimeType,
-                        addedAt = it.addedAt
+                        id = dto.id,
+                        source = dto.source,
+                        title = dto.title,
+                        artist = dto.artist,
+                        album = dto.album,
+                        durationMs = dto.durationMs.coerceAtLeast(0L),
+                        artworkUri = sanitizeArtworkUri(dto.artworkUri),
+                        localUri = sanitizeLocalUri(dto.localUri),
+                        mimeType = dto.mimeType,
+                        addedAt = dto.addedAt.coerceAtLeast(0L),
+                        isLiked = dto.isLiked,
+                        likedAt = dto.likedAt
                     )
                 }
                 if (trackEntities.isNotEmpty()) {
                     database.trackDao().upsertAll(trackEntities)
                 }
 
+                val existingTrackIds = database.trackDao().observeAll().first().mapTo(mutableSetOf()) { it.id }
+                val existingPlaylists = database.playlistDao().observeAll().first()
+                    .associateBy { "${it.name.trim().lowercase()}|${it.createdAt}" }
+
                 payload.playlists.forEach { pl ->
-                    val newId = database.playlistDao().insert(
+                    val key = "${pl.name.trim().lowercase()}|${pl.createdAt}"
+                    val existing = existingPlaylists[key]
+                    val targetPlaylistId = existing?.id ?: database.playlistDao().insert(
                         PlaylistEntity(
-                            name = pl.name,
+                            name = pl.name.trim().ifBlank { "Playlist" },
                             createdAt = pl.createdAt,
                             updatedAt = pl.updatedAt
                         )
                     )
-                    pl.trackIds.forEachIndexed { idx, trackId ->
-                        database.playlistDao().addTrackRef(
-                            PlaylistTrackCrossRef(playlistId = newId, trackId = trackId, position = idx)
-                        )
-                    }
+                    pl.trackIds
+                        .filter { it in existingTrackIds }
+                        .distinct()
+                        .forEachIndexed { idx, trackId ->
+                            database.playlistDao().addTrackRef(
+                                PlaylistTrackCrossRef(
+                                    playlistId = targetPlaylistId,
+                                    trackId = trackId,
+                                    position = idx
+                                )
+                            )
+                        }
                 }
 
-                payload.history.forEach { h ->
-                    runCatching {
+                payload.history
+                    .filter { it.trackId in existingTrackIds }
+                    .forEach { h ->
                         database.historyDao().upsert(
-                            PlaybackHistoryEntity(h.trackId, h.playedAt, h.lastPositionMs)
+                            PlaybackHistoryEntity(
+                                trackId = h.trackId,
+                                playedAt = h.playedAt.coerceAtLeast(0L),
+                                lastPositionMs = h.lastPositionMs.coerceAtLeast(0L)
+                            )
                         )
                     }
-                }
 
                 database.listeningEventDao().clearAll()
                 payload.listeningEvents.forEach { e ->
@@ -217,15 +242,15 @@ object BackupManager {
                             trackTitle = e.trackTitle,
                             artist = e.artist,
                             source = e.source,
-                            startedAtEpochMs = e.startedAtEpochMs,
-                            listenedMs = e.listenedMs
+                            startedAtEpochMs = e.startedAtEpochMs.coerceAtLeast(0L),
+                            listenedMs = e.listenedMs.coerceAtLeast(0L)
                         )
                     )
                 }
             }
 
             userPreferences.setDisplayName(payload.displayName)
-            userPreferences.setTimezone(payload.timezoneId)
+            userPreferences.setTimezone(PinnedPlaylistRules.normalizeZoneId(payload.timezoneId))
             runCatching { ThemeMode.valueOf(payload.themeMode) }.getOrNull()?.let {
                 userPreferences.setThemeMode(it)
             }
@@ -234,5 +259,33 @@ object BackupManager {
 
             payload.tracks.size + payload.listeningEvents.size
         }
+    }
+
+    private fun readBytesLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) error("Backup file exceeds size limit")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun sanitizeArtworkUri(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val scheme = runCatching { Uri.parse(trimmed).scheme?.lowercase() }.getOrNull() ?: return null
+        return if (scheme == "https" || scheme == "content" || scheme == "android.resource") trimmed else null
+    }
+
+    private fun sanitizeLocalUri(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val scheme = runCatching { Uri.parse(trimmed).scheme?.lowercase() }.getOrNull() ?: return null
+        return if (scheme == "content") trimmed else null
     }
 }

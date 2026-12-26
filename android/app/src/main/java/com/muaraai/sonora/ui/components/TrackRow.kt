@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,7 +47,8 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
     onDownloadClick: (() -> Unit)? = null,
-    onPlayNext: (() -> Unit)? = null
+    onPlayNext: (() -> Unit)? = null,
+    onToggleLike: (() -> Unit)? = null
 ) {
     val palette = SonoraTheme.colors
 
@@ -113,6 +116,17 @@ fun TrackRow(
                             color = palette.muted
                         )
                     }
+                }
+            }
+
+            if (onToggleLike != null) {
+                IconButton(onClick = onToggleLike) {
+                    Icon(
+                        imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (track.isLiked) "Unlike" else "Like",
+                        tint = if (track.isLiked) palette.accent else palette.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

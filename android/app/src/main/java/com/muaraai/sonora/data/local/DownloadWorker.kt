@@ -30,6 +30,9 @@ class DownloadWorker(
 
         val downloadsDir = File(applicationContext.filesDir, "downloads").apply { mkdirs() }
         val target = DownloadFileHelper.targetFile(downloadsDir, videoId, extracted.ext)
+        if (!DownloadFileHelper.isInsideDirectory(target, downloadsDir)) {
+            return@withContext Result.failure(workDataOf(KEY_ERROR to "Invalid download path"))
+        }
         val part = DownloadFileHelper.partFile(target)
 
         try {

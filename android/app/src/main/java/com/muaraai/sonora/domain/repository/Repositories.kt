@@ -34,6 +34,15 @@ class TrackRepository(
     fun observeDownloads(): Flow<List<Track>> =
         trackDao.observeDownloads().map { list -> list.map { it.toDomain() } }
 
+    fun observeLiked(): Flow<List<Track>> =
+        trackDao.observeLiked().map { list -> list.map { it.toDomain() } }
+
+    suspend fun setLiked(track: Track, liked: Boolean) {
+        val likedAt = if (liked) System.currentTimeMillis() else null
+        trackDao.upsert(track.copy(isLiked = liked, likedAt = likedAt).toEntity())
+        trackDao.setLiked(track.id, liked, likedAt)
+    }
+
     fun observeRecent(limit: Int = 15): Flow<List<Track>> =
         historyDao.observeRecentTracks(limit).map { list -> list.map { it.toDomain() } }
 

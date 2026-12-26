@@ -12,10 +12,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muaraai.sonora.R
 
 @Immutable
 data class SonoraPalette(
@@ -62,13 +64,27 @@ val SonoraLightPalette = SonoraPalette(
 
 val LocalSonoraPalette = staticCompositionLocalOf { SonoraDarkPalette }
 
+private val SonoraDisplayFont = FontFamily(
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold)
+)
+
+private val SonoraBodyFont = FontFamily(
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold)
+)
+
+private val SonoraMonoFont = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Normal)
+)
+
 object SonoraTheme {
     val colors: SonoraPalette
         @Composable get() = LocalSonoraPalette.current
 
-    // Replace with Font(R.font.ibm_plex_mono_regular) once .ttf files are dropped in res/font/.
     val monoStyle: TextStyle = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = SonoraMonoFont,
         fontFeatureSettings = "tnum",
         fontSize = 12.sp,
         lineHeight = 16.sp
@@ -77,40 +93,40 @@ object SonoraTheme {
 
 private val SonoraTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.56).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.44).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraDisplayFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = (-0.16).sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = SonoraBodyFont,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp

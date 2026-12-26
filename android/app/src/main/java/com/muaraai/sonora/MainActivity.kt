@@ -2,9 +2,12 @@ package com.muaraai.sonora
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.backup.BackupManager
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.local.LocalScanFilter
@@ -59,6 +64,7 @@ import com.muaraai.sonora.ui.player.NowPlayingSheet
 import com.muaraai.sonora.ui.player.QueueSheet
 import com.muaraai.sonora.ui.search.SearchScreen
 import com.muaraai.sonora.ui.settings.SettingsScreen
+import com.muaraai.sonora.ui.stats.ShareCardFormat
 import com.muaraai.sonora.ui.stats.ShareCardRenderer
 import com.muaraai.sonora.ui.stats.StatsScreen
 import com.muaraai.sonora.ui.theme.SonoraTheme
@@ -100,6 +106,7 @@ private fun SonoraRoot(
 
     val pagerState = rememberPagerState(initialPage = 0) { SonoraTab.entries.size }
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
+    var previousSubScreen by remember { mutableStateOf(SubScreen.NONE) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showNowPlaying by remember { mutableStateOf(false) }
@@ -123,9 +130,11 @@ private fun SonoraRoot(
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var pendingBackupPassphrase by remember { mutableStateOf("") }
+    var pendingGallerySave by remember { mutableStateOf<Pair<Bitmap, ShareCardFormat>?>(null) }
 
     val playbackState by container.playbackController.state.collectAsState()
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
+    val likedTracks by container.trackRepository.observeLiked().collectAsState(initial = emptyList())
     val localTracks by container.trackRepository.observeLocal().collectAsState(initial = emptyList())
     val downloadTracks by container.trackRepository.observeDownloads().collectAsState(initial = emptyList())
     val recentTracks by container.trackRepository.observeRecent().collectAsState(initial = emptyList())
@@ -145,12 +154,50 @@ private fun SonoraRoot(
         )
     }
 
+    val navigateBack: () -> Unit = {
+        subScreen = if (subScreen == SubScreen.SETTINGS && previousSubScreen == SubScreen.STATS) {
+            previousSubScreen = SubScreen.NONE
+            SubScreen.STATS
+        } else {
+            previousSubScreen = SubScreen.NONE
+            SubScreen.NONE
+        }
+    }
+
+    BackHandler(enabled = subScreen != SubScreen.NONE) {
+        navigateBack()
+    }
+
+    val toggleLike: (Track) -> Unit = { track ->
+        val nextLiked = !track.isLiked
+        container.playbackController.notifyTrackLiked(track.id, nextLiked)
+        scope.launch {
+            container.trackRepository.setLiked(track, nextLiked)
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPermission = granted
         if (granted) {
             scope.launch { container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, currentScanFilter) }
+        }
+    }
+
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingGallerySave
+        pendingGallerySave = null
+        if (granted && pending != null) {
+            scope.launch {
+                ShareCardRenderer.saveToGallery(context, pending.first, pending.second)
+                    .onSuccess { snackbarHostState.showSnackbar("Saved to Pictures/Sonora") }
+                    .onFailure { snackbarHostState.showSnackbar("Could not save image") }
+            }
+        } else if (!granted) {
+            scope.launch { snackbarHostState.showSnackbar("Storage permission required to save image") }
         }
     }
 
@@ -178,9 +225,9 @@ private fun SonoraRoot(
     val backupExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null && pendingBackupPassphrase.length >= 4) {
-            val pw = pendingBackupPassphrase
-            pendingBackupPassphrase = ""
+        val pw = pendingBackupPassphrase
+        pendingBackupPassphrase = ""
+        if (uri != null && pw.isNotBlank() && pw.length >= BackupCrypto.MIN_PASSPHRASE_LEN) {
             scope.launch {
                 BackupManager.exportEncrypted(context, uri, pw, container.database, container.userPreferences)
                     .onSuccess { count -> snackbarHostState.showSnackbar("Encrypted backup saved ($count items)") }
@@ -192,9 +239,9 @@ private fun SonoraRoot(
     val backupImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && pendingBackupPassphrase.length >= 4) {
-            val pw = pendingBackupPassphrase
-            pendingBackupPassphrase = ""
+        val pw = pendingBackupPassphrase
+        pendingBackupPassphrase = ""
+        if (uri != null && pw.isNotBlank()) {
             scope.launch {
                 BackupManager.importEncrypted(context, uri, pw, container.database, container.userPreferences)
                     .onSuccess { count -> snackbarHostState.showSnackbar("Restored $count items") }
@@ -217,6 +264,10 @@ private fun SonoraRoot(
                 snackbarHostState.showSnackbar("Excluded folder. $count tracks remaining.")
             }
         }
+    }
+
+    LaunchedEffect(prefs.autoplayEnabled) {
+        container.playbackController.setAutoplayEnabled(prefs.autoplayEnabled)
     }
 
     LaunchedEffect(Unit) {
@@ -244,6 +295,20 @@ private fun SonoraRoot(
         container.playbackController.clearError()
     }
 
+    // Re-fetch lyrics automatically when the active track changes while LyricsSheet is open.
+    LaunchedEffect(showLyrics, playbackState.currentTrack?.id) {
+        if (!showLyrics) return@LaunchedEffect
+        val track = playbackState.currentTrack ?: return@LaunchedEffect
+        isLoadingLyrics = true
+        lyricsError = null
+        currentLyrics = null
+        container.lyricsRepository.fetchLyrics(track)
+            .onSuccess { currentLyrics = it }
+            .onFailure { lyricsError = "Could not load lyrics" }
+        isLoadingLyrics = false
+    }
+
+    // Debounced live YouTube search (350ms). History is saved ONLY on submit/tap.
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
         if (trimmed.isEmpty()) {
@@ -252,14 +317,11 @@ private fun SonoraRoot(
             isSearchingYt = false
             return@LaunchedEffect
         }
-        delay(120L)
+        delay(350L)
         isSearchingYt = true
         searchError = null
         container.searchRepository.searchYouTube(trimmed)
-            .onSuccess {
-                youtubeResults = it
-                container.userPreferences.addSearchHistory(trimmed)
-            }
+            .onSuccess { youtubeResults = it }
             .onFailure { searchError = it.message ?: "YouTube search failed" }
         isSearchingYt = false
     }
@@ -286,10 +348,13 @@ private fun SonoraRoot(
                     MiniPlayer(
                         state = playbackState,
                         onExpand = { showNowPlaying = true },
-                        onTogglePlayPause = container.playbackController::togglePlayPause
+                        onTogglePlayPause = container.playbackController::togglePlayPause,
+                        onSkipNext = container.playbackController::skipNext,
+                        onSkipPrevious = container.playbackController::skipPrevious,
+                        onToggleLike = toggleLike
                     )
                     SonoraBottomNavBar(
-                        selectedTab = SonoraTab.entries[pagerState.currentPage],
+                        selectedTab = SonoraTab.entries[pagerState.targetPage],
                         onSelect = { tab ->
                             scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
                         }
@@ -318,14 +383,27 @@ private fun SonoraRoot(
                             }
                         },
                         onSaveBitmapToGallery = { bitmap, format ->
-                            scope.launch {
-                                ShareCardRenderer.saveToGallery(context, bitmap, format)
-                                    .onSuccess { snackbarHostState.showSnackbar("Saved to Pictures/Sonora") }
-                                    .onFailure { snackbarHostState.showSnackbar("Could not save image") }
+                            val needsLegacyPerm = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                ) != PackageManager.PERMISSION_GRANTED
+                            if (needsLegacyPerm) {
+                                pendingGallerySave = bitmap to format
+                                galleryPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                scope.launch {
+                                    ShareCardRenderer.saveToGallery(context, bitmap, format)
+                                        .onSuccess { snackbarHostState.showSnackbar("Saved to Pictures/Sonora") }
+                                        .onFailure { snackbarHostState.showSnackbar("Could not save image") }
+                                }
                             }
                         },
-                        onOpenTimezoneSettings = { subScreen = SubScreen.SETTINGS },
-                        onBack = { subScreen = SubScreen.NONE }
+                        onOpenTimezoneSettings = {
+                            previousSubScreen = SubScreen.STATS
+                            subScreen = SubScreen.SETTINGS
+                        },
+                        onBack = navigateBack
                     )
                 }
                 SubScreen.PLAYLIST -> {
@@ -345,17 +423,48 @@ private fun SonoraRoot(
                                     container.playbackController.playTrack(first, playlistTracks)
                                 }
                             },
+                            onShuffleAll = {
+                                if (playlistTracks.isNotEmpty()) {
+                                    val shuffled = playlistTracks.shuffled()
+                                    container.playbackController.playTrack(shuffled.first(), shuffled)
+                                }
+                            },
+                            onDownloadAll = {
+                                val toDownload = playlistTracks.filter { !it.isOfflineAvailable }
+                                if (toDownload.isNotEmpty()) {
+                                    scope.launch {
+                                        toDownload.forEach { container.downloadRepository.enqueue(it) }
+                                        snackbarHostState.showSnackbar("Queued ${toDownload.size} downloads")
+                                    }
+                                }
+                            },
+                            onRenamePlaylist = { newName ->
+                                scope.launch {
+                                    container.playlistRepository.rename(playlist.id, newName)
+                                    selectedPlaylist = playlist.copy(name = newName)
+                                }
+                            },
                             onPlayTrack = container.playbackController::playTrack,
                             onPlayNext = container.playbackController::playNext,
-                            onRemoveTrack = { trackId ->
-                                scope.launch { container.playlistRepository.removeTrack(playlist.id, trackId) }
+                            onRemoveTrack = { track ->
+                                scope.launch {
+                                    container.playlistRepository.removeTrack(playlist.id, track.id)
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Removed ${track.title}",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Short
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        container.playlistRepository.addTrack(playlist.id, track.id)
+                                    }
+                                }
                             },
                             onDeletePlaylist = {
                                 scope.launch { container.playlistRepository.delete(playlist.id) }
                                 selectedPlaylist = null
                                 subScreen = SubScreen.NONE
                             },
-                            onBack = { subScreen = SubScreen.NONE }
+                            onBack = navigateBack
                         )
                     }
                 }
@@ -365,6 +474,7 @@ private fun SonoraRoot(
                         displayName = prefs.displayName,
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
+                        autoplayEnabled = prefs.autoplayEnabled,
                         medioraVersion = medioraVersion,
                         downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
                         localFolders = prefs.localFolderUris,
@@ -376,6 +486,9 @@ private fun SonoraRoot(
                                 container.userPreferences.setDisplayName(name)
                                 snackbarHostState.showSnackbar("Profile name saved")
                             }
+                        },
+                        onToggleAutoplay = { enabled ->
+                            scope.launch { container.userPreferences.setAutoplayEnabled(enabled) }
                         },
                         onExportBackup = { pw ->
                             pendingBackupPassphrase = pw
@@ -455,7 +568,7 @@ private fun SonoraRoot(
                                 snackbarHostState.showSnackbar("Cleared offline downloads")
                             }
                         },
-                        onBack = { subScreen = SubScreen.NONE }
+                        onBack = navigateBack
                     )
                 }
                 SubScreen.NONE -> {
@@ -489,12 +602,14 @@ private fun SonoraRoot(
                                 },
                                 onOpenStats = {
                                     container.playbackController.checkpointSession()
+                                    previousSubScreen = SubScreen.NONE
                                     subScreen = SubScreen.STATS
                                 },
                                 onOpenSettings = {
                                     scope.launch {
                                         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
                                     }
+                                    previousSubScreen = SubScreen.NONE
                                     subScreen = SubScreen.SETTINGS
                                 }
                             )
@@ -508,6 +623,9 @@ private fun SonoraRoot(
                                 errorMessage = searchError,
                                 currentTrackId = playbackState.currentTrack?.id,
                                 onQueryChange = { searchQuery = it },
+                                onSubmitQuery = { submitted ->
+                                    scope.launch { container.userPreferences.addSearchHistory(submitted) }
+                                },
                                 onClearHistory = {
                                     scope.launch { container.userPreferences.clearSearchHistory() }
                                 },
@@ -518,11 +636,13 @@ private fun SonoraRoot(
                                         container.downloadRepository.enqueue(track)
                                         snackbarHostState.showSnackbar("Queued download: ${track.title}")
                                     }
-                                }
+                                },
+                                onToggleLike = toggleLike
                             )
                             SonoraTab.LIBRARY -> {
                                 val filtered = when (libraryFilter) {
                                     LibraryFilter.ALL -> allTracks
+                                    LibraryFilter.LIKED -> likedTracks
                                     LibraryFilter.DOWNLOADS -> downloadTracks
                                     LibraryFilter.LOCAL -> localTracks
                                     LibraryFilter.PLAYLISTS -> emptyList()
@@ -557,13 +677,15 @@ private fun SonoraRoot(
                                     },
                                     onOpenPlaylist = { pl ->
                                         selectedPlaylist = pl
+                                        previousSubScreen = SubScreen.NONE
                                         subScreen = SubScreen.PLAYLIST
                                     },
                                     onTogglePinPlaylist = { id ->
                                         scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
                                     },
                                     onPlayTrack = container.playbackController::playTrack,
-                                    onPlayNext = container.playbackController::playNext
+                                    onPlayNext = container.playbackController::playNext,
+                                    onToggleLike = toggleLike
                                 )
                             }
                         }
@@ -586,6 +708,7 @@ private fun SonoraRoot(
             onCycleRepeat = container.playbackController::cycleRepeatMode,
             onCycleSpeed = container.playbackController::cyclePlaybackSpeed,
             onCycleSleepTimer = container.playbackController::cycleSleepTimer,
+            onToggleLike = toggleLike,
             onDownload = { track ->
                 scope.launch {
                     container.downloadRepository.enqueue(track)
@@ -607,19 +730,7 @@ private fun SonoraRoot(
                     snackbarHostState.showSnackbar("Added to \"$name\"")
                 }
             },
-            onOpenLyrics = {
-                val track = playbackState.currentTrack ?: return@NowPlayingSheet
-                showLyrics = true
-                isLoadingLyrics = true
-                lyricsError = null
-                currentLyrics = null
-                scope.launch {
-                    container.lyricsRepository.fetchLyrics(track)
-                        .onSuccess { currentLyrics = it }
-                        .onFailure { lyricsError = "Could not load lyrics" }
-                    isLoadingLyrics = false
-                }
-            },
+            onOpenLyrics = { showLyrics = true },
             onOpenQueue = { showQueue = true }
         )
     }
@@ -627,6 +738,7 @@ private fun SonoraRoot(
     if (showLyrics) {
         LyricsSheet(
             trackTitle = playbackState.currentTrack?.title.orEmpty(),
+            trackArtist = playbackState.currentTrack?.artist.orEmpty(),
             lyrics = currentLyrics,
             isLoading = isLoadingLyrics,
             errorMessage = lyricsError,
@@ -640,6 +752,7 @@ private fun SonoraRoot(
         QueueSheet(
             queue = playbackState.queue,
             currentIndex = playbackState.currentIndex,
+            onSkipToIndex = container.playbackController::skipToQueueIndex,
             onMove = container.playbackController::moveQueueItem,
             onRemove = { idx ->
                 val removed = container.playbackController.removeFromQueue(idx)

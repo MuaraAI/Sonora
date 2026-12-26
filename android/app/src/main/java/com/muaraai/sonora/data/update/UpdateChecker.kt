@@ -69,8 +69,14 @@ object UpdateVersionRules {
     fun isAllowedGitHubUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.rawUserInfo.isNullOrEmpty()) return false
         val host = uri.host?.lowercase() ?: return false
         return host in ALLOWED_GITHUB_HOSTS
+    }
+
+    fun sanitizeVersionForFilename(raw: String): String {
+        val cleaned = raw.trim().replace(Regex("[^A-Za-z0-9._-]"), "")
+        return cleaned.trim('.').ifBlank { "latest" }.take(32)
     }
 
     fun pickApkAsset(assets: List<GitHubAsset>, supportedAbis: Array<String>): GitHubAsset? {
@@ -88,42 +94,64 @@ object UpdateVersionRules {
 
 object UpdateChecker {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/MuaraAI/Sonora/releases/latest"
+    private const val MAX_API_BYTES = 1024 * 1024
     private const val MAX_APK_BYTES = 100L * 1024L * 1024L
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        conn.inputStream.use { input ->
+            val buf = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) error("Response exceeds size limit")
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
     suspend fun checkForUpdate(currentVersion: String): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "Sonora-Android/$currentVersion")
             }
-            conn.connect()
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+            val body = try {
+                conn.connect()
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    return@runCatching null
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    error("HTTP $code")
+                }
+                readTextBounded(conn, MAX_API_BYTES)
+            } finally {
                 conn.disconnect()
-                return@runCatching null
             }
-            if (code != HttpURLConnection.HTTP_OK) {
-                conn.disconnect()
-                error("HTTP $code")
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
 
             val release = json.decodeFromString<GitHubRelease>(body)
             if (!UpdateVersionRules.isNewerVersion(currentVersion, release.tagName)) {
                 return@runCatching null
             }
             val asset = UpdateVersionRules.pickApkAsset(release.assets, Build.SUPPORTED_ABIS)
+            val safeReleaseUrl = release.htmlUrl
+                .takeIf { UpdateVersionRules.isAllowedGitHubUrl(it) }
+                ?: "https://github.com/MuaraAI/Sonora/releases/latest"
             AppUpdateInfo(
                 versionTag = release.tagName,
                 releaseNotes = release.body.trim().ifBlank { "A new version of Sonora is available." },
                 apkDownloadUrl = asset?.downloadUrl,
-                releasePageUrl = release.htmlUrl.ifBlank { "https://github.com/MuaraAI/Sonora/releases/latest" }
+                releasePageUrl = safeReleaseUrl
             )
         }
     }
@@ -135,8 +163,12 @@ object UpdateChecker {
         runCatching {
             val url = update.apkDownloadUrl ?: error("No APK asset available")
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val apkFile = File(updatesDir, "sonora-${update.versionTag}.apk")
-            val partFile = File(updatesDir, "sonora-${update.versionTag}.apk.part")
+            val safeTag = UpdateVersionRules.sanitizeVersionForFilename(update.versionTag)
+            val apkFile = File(updatesDir, "sonora-$safeTag.apk")
+            val partFile = File(updatesDir, "sonora-$safeTag.apk.part")
+            val dirPrefix = updatesDir.canonicalPath + File.separator
+            require(apkFile.canonicalPath.startsWith(dirPrefix)) { "Invalid update path" }
+            require(partFile.canonicalPath.startsWith(dirPrefix)) { "Invalid temp update path" }
 
             var currentUrl = url
             var hops = 0

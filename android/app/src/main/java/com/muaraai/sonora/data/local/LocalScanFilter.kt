@@ -15,10 +15,11 @@ data class LocalScanFilter(
     ): Boolean {
         if (minDurationMs > 0L && durationMs in 1 until minDurationMs) return false
         if (minSizeBytes > 0L && sizeBytes in 1 until minSizeBytes) return false
-        val normalized = pathOrUri.lowercase()
-        if (DEFAULT_NON_MUSIC_SEGMENTS.any { normalized.contains(it) }) return false
+        val normalized = "/" + pathOrUri.replace('\\', '/').trim('/').lowercase() + "/"
+        if (DEFAULT_NON_MUSIC_SEGMENTS.any { normalized.contains("/${it.trim('/')}/") }) return false
         if (excludedFolderTokens.any { token ->
-                token.isNotBlank() && normalized.contains(token.lowercase())
+                val clean = token.replace('\\', '/').trim('/').lowercase()
+                clean.isNotBlank() && normalized.contains("/$clean/")
             }
         ) {
             return false
@@ -30,12 +31,12 @@ data class LocalScanFilter(
         val DEFAULT_NON_MUSIC_SEGMENTS = listOf(
             "whatsapp voice notes",
             "whatsapp audio",
-            "/notifications/",
-            "/ringtones/",
-            "/alarms/",
-            "/call recordings/",
-            "/voice recorder/",
-            "/.thumbnails/"
+            "notifications",
+            "ringtones",
+            "alarms",
+            "call recordings",
+            "voice recorder",
+            ".thumbnails"
         )
 
         fun tokenFromTreeUri(treeUriString: String): String {

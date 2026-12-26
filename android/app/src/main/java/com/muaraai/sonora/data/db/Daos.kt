@@ -19,6 +19,12 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE downloadedPath IS NOT NULL AND downloadedPath != '' ORDER BY addedAt DESC")
     fun observeDownloads(): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM tracks WHERE isLiked = 1 ORDER BY COALESCE(likedAt, addedAt) DESC")
+    fun observeLiked(): Flow<List<TrackEntity>>
+
+    @Query("UPDATE tracks SET isLiked = :liked, likedAt = :likedAt WHERE id = :trackId")
+    suspend fun setLiked(trackId: String, liked: Boolean, likedAt: Long?)
+
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): TrackEntity?
 
@@ -107,6 +113,9 @@ interface HistoryDao {
 
     @Query("SELECT * FROM playback_history WHERE trackId = :trackId LIMIT 1")
     suspend fun getForTrack(trackId: String): PlaybackHistoryEntity?
+
+    @Query("SELECT * FROM playback_history")
+    suspend fun getAll(): List<PlaybackHistoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: PlaybackHistoryEntity)

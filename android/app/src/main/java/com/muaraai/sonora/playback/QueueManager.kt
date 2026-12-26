@@ -82,6 +82,13 @@ class QueueManager {
         currentIndex = -1
     }
 
+    fun skipToIndex(index: Int): Track? {
+        if (index !in _items.indices) return null
+        currentIndex = index
+        rebuildShuffleOrder()
+        return _items[currentIndex]
+    }
+
     fun next(): Track? {
         if (_items.isEmpty()) return null
         if (repeatMode == RepeatMode.ONE) return currentTrack

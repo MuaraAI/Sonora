@@ -33,6 +33,7 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 @Composable
 fun LyricsSheet(
     trackTitle: String,
+    trackArtist: String,
     lyrics: LyricsResult?,
     isLoading: Boolean,
     errorMessage: String?,
@@ -79,8 +80,8 @@ fun LyricsSheet(
                         color = palette.text
                     )
                     Text(
-                        text = lyrics?.source ?: trackTitle,
-                        style = SonoraTheme.monoStyle,
+                        text = if (trackArtist.isNotBlank()) "$trackTitle · $trackArtist" else trackTitle,
+                        style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
                 }

@@ -13,7 +13,9 @@ data class Track(
     val artworkUri: String? = null,
     val localUri: String? = null,
     val downloadedPath: String? = null,
-    val mimeType: String? = null
+    val mimeType: String? = null,
+    val isLiked: Boolean = false,
+    val likedAt: Long? = null
 ) {
     val isOfflineAvailable: Boolean
         get() = !downloadedPath.isNullOrBlank() || (source == TrackSource.LOCAL && !localUri.isNullOrBlank())
@@ -39,7 +41,9 @@ fun TrackEntity.toDomain(): Track = Track(
     artworkUri = artworkUri,
     localUri = localUri,
     downloadedPath = downloadedPath,
-    mimeType = mimeType
+    mimeType = mimeType,
+    isLiked = isLiked,
+    likedAt = likedAt
 )
 
 fun Track.toEntity(addedAt: Long = System.currentTimeMillis()): TrackEntity = TrackEntity(
@@ -53,7 +57,9 @@ fun Track.toEntity(addedAt: Long = System.currentTimeMillis()): TrackEntity = Tr
     localUri = localUri,
     downloadedPath = downloadedPath,
     mimeType = mimeType,
-    addedAt = addedAt
+    addedAt = addedAt,
+    isLiked = isLiked,
+    likedAt = likedAt
 )
 
 enum class StatsPeriod(val label: String) {

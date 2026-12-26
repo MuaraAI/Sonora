@@ -14,6 +14,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsSummary
@@ -100,14 +102,19 @@ object ShareCardRenderer {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: error("Could not create gallery entry")
-            resolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                out.flush()
-            } ?: error("Could not write image")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    out.flush()
+                } ?: error("Could not write image")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
             }
             filename
         }
@@ -241,10 +248,15 @@ object ShareCardRenderer {
             textAlign = Paint.Align.RIGHT
         }
 
+        val titleMeasurePaint = TextPaint(rowTitlePaint)
+        val subMeasurePaint = TextPaint(rowSubPaint)
+        val maxTitleWidth = (barWidth - 180f).coerceAtLeast(240f)
         summary.topTracks.take(maxTracks).forEachIndexed { idx, stat ->
-            val title = "${idx + 1}. ${stat.title.take(28)}"
+            val rawTitle = "${idx + 1}. ${stat.title}"
+            val title = TextUtils.ellipsize(rawTitle, titleMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
+            val sub = TextUtils.ellipsize(stat.subtitle, subMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
             canvas.drawText(title, iconLeft, rowY, rowTitlePaint)
-            canvas.drawText(stat.subtitle.take(32), iconLeft + 34f, rowY + 34f, rowSubPaint)
+            canvas.drawText(sub, iconLeft + 34f, rowY + 34f, rowSubPaint)
             canvas.drawText(
                 StatsAggregator.formatDurationHuman(stat.listenedMs),
                 barRight,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -142,7 +143,11 @@ fun HomeScreen(
             }
         }
 
-        if (recentTracks.isNotEmpty()) {
+        val continueTracks = recentTracks.take(8)
+        val continueIds = continueTracks.mapTo(mutableSetOf()) { it.id }
+        val olderRecentTracks = recentTracks.filter { it.id !in continueIds }
+
+        if (continueTracks.isNotEmpty()) {
             item {
                 Text(
                     text = "Continue listening",
@@ -154,7 +159,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(recentTracks.take(8), key = { it.id }) { track ->
+                    items(continueTracks, key = { it.id }) { track ->
                         RecentCard(
                             track = track,
                             onClick = { onPlayTrack(track, recentTracks) }
@@ -184,6 +189,7 @@ fun HomeScreen(
                 ) {
                     items(knownArtists, key = { "art_$it" }) { artist ->
                         val artistTracks = (recentTracks + popularTracks).filter { it.artist == artist }
+                        val artUri = artistTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                         Column(
                             modifier = Modifier
                                 .width(84.dp)
@@ -202,11 +208,20 @@ fun HomeScreen(
                                     .background(palette.surfaceAlt),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = artist.first().uppercaseChar().toString(),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = palette.accent
-                                )
+                                if (!artUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = artUri,
+                                        contentDescription = artist,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(64.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = artist.first().uppercaseChar().toString(),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = palette.accent
+                                    )
+                                }
                             }
                             Text(
                                 text = artist,
@@ -221,7 +236,51 @@ fun HomeScreen(
             }
         }
 
-        if (popularTracks.isNotEmpty()) {
+        if (isLoadingPopular && popularTracks.isEmpty()) {
+            item {
+                Text(
+                    text = "Popular on YouTube",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+            }
+            items(4) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.surfaceAlt)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surfaceAlt)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.4f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surface)
+                        )
+                    }
+                }
+            }
+        } else if (popularTracks.isNotEmpty()) {
             item {
                 Text(
                     text = "Popular on YouTube",
@@ -241,16 +300,16 @@ fun HomeScreen(
             }
         }
 
-        if (recentTracks.isNotEmpty()) {
+        if (olderRecentTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "Recently played",
+                    text = "More from history",
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
                 )
             }
-            items(recentTracks, key = { "recent_${it.id}" }) { track ->
+            items(olderRecentTracks, key = { "recent_${it.id}" }) { track ->
                 TrackRow(
                     track = track,
                     isPlaying = track.id == currentTrackId,

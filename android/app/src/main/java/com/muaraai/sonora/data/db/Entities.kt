@@ -22,7 +22,9 @@ data class TrackEntity(
     val localUri: String? = null,
     val downloadedPath: String? = null,
     val mimeType: String? = null,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val isLiked: Boolean = false,
+    val likedAt: Long? = null
 )
 
 @Entity(tableName = "playlists")

@@ -1,16 +1,23 @@
 package com.muaraai.sonora.ui.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,8 +28,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
@@ -31,6 +42,7 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 fun QueueSheet(
     queue: List<Track>,
     currentIndex: Int,
+    onSkipToIndex: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
@@ -42,7 +54,11 @@ fun QueueSheet(
         onDismissRequest = onDismiss,
         containerColor = palette.surface
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -62,59 +78,130 @@ fun QueueSheet(
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            ) {
-                itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
-                    val isCurrent = index == currentIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (isCurrent) palette.accent else palette.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (index > 0) {
-                            IconButton(onClick = { onMove(index, index - 1) }) {
+            if (queue.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Queue is empty",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text
+                    )
+                    Text(
+                        text = "Play a song or swipe right on any track to add it up next.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                ) {
+                    itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                        val isCurrent = index == currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isCurrent) palette.surfaceAlt else palette.surface)
+                                .clickable { onSkipToIndex(index) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.bg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!track.artworkUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = track.artworkUri,
+                                        contentDescription = track.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isCurrent) palette.accent else palette.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = track.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (track.durationMs > 0L) {
+                                        Text(
+                                            text = StatsAggregator.formatTimerMono(track.durationMs),
+                                            style = SonoraTheme.monoStyle,
+                                            color = palette.muted
+                                        )
+                                    }
+                                }
+                            }
+                            if (index > 0) {
+                                IconButton(
+                                    onClick = { onMove(index, index - 1) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = "Move up",
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (index < queue.lastIndex) {
+                                IconButton(
+                                    onClick = { onMove(index, index + 1) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDownward,
+                                        contentDescription = "Move down",
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onRemove(index) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Move up",
-                                    tint = palette.muted
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove from queue",
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                        }
-                        if (index < queue.lastIndex) {
-                            IconButton(onClick = { onMove(index, index + 1) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Move down",
-                                    tint = palette.muted
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onRemove(index) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remove from queue",
-                                tint = palette.muted
-                            )
                         }
                     }
                 }

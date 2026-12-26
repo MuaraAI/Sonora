@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
@@ -47,14 +48,22 @@ import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
+    LIKED("Liked"),
     DOWNLOADS("Downloads"),
     LOCAL("Local"),
     PLAYLISTS("Playlists")
+}
+
+private enum class TrackSort(val label: String) {
+    DEFAULT("Recent"),
+    TITLE("A-Z"),
+    ARTIST("Artist")
 }
 
 @Composable
@@ -74,11 +83,21 @@ fun LibraryScreen(
     onTogglePinPlaylist: (Long) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
+    onToggleLike: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
     var showCreateDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(TrackSort.DEFAULT) }
+
+    val displayedTracks = remember(tracks, sortMode) {
+        when (sortMode) {
+            TrackSort.DEFAULT -> tracks
+            TrackSort.TITLE -> tracks.sortedBy { it.title.lowercase() }
+            TrackSort.ARTIST -> tracks.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+        }
+    }
 
     Column(
         modifier = modifier
@@ -122,7 +141,7 @@ fun LibraryScreen(
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 12.dp)
+            modifier = Modifier.padding(bottom = 10.dp)
         ) {
             items(LibraryFilter.entries) { filter ->
                 FilterPill(
@@ -133,12 +152,40 @@ fun LibraryScreen(
             }
         }
 
+        if (selectedFilter != LibraryFilter.PLAYLISTS && tracks.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${tracks.size} tracks",
+                    style = SonoraTheme.monoStyle,
+                    color = palette.muted
+                )
+                Text(
+                    text = "Sort: ${sortMode.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            val values = TrackSort.entries
+                            sortMode = values[(sortMode.ordinal + 1) % values.size]
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
         if (selectedFilter == LibraryFilter.LOCAL && !hasAudioPermission) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = "Allow audio access",
@@ -150,30 +197,47 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
                 )
-                FilterPill(
+                SonoraPrimaryButton(
                     label = "Grant permission",
-                    selected = true,
                     onClick = onRequestAudioPermission
                 )
             }
         } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
             val sortedPlaylists = playlists.sortedByDescending { pinnedPlaylistIds.contains(it.id) }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(sortedPlaylists, key = { it.id }) { playlist ->
-                    val pinned = pinnedPlaylistIds.contains(playlist.id)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenPlaylist(playlist) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+            if (sortedPlaylists.isEmpty()) {
+                LibraryEmptyState(
+                    title = "No playlists yet",
+                    body = "Tap the + button above to organize your favorite tracks."
+                )
+            } else if (viewMode == LibraryViewMode.GRID) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 156.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(sortedPlaylists, key = { it.id }) { playlist ->
+                        val pinned = pinnedPlaylistIds.contains(playlist.id)
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .clickable { onOpenPlaylist(playlist) }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(28.dp)
+                            )
                             Text(
                                 text = playlist.name,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = palette.text
+                                color = palette.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (pinned) {
                                 Text(
@@ -183,16 +247,74 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = { onTogglePinPlaylist(playlist.id) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = "Pin playlist",
-                                tint = if (pinned) palette.accent else palette.muted
-                            )
+                    }
+                }
+            } else {
+                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(sortedPlaylists, key = { it.id }) { playlist ->
+                        val pinned = pinnedPlaylistIds.contains(playlist.id)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenPlaylist(playlist) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.surfaceAlt),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = palette.accent
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (pinned) {
+                                        Text(
+                                            text = "Pinned",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.accent
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { onTogglePinPlaylist(playlist.id) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PushPin,
+                                    contentDescription = "Pin playlist",
+                                    tint = if (pinned) palette.accent else palette.muted
+                                )
+                            }
                         }
                     }
                 }
             }
+        } else if (displayedTracks.isEmpty()) {
+            val (emptyTitle, emptyBody) = when (selectedFilter) {
+                LibraryFilter.LIKED -> "No liked songs yet" to "Tap the heart icon on any track to save it here."
+                LibraryFilter.DOWNLOADS -> "No offline downloads" to "Download YouTube tracks to play them without internet."
+                LibraryFilter.LOCAL -> "No local audio found" to "Add music folders or adjust filters in Settings."
+                else -> "Your library is empty" to "Play a song from Search or scan your local music folders."
+            }
+            LibraryEmptyState(title = emptyTitle, body = emptyBody)
         } else if (viewMode == LibraryViewMode.GRID) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
@@ -200,9 +322,9 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(tracks, key = { it.id }) { track ->
+                items(displayedTracks, key = { it.id }) { track ->
                     Column(
-                        modifier = Modifier.clickable { onPlayTrack(track, tracks) },
+                        modifier = Modifier.clickable { onPlayTrack(track, displayedTracks) },
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
@@ -210,7 +332,8 @@ fun LibraryScreen(
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(palette.surface)
+                                .background(palette.surface),
+                            contentAlignment = Alignment.Center
                         ) {
                             if (!track.artworkUri.isNullOrBlank()) {
                                 AsyncImage(
@@ -218,6 +341,13 @@ fun LibraryScreen(
                                     contentDescription = track.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(32.dp)
                                 )
                             }
                         }
@@ -240,12 +370,13 @@ fun LibraryScreen(
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(tracks, key = { it.id }) { track ->
+                items(displayedTracks, key = { it.id }) { track ->
                     TrackRow(
                         track = track,
                         isPlaying = track.id == currentTrackId,
-                        onClick = { onPlayTrack(track, tracks) },
-                        onPlayNext = { onPlayNext(track) }
+                        onClick = { onPlayTrack(track, displayedTracks) },
+                        onPlayNext = { onPlayNext(track) },
+                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
                     )
                 }
             }
@@ -281,6 +412,31 @@ fun LibraryScreen(
                     Text("Cancel", color = palette.muted)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun LibraryEmptyState(
+    title: String,
+    body: String
+) {
+    val palette = SonoraTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.text
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.muted
         )
     }
 }

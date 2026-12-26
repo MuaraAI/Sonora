@@ -6,25 +6,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,8 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.prefs.ThemeMode
-import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.components.SonoraPrimaryButton
+import com.muaraai.sonora.ui.components.SonoraSecondaryButton
+import com.muaraai.sonora.ui.components.SonoraSegmentedControl
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 data class TimezoneOption(val id: String, val label: String)
@@ -52,12 +59,13 @@ private val COMMON_TIMEZONES = listOf(
     TimezoneOption("UTC", "UTC (UTC+0)")
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     displayName: String,
     timezoneId: String,
     themeMode: ThemeMode,
+    autoplayEnabled: Boolean,
     medioraVersion: String,
     downloadedSizeLabel: String,
     localFolders: Set<String>,
@@ -65,6 +73,7 @@ fun SettingsScreen(
     minAudioDurationSec: Int,
     minAudioSizeKb: Int,
     onSaveDisplayName: (String) -> Unit,
+    onToggleAutoplay: (Boolean) -> Unit,
     onExportBackup: (String) -> Unit,
     onImportBackup: (String) -> Unit,
     onAddLocalFolder: () -> Unit,
@@ -83,179 +92,316 @@ fun SettingsScreen(
 ) {
     val palette = SonoraTheme.colors
     var confirmClear by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showTimezoneSheet by remember { mutableStateOf(false) }
     var nameDraft by remember(displayName) { mutableStateOf(displayName) }
     var backupPassphraseMode by remember { mutableStateOf<String?>(null) }
     var passphraseDraft by remember { mutableStateOf("") }
 
-    LazyColumn(
+    val selectedTzLabel = remember(timezoneId) {
+        COMMON_TIMEZONES.firstOrNull { it.id == timezoneId }?.label ?: timezoneId
+    }
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.bg),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .background(palette.bg)
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = palette.text
-                    )
-                }
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = palette.text
+        // Pinned top bar.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.bg)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = palette.text
                 )
             }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.text
+            )
         }
 
-        item {
-            SettingsCard(title = "Profile") {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                SettingsCard(title = "General") {
+                    SettingsNavRow(
+                        label = "Profile name",
+                        value = displayName.ifBlank { "Not set" },
+                        onClick = {
+                            nameDraft = displayName
+                            showProfileDialog = true
+                        }
+                    )
+                    SettingsNavRow(
+                        label = "Stats timezone",
+                        value = selectedTzLabel,
+                        onClick = { showTimezoneSheet = true }
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Autoplay radio",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.text
+                            )
+                            Text(
+                                text = "Keep playing similar tracks when queue ends",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted
+                            )
+                        }
+                        Switch(
+                            checked = autoplayEnabled,
+                            onCheckedChange = onToggleAutoplay,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.accentInk,
+                                checkedTrackColor = palette.accent
+                            )
+                        )
+                    }
+                    Text(
+                        text = "Appearance",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSegmentedControl(
+                        options = ThemeMode.entries,
+                        selected = themeMode,
+                        labelFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = onSelectTheme
+                    )
+                }
+            }
+
+            item {
+                SettingsCard(title = "Local music folders") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SonoraPrimaryButton(
+                            label = "Add folder",
+                            onClick = onAddLocalFolder,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SonoraSecondaryButton(
+                            label = "Rescan",
+                            onClick = onRescanLocalFolders,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (localFolders.isEmpty()) {
+                        Text(
+                            text = "No custom folders selected. Sonora scans MediaStore automatically when audio permission is granted.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
+                    } else {
+                        localFolders.forEach { folderUri ->
+                            FolderItemRow(
+                                folderUri = folderUri,
+                                tintAccent = true,
+                                onRemove = { onRemoveLocalFolder(folderUri) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingsCard(title = "Local audio filters") {
+                    Text(
+                        text = "Skip tracks shorter than",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSegmentedControl(
+                        options = listOf(0, 30, 60, 90, 120),
+                        selected = minAudioDurationSec,
+                        labelFor = { if (it == 0) "Off" else "${it}s" },
+                        onSelect = onSelectMinDurationSec
+                    )
+
+                    Text(
+                        text = "Skip files smaller than",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSegmentedControl(
+                        options = listOf(0, 100, 500, 1000),
+                        selected = minAudioSizeKb,
+                        labelFor = { if (it == 0) "Off" else "${it}K" },
+                        onSelect = onSelectMinSizeKb
+                    )
+
+                    Text(
+                        text = "WhatsApp, Ringtones, and Alarms are skipped automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSecondaryButton(
+                        label = "Exclude folder",
+                        onClick = onAddExcludedFolder,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    excludedFolders.forEach { folderUri ->
+                        FolderItemRow(
+                            folderUri = folderUri,
+                            tintAccent = false,
+                            onRemove = { onRemoveExcludedFolder(folderUri) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingsCard(title = "Backup & storage") {
+                    Text(
+                        text = "Offline downloads: $downloadedSizeLabel",
+                        style = SonoraTheme.monoStyle,
+                        color = palette.muted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SonoraSecondaryButton(
+                            label = "Backup",
+                            onClick = {
+                                passphraseDraft = ""
+                                backupPassphraseMode = "export"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SonoraSecondaryButton(
+                            label = "Restore",
+                            onClick = {
+                                passphraseDraft = ""
+                                backupPassphraseMode = "import"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SonoraSecondaryButton(
+                            label = "Check updates",
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SonoraSecondaryButton(
+                            label = "Clear downloads",
+                            destructive = true,
+                            onClick = { confirmClear = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Mediora bridge: $medioraVersion",
+                        style = SonoraTheme.monoStyle,
+                        color = palette.muted
+                    )
+                    Text(
+                        text = "sonora.muaraai.com · github.com/MuaraAI/Sonora",
+                        style = SonoraTheme.monoStyle,
+                        color = palette.muted
+                    )
+                }
+            }
+        }
+    }
+
+    if (showProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            containerColor = palette.surface,
+            title = { Text("Profile name", color = palette.text) },
+            text = {
                 OutlinedTextField(
                     value = nameDraft,
                     onValueChange = { nameDraft = it.take(40) },
-                    label = { Text("Display name") },
                     placeholder = { Text("Your name", color = palette.muted) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                FilterPill(
-                    label = "Save profile",
-                    selected = true,
-                    onClick = { onSaveDisplayName(nameDraft) }
-                )
-            }
-        }
-
-        item {
-            SettingsCard(title = "Appearance") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterPill(
-                            label = mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                            selected = mode == themeMode,
-                            onClick = { onSelectTheme(mode) }
-                        )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveDisplayName(nameDraft.trim())
+                        showProfileDialog = false
                     }
-                }
-            }
-        }
-
-        item {
-            SettingsCard(title = "Local music folders") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilterPill(
-                        label = "Add folder",
-                        selected = true,
-                        onClick = onAddLocalFolder
-                    )
-                    FilterPill(
-                        label = "Rescan",
-                        selected = false,
-                        onClick = onRescanLocalFolders
-                    )
+                    Text("Save", color = palette.accent)
                 }
-                if (localFolders.isEmpty()) {
-                    Text(
-                        text = "No custom folders selected. Sonora scans MediaStore automatically when audio permission is granted.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted
-                    )
-                } else {
-                    localFolders.forEach { folderUri ->
-                        FolderItemRow(
-                            folderUri = folderUri,
-                            tintAccent = true,
-                            onRemove = { onRemoveLocalFolder(folderUri) }
-                        )
-                    }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileDialog = false }) {
+                    Text("Cancel", color = palette.muted)
                 }
             }
-        }
+        )
+    }
 
-        item {
-            SettingsCard(title = "Local audio filters") {
+    if (showTimezoneSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTimezoneSheet = false },
+            containerColor = palette.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    text = "Skip tracks shorter than",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted
+                    text = "Stats timezone",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0, 30, 60, 90, 120).forEach { sec ->
-                        FilterPill(
-                            label = if (sec == 0) "Off" else "${sec}s",
-                            selected = sec == minAudioDurationSec,
-                            onClick = { onSelectMinDurationSec(sec) }
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Skip files smaller than",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0, 100, 500, 1000).forEach { kb ->
-                        FilterPill(
-                            label = if (kb == 0) "Off" else "${kb} KB",
-                            selected = kb == minAudioSizeKb,
-                            onClick = { onSelectMinSizeKb(kb) }
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Excluded folders (WhatsApp, Ringtones, Alarms skipped automatically)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                FilterPill(
-                    label = "Exclude folder",
-                    selected = false,
-                    onClick = onAddExcludedFolder
-                )
-                excludedFolders.forEach { folderUri ->
-                    FolderItemRow(
-                        folderUri = folderUri,
-                        tintAccent = false,
-                        onRemove = { onRemoveExcludedFolder(folderUri) }
-                    )
-                }
-            }
-        }
-
-        item {
-            SettingsCard(title = "Stats timezone") {
                 COMMON_TIMEZONES.forEach { option ->
                     val selected = option.id == timezoneId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSelectTimezone(option.id) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .clickable {
+                                onSelectTimezone(option.id)
+                                showTimezoneSheet = false
+                            }
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -280,67 +426,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-        }
-
-        item {
-            SettingsCard(title = "Backup & storage") {
-                Text(
-                    text = "Offline downloads: $downloadedSizeLabel",
-                    style = SonoraTheme.monoStyle,
-                    color = palette.muted
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilterPill(
-                        label = "Backup (encrypted)",
-                        selected = false,
-                        onClick = {
-                            passphraseDraft = ""
-                            backupPassphraseMode = "export"
-                        }
-                    )
-                    FilterPill(
-                        label = "Restore",
-                        selected = false,
-                        onClick = {
-                            passphraseDraft = ""
-                            backupPassphraseMode = "import"
-                        }
-                    )
-                    FilterPill(
-                        label = "Clear downloads",
-                        selected = false,
-                        onClick = { confirmClear = true }
-                    )
-                    FilterPill(
-                        label = "Check updates",
-                        selected = false,
-                        onClick = onCheckForUpdates
-                    )
-                }
-            }
-        }
-
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Mediora bridge: $medioraVersion",
-                    style = SonoraTheme.monoStyle,
-                    color = palette.muted
-                )
-                Text(
-                    text = "sonora.muaraai.com · github.com/MuaraAI/Sonora",
-                    style = SonoraTheme.monoStyle,
-                    color = palette.muted
-                )
             }
         }
     }
@@ -377,6 +462,8 @@ fun SettingsScreen(
     val mode = backupPassphraseMode
     if (mode != null) {
         val isExport = mode == "export"
+        val validPw = passphraseDraft.isNotBlank() &&
+            (!isExport || passphraseDraft.length >= BackupCrypto.MIN_PASSPHRASE_LEN)
         AlertDialog(
             onDismissRequest = { backupPassphraseMode = null },
             containerColor = palette.surface,
@@ -390,7 +477,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isExport) {
-                            "Choose a passphrase (min 4 characters) to encrypt playlists, stats, and preferences with AES-256-GCM."
+                            "Choose a passphrase (min ${BackupCrypto.MIN_PASSPHRASE_LEN} characters) to encrypt playlists, liked songs, stats, and preferences with AES-256-GCM."
                         } else {
                             "Enter the passphrase used when creating this .sonora backup."
                         },
@@ -409,7 +496,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = passphraseDraft.length >= 4,
+                    enabled = validPw,
                     onClick = {
                         val pw = passphraseDraft
                         backupPassphraseMode = null
@@ -439,7 +526,7 @@ private fun SettingsCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(palette.surface)
-            .padding(18.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -448,6 +535,42 @@ private fun SettingsCard(
             color = palette.text
         )
         content()
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    val palette = SonoraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.text
+            )
+            Text(
+                text = value,
+                style = SonoraTheme.monoStyle,
+                color = palette.muted
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = palette.muted
+        )
     }
 }
 

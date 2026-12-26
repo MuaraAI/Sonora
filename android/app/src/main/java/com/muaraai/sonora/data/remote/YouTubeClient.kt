@@ -4,18 +4,23 @@ import com.muaraai.sonora.data.native.ExtractedAudio
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.native.YouTubeSearchItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.coroutines.coroutineContext
 
 /**
  * Pure Android-native YouTube search and audio-stream client using Android's
@@ -23,6 +28,8 @@ import java.net.URLEncoder
  */
 object YouTubeClient {
     private val json = Json { ignoreUnknownKeys = true }
+    private const val MAX_SEARCH_HTML_BYTES = 4 * 1024 * 1024
+    private const val MAX_INNERTUBE_JSON_BYTES = 2 * 1024 * 1024
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private const val ANDROID_VR_USER_AGENT =
@@ -32,24 +39,29 @@ object YouTubeClient {
         withContext(Dispatchers.IO) {
             val clean = query.trim()
             if (clean.isEmpty()) return@withContext Result.success(emptyList())
+            coroutineContext.ensureActive()
             runCatching {
                 val encoded = URLEncoder.encode(clean, "UTF-8")
                 val url = "https://www.youtube.com/results?search_query=$encoded"
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
+                    instanceFollowRedirects = false
                     connectTimeout = 12_000
                     readTimeout = 12_000
                     setRequestProperty("User-Agent", WEB_USER_AGENT)
                     setRequestProperty("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
                 }
-                conn.connect()
-                val code = conn.responseCode
-                if (code != HttpURLConnection.HTTP_OK) {
+                val html = try {
+                    conn.connect()
+                    val code = conn.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        error("YouTube search failed (HTTP $code)")
+                    }
+                    readTextBounded(conn, MAX_SEARCH_HTML_BYTES)
+                } finally {
                     conn.disconnect()
-                    error("YouTube search failed (HTTP $code)")
                 }
-                val html = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
+                coroutineContext.ensureActive()
                 parseSearchResultsFromHtml(html, limit.coerceIn(1, 30))
             }
         }
@@ -67,6 +79,7 @@ object YouTubeClient {
 
             var lastError: Throwable? = null
             for ((clientName, clientVersion, userAgent) in clients) {
+                coroutineContext.ensureActive()
                 val attempt = runCatching {
                     fetchInnerTubeAudio(videoId, clientName, clientVersion, userAgent)
                 }
@@ -85,30 +98,40 @@ object YouTubeClient {
         clientVersion: String,
         userAgent: String
     ): ExtractedAudio {
-        val body = """
-            {"videoId":"$videoId","context":{"client":{"clientName":"$clientName","clientVersion":"$clientVersion","hl":"en","gl":"US"}}}
-        """.trimIndent()
+        val body = buildJsonObject {
+            put("videoId", videoId)
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", clientName)
+                    put("clientVersion", clientVersion)
+                    put("hl", "en")
+                    put("gl", "US")
+                }
+            }
+        }.toString()
 
         val conn = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
+            instanceFollowRedirects = false
             doOutput = true
             connectTimeout = 12_000
             readTimeout = 15_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", userAgent)
         }
-        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-            writer.write(body)
-            writer.flush()
-        }
-
-        val code = conn.responseCode
-        if (code != HttpURLConnection.HTTP_OK) {
+        val responseText = try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(body)
+                writer.flush()
+            }
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                error("InnerTube HTTP $code")
+            }
+            readTextBounded(conn, MAX_INNERTUBE_JSON_BYTES)
+        } finally {
             conn.disconnect()
-            error("InnerTube HTTP $code")
         }
-        val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
 
         val root = json.parseToJsonElement(responseText).jsonObject
         val details = root["videoDetails"]?.jsonObject
@@ -178,8 +201,8 @@ object YouTubeClient {
         val seen = mutableSetOf<String>()
         val results = mutableListOf<YouTubeSearchItem>()
         val blocks = html.split("\"videoRenderer\":{\"videoId\":\"")
-        val titleRegex = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"([^\"]+)\"")
-        val authorRegex = Regex("\"ownerText\":\\{\"runs\":\\[\\{\"text\":\"([^\"]+)\"")
+        val titleRegex = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
+        val authorRegex = Regex("\"ownerText\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
         val durRegex = Regex("\"lengthText\":\\{[^}]*\"simpleText\":\"([0-9:]+)\"")
         val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -208,6 +231,22 @@ object YouTubeClient {
         return results
     }
 
+    private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        conn.inputStream.use { input ->
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) error("Response exceeds size limit")
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     private fun extractVideoId(input: String): String? {
         val trimmed = input.trim()
         val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
@@ -228,6 +267,12 @@ object YouTubeClient {
     private fun unescapeJsonBasic(raw: String): String {
         return raw
             .replace("\\u0026", "&")
+            .replace("\\u0027", "'")
+            .replace("\\u003d", "=")
+            .replace("\\u003c", "<")
+            .replace("\\u003e", ">")
+            .replace("\\/", "/")
+            .replace("\\n", " ")
             .replace("\\\"", "\"")
             .replace("\\\\", "\\")
     }

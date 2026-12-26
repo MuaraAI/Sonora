@@ -1,6 +1,7 @@
 package com.muaraai.sonora.data.prefs
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -27,7 +28,8 @@ data class SonoraPrefs(
     val minAudioDurationSec: Int = 60,
     val minAudioSizeKb: Int = 100,
     val searchHistory: List<String> = emptyList(),
-    val dismissedUpdateTag: String = ""
+    val dismissedUpdateTag: String = "",
+    val autoplayEnabled: Boolean = true
 )
 
 object PinnedPlaylistRules {
@@ -63,6 +65,7 @@ class UserPreferences(private val context: Context) {
         val MIN_AUDIO_SIZE_KB = intPreferencesKey("min_audio_size_kb")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
+        val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -101,7 +104,8 @@ class UserPreferences(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .take(10),
-            dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
+            dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty(),
+            autoplayEnabled = prefs[Keys.AUTOPLAY_ENABLED] ?: true
         )
     }
 
@@ -198,6 +202,12 @@ class UserPreferences(private val context: Context) {
     suspend fun dismissUpdateTag(tag: String) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.DISMISSED_UPDATE_TAG] = tag.trim()
+        }
+    }
+
+    suspend fun setAutoplayEnabled(enabled: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.AUTOPLAY_ENABLED] = enabled
         }
     }
 }

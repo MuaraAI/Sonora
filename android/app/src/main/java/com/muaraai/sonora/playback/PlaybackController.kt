@@ -42,6 +42,9 @@ data class PlaybackUiState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
     val sleepTimerMinutes: Int? = null,
+    val sleepTimerRemainingSec: Int? = null,
+    val sleepAtEndOfTrack: Boolean = false,
+    val autoplayEnabled: Boolean = true,
     val errorMessage: String? = null
 )
 
@@ -56,8 +59,9 @@ class PlaybackController(
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
-    private var lastRemovedTrack: Pair<Int, Track>? = null
+    private var lastRemovedTrack: Triple<Int, Track, Int>? = null
     private var retriedExpiryForTrackId: String? = null
+    private var isFetchingAutoplay = false
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads")
 
@@ -96,10 +100,26 @@ class PlaybackController(
                 )
             }
             if (playbackState == Player.STATE_ENDED) {
+                if (_state.value.sleepAtEndOfTrack) {
+                    flushSession()
+                    _state.update {
+                        it.copy(
+                            isPlaying = false,
+                            positionMs = 0L,
+                            sleepAtEndOfTrack = false
+                        )
+                    }
+                    return
+                }
                 val next = queueManager.next()
                 if (next == null) {
-                    flushSession()
-                    _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+                    val current = queueManager.currentTrack
+                    if (_state.value.autoplayEnabled && current != null && !isFetchingAutoplay) {
+                        scope.launch { fetchAndPlayAutoplay(current) }
+                    } else {
+                        flushSession()
+                        _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+                    }
                 } else {
                     retriedExpiryForTrackId = null
                     syncQueueState()
@@ -131,9 +151,36 @@ class PlaybackController(
         }
     }
 
+    fun setAutoplayEnabled(enabled: Boolean) {
+        _state.update { it.copy(autoplayEnabled = enabled) }
+    }
+
+    fun notifyTrackLiked(trackId: String, liked: Boolean) {
+        val likedAt = if (liked) System.currentTimeMillis() else null
+        _state.update { cur ->
+            val updatedCurrent = if (cur.currentTrack?.id == trackId) {
+                cur.currentTrack.copy(isLiked = liked, likedAt = likedAt)
+            } else {
+                cur.currentTrack
+            }
+            val updatedQueue = cur.queue.map { t ->
+                if (t.id == trackId) t.copy(isLiked = liked, likedAt = likedAt) else t
+            }
+            cur.copy(currentTrack = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
         val startIndex = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        lastRemovedTrack = null
         queueManager.setQueue(queue, startIndex)
+        retriedExpiryForTrackId = null
+        syncQueueState()
+        scope.launch { resolveAndPlay(track) }
+    }
+
+    fun skipToQueueIndex(index: Int) {
+        val track = queueManager.skipToIndex(index) ?: return
         retriedExpiryForTrackId = null
         syncQueueState()
         scope.launch { resolveAndPlay(track) }
@@ -151,20 +198,24 @@ class PlaybackController(
 
     fun removeFromQueue(index: Int): Track? {
         val removed = queueManager.items.getOrNull(index) ?: return null
-        lastRemovedTrack = index to removed
+        val prevCurrentIdx = queueManager.currentIndex
+        lastRemovedTrack = Triple(index, removed, prevCurrentIdx)
         queueManager.removeAt(index)
         syncQueueState()
         return removed
     }
 
     fun undoLastRemove(): Boolean {
-        val (index, track) = lastRemovedTrack ?: return false
+        val (index, track, prevCurrentIdx) = lastRemovedTrack ?: return false
         lastRemovedTrack = null
         val list = queueManager.items.toMutableList()
         val targetIdx = index.coerceIn(0, list.size)
         list.add(targetIdx, track)
-        val currentId = queueManager.currentTrack?.id
-        val newCurrentIdx = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        val newCurrentIdx = when {
+            list.isEmpty() -> -1
+            prevCurrentIdx in list.indices -> prevCurrentIdx
+            else -> queueManager.currentIndex.coerceIn(0, list.lastIndex)
+        }
         queueManager.setQueue(list, newCurrentIdx)
         syncQueueState()
         return true
@@ -180,18 +231,53 @@ class PlaybackController(
     }
 
     fun cycleSleepTimer() {
-        val options = listOf(null, 15, 30, 60)
-        val cur = _state.value.sleepTimerMinutes
-        val idx = options.indexOf(cur).let { if (it == -1) 0 else (it + 1) % options.size }
-        val next = options[idx]
+        // Cycles: Off -> 15m -> 30m -> 60m -> End of song -> Off
         sleepTimerJob?.cancel()
-        _state.update { it.copy(sleepTimerMinutes = next) }
-        if (next != null) {
-            sleepTimerJob = scope.launch {
-                delay(next * 60_000L)
-                mediaController?.pause()
-                checkpointSession()
-                _state.update { it.copy(sleepTimerMinutes = null) }
+        val cur = _state.value
+        when {
+            cur.sleepTimerMinutes == null && !cur.sleepAtEndOfTrack -> startTimedSleep(15)
+            cur.sleepTimerMinutes == 15 -> startTimedSleep(30)
+            cur.sleepTimerMinutes == 30 -> startTimedSleep(60)
+            cur.sleepTimerMinutes == 60 -> _state.update {
+                it.copy(
+                    sleepTimerMinutes = null,
+                    sleepTimerRemainingSec = null,
+                    sleepAtEndOfTrack = true
+                )
+            }
+            else -> _state.update {
+                it.copy(
+                    sleepTimerMinutes = null,
+                    sleepTimerRemainingSec = null,
+                    sleepAtEndOfTrack = false
+                )
+            }
+        }
+    }
+
+    private fun startTimedSleep(minutes: Int) {
+        var remainingSec = minutes * 60
+        _state.update {
+            it.copy(
+                sleepTimerMinutes = minutes,
+                sleepTimerRemainingSec = remainingSec,
+                sleepAtEndOfTrack = false
+            )
+        }
+        sleepTimerJob = scope.launch {
+            while (remainingSec > 0) {
+                delay(1000L)
+                remainingSec -= 1
+                _state.update { it.copy(sleepTimerRemainingSec = remainingSec) }
+            }
+            mediaController?.pause()
+            checkpointSession()
+            _state.update {
+                it.copy(
+                    sleepTimerMinutes = null,
+                    sleepTimerRemainingSec = null,
+                    sleepAtEndOfTrack = false
+                )
             }
         }
     }
@@ -203,6 +289,7 @@ class PlaybackController(
 
     fun clearQueue() {
         flushSession()
+        lastRemovedTrack = null
         mediaController?.stop()
         queueManager.clear()
         syncQueueState()
@@ -274,6 +361,7 @@ class PlaybackController(
 
     fun release() {
         flushSession()
+        sleepTimerJob?.cancel()
         progressJob?.cancel()
         mediaController?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -282,23 +370,63 @@ class PlaybackController(
         scope.cancel()
     }
 
+    private suspend fun fetchAndPlayAutoplay(seed: Track) {
+        isFetchingAutoplay = true
+        val existingIds = queueManager.items.mapTo(mutableSetOf()) { it.id }
+        val query = "${seed.artist} ${seed.title} mix".trim()
+        val fetched = YouTubeClient.search(query, limit = 8).getOrNull().orEmpty()
+            .filter { "yt:${it.id}" !in existingIds }
+            .map { item ->
+                Track(
+                    id = "yt:${item.id}",
+                    source = TrackSource.YOUTUBE,
+                    title = item.title,
+                    artist = item.author.ifBlank { "YouTube" },
+                    durationMs = item.durationSec * 1000L,
+                    artworkUri = item.thumbnailUrl
+                )
+            }
+        isFetchingAutoplay = false
+
+        if (fetched.isEmpty()) {
+            flushSession()
+            _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+            return
+        }
+        fetched.forEach { queueManager.addToEnd(it) }
+        val next = queueManager.next()
+        if (next != null) {
+            retriedExpiryForTrackId = null
+            syncQueueState()
+            resolveAndPlay(next)
+        } else {
+            syncQueueState()
+        }
+    }
+
     private suspend fun resolveAndPlay(track: Track) {
         flushSession()
-        _state.update { it.copy(currentTrack = track, isBuffering = true, errorMessage = null) }
-        trackRepository.upsert(track)
+        val persisted = runCatching { trackRepository.getById(track.id) }.getOrNull()
+        val hydrated = if (persisted != null) {
+            track.copy(isLiked = persisted.isLiked, likedAt = persisted.likedAt)
+        } else {
+            track
+        }
+        _state.update { it.copy(currentTrack = hydrated, isBuffering = true, errorMessage = null) }
+        trackRepository.upsert(hydrated)
 
-        val offlineFile = track.downloadedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+        val offlineFile = hydrated.downloadedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
         val uri: Uri = when {
             offlineFile != null &&
                 DownloadFileHelper.isInsideDirectory(offlineFile, downloadsDir) &&
                 offlineFile.exists() -> {
                 Uri.fromFile(offlineFile)
             }
-            track.source == TrackSource.LOCAL && !track.localUri.isNullOrBlank() -> {
-                Uri.parse(track.localUri)
+            hydrated.source == TrackSource.LOCAL && !hydrated.localUri.isNullOrBlank() -> {
+                Uri.parse(hydrated.localUri)
             }
             else -> {
-                val videoId = track.id.removePrefix("yt:")
+                val videoId = hydrated.id.removePrefix("yt:")
                 val extracted = YouTubeClient.extractAudio(videoId).getOrNull()
                 val streamUrl = extracted?.streamUrl
                 if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
@@ -315,7 +443,7 @@ class PlaybackController(
             }
         }
 
-        val safeArtworkUri = track.artworkUri
+        val safeArtworkUri = hydrated.artworkUri
             ?.takeIf { it.isNotBlank() }
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
             ?.takeIf { parsed ->
@@ -324,21 +452,21 @@ class PlaybackController(
             }
 
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
+            .setTitle(hydrated.title)
+            .setArtist(hydrated.artist)
+            .setAlbumTitle(hydrated.album)
             .setArtworkUri(safeArtworkUri)
             .build()
 
         val mediaItem = MediaItem.Builder()
-            .setMediaId(track.id)
+            .setMediaId(hydrated.id)
             .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
 
         // Start paused in tracker; onIsPlayingChanged(true) starts counting once audio actually plays.
-        sessionTracker.onTrackStarted(track, isPlaying = false)
-        trackRepository.saveHistory(track.id, 0L)
+        sessionTracker.onTrackStarted(hydrated, isPlaying = false)
+        trackRepository.saveHistory(hydrated.id, 0L)
 
         mediaController?.apply {
             setMediaItem(mediaItem)

@@ -15,21 +15,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,16 +40,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.StatsSummary
 import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.components.SonoraPrimaryButton
+import com.muaraai.sonora.ui.components.SonoraSecondaryButton
 import com.muaraai.sonora.ui.theme.SonoraTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
 @Composable
@@ -64,6 +74,17 @@ fun StatsScreen(
     val palette = SonoraTheme.colors
     var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isRenderingPreview by remember { mutableStateOf(false) }
+
+    LaunchedEffect(previewFormat, summary, displayName) {
+        val fmt = previewFormat ?: return@LaunchedEffect
+        isRenderingPreview = true
+        previewBitmap = null
+        previewBitmap = withContext(Dispatchers.Default) {
+            ShareCardRenderer.renderBitmap(summary, fmt, displayName)
+        }
+        isRenderingPreview = false
+    }
 
     LazyColumn(
         modifier = modifier
@@ -185,39 +206,55 @@ fun StatsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}",
-                        style = SonoraTheme.monoStyle,
-                        color = palette.muted
+                    LegendDotLabel(
+                        dotColor = palette.accent,
+                        text = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}"
                     )
-                    Text(
-                        text = "Offline/Local ${StatsAggregator.formatDurationHuman(summary.localMs)}",
-                        style = SonoraTheme.monoStyle,
-                        color = palette.muted
+                    LegendDotLabel(
+                        dotColor = palette.borderStrong,
+                        text = "Offline/Local ${StatsAggregator.formatDurationHuman(summary.localMs)}"
                     )
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ShareButton(
+                    SonoraPrimaryButton(
                         label = "Share Story",
-                        onClick = {
-                            previewFormat = ShareCardFormat.STORY
-                            previewBitmap = ShareCardRenderer.renderBitmap(summary, ShareCardFormat.STORY, displayName)
-                        },
+                        leadingIcon = Icons.Rounded.Share,
+                        onClick = { previewFormat = ShareCardFormat.STORY },
                         modifier = Modifier.weight(1f)
                     )
-                    ShareButton(
+                    SonoraSecondaryButton(
                         label = "Share Square",
-                        onClick = {
-                            previewFormat = ShareCardFormat.SQUARE
-                            previewBitmap = ShareCardRenderer.renderBitmap(summary, ShareCardFormat.SQUARE, displayName)
-                        },
+                        leadingIcon = Icons.Rounded.Share,
+                        onClick = { previewFormat = ShareCardFormat.SQUARE },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (summary.totalListenedMs == 0L && summary.topTracks.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "No listening history for ${selectedPeriod.label.lowercase()}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text
+                    )
+                    Text(
+                        text = "Play a few tracks and Sonora will track your listening time and streak locally in ${summary.zoneId}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
                     )
                 }
             }
@@ -271,94 +308,119 @@ fun StatsScreen(
         }
     }
 
-    val activePreview = previewBitmap
     val activeFormat = previewFormat
-    if (activePreview != null && activeFormat != null) {
-        AlertDialog(
+    if (activeFormat != null) {
+        Dialog(
             onDismissRequest = {
                 previewBitmap = null
                 previewFormat = null
             },
-            containerColor = palette.surface,
-            title = {
-                Text(
-                    text = "Preview (${activeFormat.label})",
-                    color = palette.text
-                )
-            },
-            text = {
-                Image(
-                    bitmap = activePreview.asImageBitmap(),
-                    contentDescription = "Share card preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(
-                            if (activeFormat == ShareCardFormat.STORY) 9f / 16f else 1f
-                        )
-                        .clip(RoundedCornerShape(10.dp))
-                )
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surface)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Preview (${activeFormat.label})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text
+                    )
                     TextButton(
                         onClick = {
-                            onSaveBitmapToGallery(activePreview, activeFormat)
-                        }
-                    ) {
-                        Text("Save", color = palette.text)
-                    }
-                    TextButton(
-                        onClick = {
-                            onShareBitmap(activePreview, activeFormat)
                             previewBitmap = null
                             previewFormat = null
                         }
                     ) {
-                        Text("Share", color = palette.accent)
+                        Text("Close", color = palette.muted)
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        previewBitmap = null
-                        previewFormat = null
-                    }
+
+                val bmp = previewBitmap
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(if (activeFormat == ShareCardFormat.STORY) 9f / 16f else 1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.bg),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Close", color = palette.muted)
+                    if (isRenderingPreview || bmp == null) {
+                        CircularProgressIndicator(
+                            color = palette.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    } else {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Share card preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SonoraSecondaryButton(
+                        label = "Save",
+                        onClick = {
+                            val ready = previewBitmap ?: return@SonoraSecondaryButton
+                            onSaveBitmapToGallery(ready, activeFormat)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SonoraPrimaryButton(
+                        label = "Share",
+                        enabled = previewBitmap != null,
+                        onClick = {
+                            val ready = previewBitmap ?: return@SonoraPrimaryButton
+                            onShareBitmap(ready, activeFormat)
+                            previewBitmap = null
+                            previewFormat = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
-        )
+        }
     }
 }
 
 @Composable
-private fun ShareButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun LegendDotLabel(
+    dotColor: Color,
+    text: String
 ) {
     val palette = SonoraTheme.colors
     Row(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(50))
-            .background(palette.surfaceAlt)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Share,
-            contentDescription = null,
-            tint = palette.accent
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor)
         )
         Text(
-            text = "  $label",
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.text
+            text = text,
+            style = SonoraTheme.monoStyle,
+            color = palette.muted
         )
     }
 }

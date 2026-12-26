@@ -8,6 +8,7 @@ import com.muaraai.sonora.data.db.TrackEntity
 import com.muaraai.sonora.data.db.TrackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /**
  * Recursively scans user-picked Storage Access Framework (SAF) folder trees
@@ -39,7 +40,7 @@ class FolderTreeScanner(private val context: Context) {
         out: MutableList<TrackEntity>,
         depth: Int = 0
     ) {
-        if (depth > MAX_DEPTH) return
+        if (depth > MAX_DEPTH || out.size >= MAX_FILES) return
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -55,7 +56,7 @@ class FolderTreeScanner(private val context: Context) {
                 val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
-                while (cursor.moveToNext()) {
+                while (cursor.moveToNext() && out.size < MAX_FILES) {
                     val docId = cursor.getString(idCol) ?: continue
                     val displayName = cursor.getString(nameCol).orEmpty()
                     val mime = cursor.getString(mimeCol).orEmpty()
@@ -106,7 +107,7 @@ class FolderTreeScanner(private val context: Context) {
         runCatching { retriever.release() }
 
         return TrackEntity(
-            id = "saf:${docUri.toString().hashCode()}",
+            id = "saf:${stableHash(docUri.toString())}",
             source = TrackSource.LOCAL,
             title = title,
             artist = artist,
@@ -117,7 +118,13 @@ class FolderTreeScanner(private val context: Context) {
         )
     }
 
+    private fun stableHash(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
     companion object {
         private const val MAX_DEPTH = 6
+        private const val MAX_FILES = 5000
     }
 }

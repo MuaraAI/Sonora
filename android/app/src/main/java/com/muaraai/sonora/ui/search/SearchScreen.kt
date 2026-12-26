@@ -1,17 +1,22 @@
 package com.muaraai.sonora.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -25,13 +30,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
-private val DISCOVERY_CHIPS = listOf(
+private val DISCOVERY_CATEGORIES = listOf(
     "Top Hits Indonesia",
     "Pop",
     "Lo-Fi",
@@ -53,13 +61,16 @@ fun SearchScreen(
     errorMessage: String?,
     currentTrackId: String?,
     onQueryChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
     onClearHistory: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
+    onToggleLike: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val focusManager = LocalFocusManager.current
 
     Column(
         modifier = modifier
@@ -77,6 +88,13 @@ fun SearchScreen(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    onSubmitQuery(query)
+                    focusManager.clearFocus()
+                }
+            ),
             placeholder = {
                 Text(
                     text = "Songs, artists, or YouTube...",
@@ -101,7 +119,7 @@ fun SearchScreen(
                     }
                 }
             },
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = palette.surfaceAlt,
                 unfocusedContainerColor = palette.surfaceAlt,
@@ -124,51 +142,86 @@ fun SearchScreen(
                 if (searchHistory.isNotEmpty()) {
                     item {
                         Column(modifier = Modifier.padding(bottom = 16.dp)) {
-                            Text(
-                                text = "Recent searches",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.text,
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Recent searches",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.text
+                                )
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onClearHistory)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(searchHistory) { item ->
                                     FilterPill(
                                         label = item,
                                         selected = false,
-                                        onClick = { onQueryChange(item) }
-                                    )
-                                }
-                                item {
-                                    FilterPill(
-                                        label = "Clear",
-                                        selected = false,
-                                        onClick = onClearHistory
+                                        onClick = {
+                                            onQueryChange(item)
+                                            onSubmitQuery(item)
+                                        }
                                     )
                                 }
                             }
                         }
                     }
                 }
+
                 item {
                     Text(
-                        text = "Browse YouTube",
+                        text = "Browse",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                }
+                items(DISCOVERY_CATEGORIES.chunked(2)) { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(DISCOVERY_CHIPS) { chip ->
-                            FilterPill(
-                                label = chip,
-                                selected = false,
-                                onClick = { onQueryChange(chip) }
-                            )
+                        pair.forEach { category ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surface)
+                                    .clickable {
+                                        onQueryChange(category)
+                                        onSubmitQuery(category)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = category,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.text,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Box(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -188,37 +241,18 @@ fun SearchScreen(
                             isPlaying = track.id == currentTrackId,
                             onClick = { onPlayTrack(track, popularTracks) },
                             onPlayNext = { onPlayNext(track) },
-                            onDownloadClick = { onDownloadTrack(track) }
+                            onDownloadClick = { onDownloadTrack(track) },
+                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
                         )
-                    }
-                } else {
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Local results show instantly",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.text
-                            )
-                            Text(
-                                text = "Tap a category above or start typing to search offline files and YouTube.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.muted
-                            )
-                        }
                     }
                 }
             } else {
                 if (localResults.isNotEmpty()) {
                     item {
                         Text(
-                            text = "On device & offline",
+                            text = "On device & offline (${localResults.size})",
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.muted,
+                            color = palette.accent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                     }
@@ -226,8 +260,12 @@ fun SearchScreen(
                         TrackRow(
                             track = track,
                             isPlaying = track.id == currentTrackId,
-                            onClick = { onPlayTrack(track, localResults) },
-                            onPlayNext = { onPlayNext(track) }
+                            onClick = {
+                                onSubmitQuery(query)
+                                onPlayTrack(track, localResults)
+                            },
+                            onPlayNext = { onPlayNext(track) },
+                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
                         )
                     }
                 }
@@ -261,14 +299,27 @@ fun SearchScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         )
                     }
+                } else if (!isSearchingYouTube && youtubeResults.isEmpty() && localResults.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No matches for \"$query\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp)
+                        )
+                    }
                 }
                 items(youtubeResults, key = { "yt_${it.id}" }) { track ->
                     TrackRow(
                         track = track,
                         isPlaying = track.id == currentTrackId,
-                        onClick = { onPlayTrack(track, youtubeResults) },
+                        onClick = {
+                            onSubmitQuery(query)
+                            onPlayTrack(track, youtubeResults)
+                        },
                         onPlayNext = { onPlayNext(track) },
-                        onDownloadClick = { onDownloadTrack(track) }
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
                     )
                 }
             }
