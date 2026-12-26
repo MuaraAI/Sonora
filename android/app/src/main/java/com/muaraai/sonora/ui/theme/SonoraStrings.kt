@@ -79,7 +79,19 @@ data class SonoraStrings(
     val downloadComplete: (String) -> String,
     val downloadFailed: (String) -> String,
     val downloadCancelled: String,
-    val cancelDownload: String
+    val cancelDownload: String,
+    val selectedCount: (Int) -> String,
+    val selectAll: String,
+    val clearSelection: String,
+    val addToPlaylist: String,
+    val like: String,
+    val delete: String,
+    val deleteFromLibrary: String,
+    val removeTracksTitle: (Int) -> String,
+    val removeTracksMessage: String,
+    val removedTracksCount: (Int) -> String,
+    val addedTracksToPlaylist: (Int, String) -> String,
+    val likedTracksCount: (Int) -> String
 )
 
 val EnStrings = SonoraStrings(
@@ -152,7 +164,19 @@ val EnStrings = SonoraStrings(
     downloadComplete = { "Saved offline: $it" },
     downloadFailed = { "Download failed: $it" },
     downloadCancelled = "Download cancelled",
-    cancelDownload = "Cancel download"
+    cancelDownload = "Cancel download",
+    selectedCount = { "$it selected" },
+    selectAll = "Select all",
+    clearSelection = "Clear",
+    addToPlaylist = "Playlist",
+    like = "Like",
+    delete = "Delete",
+    deleteFromLibrary = "Remove from library",
+    removeTracksTitle = { if (it == 1) "Remove 1 track?" else "Remove $it tracks?" },
+    removeTracksMessage = "Original audio files on your device storage will not be deleted. Offline downloads and library entries for the selected tracks will be removed.",
+    removedTracksCount = { if (it == 1) "Removed 1 track" else "Removed $it tracks" },
+    addedTracksToPlaylist = { count, name -> "Added $count to \"$name\"" },
+    likedTracksCount = { "Saved $it to Liked" }
 )
 
 val IdStrings = SonoraStrings(
@@ -225,7 +249,19 @@ val IdStrings = SonoraStrings(
     downloadComplete = { "Tersimpan offline: $it" },
     downloadFailed = { "Unduhan gagal: $it" },
     downloadCancelled = "Unduhan dibatalkan",
-    cancelDownload = "Batalkan unduhan"
+    cancelDownload = "Batalkan unduhan",
+    selectedCount = { "$it dipilih" },
+    selectAll = "Pilih semua",
+    clearSelection = "Batal pilih",
+    addToPlaylist = "Playlist",
+    like = "Suka",
+    delete = "Hapus",
+    deleteFromLibrary = "Hapus dari library",
+    removeTracksTitle = { "Hapus $it lagu?" },
+    removeTracksMessage = "File audio asli di penyimpanan HP tidak akan terhapus. Hanya unduhan offline dan entri dari library yang dihapus.",
+    removedTracksCount = { "$it lagu dihapus" },
+    addedTracksToPlaylist = { count, name -> "$count lagu ditambahkan ke \"$name\"" },
+    likedTracksCount = { "$it lagu ditambahkan ke Disukai" }
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

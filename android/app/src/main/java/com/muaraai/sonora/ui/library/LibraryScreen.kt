@@ -1,7 +1,19 @@
 package com.muaraai.sonora.ui.library
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +32,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +91,7 @@ private enum class TrackSort(val label: String) {
     ARTIST("Artist")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     tracks: List<Track>,
@@ -90,6 +111,10 @@ fun LibraryScreen(
     onPlayNext: (Track) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
     onOpenTrackActions: ((Track) -> Unit)? = null,
+    onBulkAddToPlaylist: ((Long, List<Track>) -> Unit)? = null,
+    onBulkCreatePlaylistAndAdd: ((String, List<Track>) -> Unit)? = null,
+    onBulkLike: ((List<Track>) -> Unit)? = null,
+    onBulkDelete: ((List<Track>, LibraryFilter) -> Unit)? = null,
     playlistArtworkFlow: (Long) -> Flow<List<String>> = { emptyFlow() },
     modifier: Modifier = Modifier
 ) {
@@ -98,6 +123,9 @@ fun LibraryScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf(TrackSort.DEFAULT) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkPlaylistDialog by remember { mutableStateOf(false) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
     val displayedTracks = remember(tracks, sortMode) {
         when (sortMode) {
@@ -107,41 +135,113 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(selectedFilter) {
+        selectedIds = emptySet()
+    }
+    LaunchedEffect(displayedTracks) {
+        if (selectedIds.isNotEmpty()) {
+            val validIds = displayedTracks.mapTo(mutableSetOf()) { it.id }
+            val pruned = selectedIds.intersect(validIds)
+            if (pruned != selectedIds) selectedIds = pruned
+        }
+    }
+
+    val isSelectionMode = selectedIds.isNotEmpty() && selectedFilter != LibraryFilter.PLAYLISTS
+    val selectedTracks = remember(displayedTracks, selectedIds) {
+        displayedTracks.filter { it.id in selectedIds }
+    }
+    val toggleSelect: (String) -> Unit = { id ->
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedIds = emptySet()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(palette.bg)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = strings.library,
-                style = MaterialTheme.typography.displaySmall,
-                color = palette.text
-            )
-            Row {
-                IconButton(onClick = { showCreateDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Create playlist",
-                        tint = palette.text
-                    )
+        AnimatedContent(
+            targetState = isSelectionMode,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            label = "libraryHeader"
+        ) { selecting ->
+            if (selecting) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedIds = emptySet() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.clearSelection,
+                                tint = palette.text
+                            )
+                        }
+                        Text(
+                            text = strings.selectedCount(selectedIds.size),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.text
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            selectedIds = if (selectedIds.size == displayedTracks.size) {
+                                emptySet()
+                            } else {
+                                displayedTracks.mapTo(mutableSetOf()) { it.id }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = if (selectedIds.size == displayedTracks.size) {
+                                strings.clearSelection
+                            } else {
+                                strings.selectAll
+                            },
+                            color = palette.accent
+                        )
+                    }
                 }
-                IconButton(onClick = onToggleViewMode) {
-                    Icon(
-                        imageVector = if (viewMode == LibraryViewMode.LIST) {
-                            Icons.Rounded.GridView
-                        } else {
-                            Icons.Rounded.ViewList
-                        },
-                        contentDescription = "Toggle grid/list",
-                        tint = palette.text
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.library,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = palette.text
                     )
+                    Row {
+                        IconButton(onClick = { showCreateDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create playlist",
+                                tint = palette.text
+                            )
+                        }
+                        IconButton(onClick = onToggleViewMode) {
+                            Icon(
+                                imageVector = if (viewMode == LibraryViewMode.LIST) {
+                                    Icons.Rounded.GridView
+                                } else {
+                                    Icons.Rounded.ViewList
+                                },
+                                contentDescription = "Toggle grid/list",
+                                tint = palette.text
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -324,11 +424,32 @@ fun LibraryScreen(
                 columns = GridCells.Adaptive(minSize = 156.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 items(displayedTracks, key = { it.id }) { track ->
+                    val isSelected = track.id in selectedIds
                     Column(
-                        modifier = Modifier.clickable { onPlayTrack(track, displayedTracks) },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(2.dp, palette.accent, RoundedCornerShape(8.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        toggleSelect(track.id)
+                                    } else {
+                                        onPlayTrack(track, displayedTracks)
+                                    }
+                                },
+                                onLongClick = { toggleSelect(track.id) }
+                            )
+                            .padding(if (isSelected) 4.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
@@ -354,6 +475,18 @@ fun LibraryScreen(
                                     modifier = Modifier.size(32.dp)
                                 )
                             }
+                            if (isSelectionMode) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (isSelected) palette.accent else palette.text,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .background(palette.bg.copy(alpha = 0.7f), RoundedCornerShape(50))
+                                )
+                            }
                         }
                         Text(
                             text = track.title,
@@ -373,19 +506,186 @@ fun LibraryScreen(
                 }
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 items(displayedTracks, key = { it.id }) { track ->
+                    val isSelected = track.id in selectedIds
                     TrackRow(
                         track = track,
                         isPlaying = track.id == currentTrackId,
-                        onClick = { onPlayTrack(track, displayedTracks) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onClick = {
+                            if (isSelectionMode) {
+                                toggleSelect(track.id)
+                            } else {
+                                onPlayTrack(track, displayedTracks)
+                            }
+                        },
                         onPlayNext = { onPlayNext(track) },
                         onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
-                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
+                        onLongClick = { toggleSelect(track.id) },
+                        onMoreClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                     )
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = fadeIn(tween(150)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically { it / 2 }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBulkAddToPlaylist != null || onBulkCreatePlaylistAndAdd != null) {
+                    TextButton(onClick = { showBulkPlaylistDialog = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            tint = palette.text,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = " ${strings.addToPlaylist}",
+                            color = palette.text
+                        )
+                    }
+                }
+                if (onBulkLike != null && selectedFilter != LibraryFilter.LIKED) {
+                    TextButton(
+                        onClick = {
+                            onBulkLike(selectedTracks)
+                            selectedIds = emptySet()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = palette.text,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = " ${strings.like}",
+                            color = palette.text
+                        )
+                    }
+                }
+                if (onBulkDelete != null) {
+                    TextButton(onClick = { showBulkDeleteConfirm = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = palette.warn,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = " ${strings.delete}",
+                            color = palette.warn
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBulkPlaylistDialog) {
+        var newName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showBulkPlaylistDialog = false },
+            containerColor = palette.surface,
+            title = { Text(strings.addToPlaylist, color = palette.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onBulkCreatePlaylistAndAdd != null) {
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            placeholder = { Text("Create new playlist...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (playlists.isNotEmpty() && onBulkAddToPlaylist != null) {
+                        HorizontalDivider(color = palette.border)
+                        playlists.forEach { playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onBulkAddToPlaylist(playlist.id, selectedTracks)
+                                        selectedIds = emptySet()
+                                        showBulkPlaylistDialog = false
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = playlist.name,
+                                    color = palette.text,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newName.isNotBlank() && onBulkCreatePlaylistAndAdd != null,
+                    onClick = {
+                        onBulkCreatePlaylistAndAdd?.invoke(newName.trim(), selectedTracks)
+                        selectedIds = emptySet()
+                        showBulkPlaylistDialog = false
+                    }
+                ) {
+                    Text("Create", color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkPlaylistDialog = false }) {
+                    Text(strings.cancel, color = palette.muted)
+                }
+            }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            containerColor = palette.surface,
+            title = { Text(strings.removeTracksTitle(selectedTracks.size), color = palette.text) },
+            text = {
+                Text(
+                    text = strings.removeTracksMessage,
+                    color = palette.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onBulkDelete?.invoke(selectedTracks, selectedFilter)
+                        selectedIds = emptySet()
+                        showBulkDeleteConfirm = false
+                    }
+                ) {
+                    Text(strings.delete, color = palette.warn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) {
+                    Text(strings.cancel, color = palette.muted)
+                }
+            }
+        )
     }
 
     if (showCreateDialog) {

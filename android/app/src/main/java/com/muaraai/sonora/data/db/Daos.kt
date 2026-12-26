@@ -65,6 +65,9 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id IN (:ids)")
     suspend fun deleteLocalByIds(ids: List<String>)
 
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
     @Query("DELETE FROM tracks WHERE source = 'LOCAL'")
     suspend fun deleteAllLocal()
 
@@ -169,6 +172,9 @@ interface HistoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: PlaybackHistoryEntity)
+
+    @Query("DELETE FROM playback_history WHERE trackId IN (:trackIds)")
+    suspend fun deleteByTrackIds(trackIds: List<String>)
 }
 
 @Dao

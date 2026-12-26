@@ -864,6 +864,62 @@ private fun SonoraRoot(
                                     onPlayNext = container.playbackController::playNext,
                                     onToggleLike = toggleLike,
                                     onOpenTrackActions = { track -> actionSheetTrack = track },
+                                    onBulkAddToPlaylist = { playlistId, items ->
+                                        val plName = playlists.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+                                        scope.launch {
+                                            items.forEach { t ->
+                                                container.trackRepository.upsert(t)
+                                                container.playlistRepository.addTrack(playlistId, t.id)
+                                            }
+                                            snackbarHostState.showSnackbar(strings.addedTracksToPlaylist(items.size, plName))
+                                        }
+                                    },
+                                    onBulkCreatePlaylistAndAdd = { name, items ->
+                                        scope.launch {
+                                            val newId = container.playlistRepository.create(name)
+                                            items.forEach { t ->
+                                                container.trackRepository.upsert(t)
+                                                container.playlistRepository.addTrack(newId, t.id)
+                                            }
+                                            snackbarHostState.showSnackbar(strings.addedTracksToPlaylist(items.size, name))
+                                        }
+                                    },
+                                    onBulkLike = { items ->
+                                        scope.launch {
+                                            items.forEach { t ->
+                                                container.trackRepository.setLiked(t, true)
+                                                container.playbackController.notifyTrackLiked(t.id, true)
+                                            }
+                                            snackbarHostState.showSnackbar(strings.likedTracksCount(items.size))
+                                        }
+                                    },
+                                    onBulkDelete = { items, filter ->
+                                        scope.launch {
+                                            val ids = items.map { it.id }
+                                            when (filter) {
+                                                LibraryFilter.DOWNLOADS -> {
+                                                    ids.forEach { container.downloadRepository.deleteDownload(it) }
+                                                }
+                                                LibraryFilter.HISTORY -> {
+                                                    container.trackRepository.removeFromHistory(ids)
+                                                }
+                                                LibraryFilter.LIKED -> {
+                                                    items.forEach { t ->
+                                                        container.trackRepository.setLiked(t, false)
+                                                        container.playbackController.notifyTrackLiked(t.id, false)
+                                                    }
+                                                }
+                                                else -> {
+                                                    items.filter { it.isDownloaded }.forEach {
+                                                        container.downloadRepository.deleteDownload(it.id)
+                                                    }
+                                                    container.trackRepository.deleteTracksByIds(ids)
+                                                }
+                                            }
+                                            downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                                            snackbarHostState.showSnackbar(strings.removedTracksCount(items.size))
+                                        }
+                                    },
                                     playlistArtworkFlow = container.playlistRepository::observePreviewArtworks
                                 )
                             }
@@ -1013,6 +1069,16 @@ private fun SonoraRoot(
             onPickCustomCover = { t ->
                 pendingCoverEditTrack = t
                 trackCoverPickerLauncher.launch("image/*")
+            },
+            onDeleteFromLibrary = { t ->
+                scope.launch {
+                    if (t.isDownloaded) {
+                        container.downloadRepository.deleteDownload(t.id)
+                    }
+                    container.trackRepository.deleteTracksByIds(listOf(t.id))
+                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                    snackbarHostState.showSnackbar(strings.removedTracksCount(1))
+                }
             },
             onDismiss = { actionSheetTrack = null }
         )

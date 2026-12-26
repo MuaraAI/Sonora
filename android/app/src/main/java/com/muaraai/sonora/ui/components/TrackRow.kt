@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,7 +62,10 @@ fun TrackRow(
     onDownloadClick: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onToggleLike: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false
 ) {
     val palette = SonoraTheme.colors
 
@@ -69,7 +73,7 @@ fun TrackRow(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(palette.bg)
+                .background(if (isSelected) palette.accent.copy(alpha = 0.12f) else palette.bg)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -78,6 +82,14 @@ fun TrackRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (isSelectionMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (isSelected) palette.accent else palette.muted,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -184,7 +196,7 @@ fun TrackRow(
                 }
             }
 
-            if (onToggleLike != null) {
+            if (!isSelectionMode && onToggleLike != null) {
                 IconButton(
                     onClick = onToggleLike,
                     modifier = Modifier.size(44.dp)
@@ -198,9 +210,10 @@ fun TrackRow(
                 }
             }
 
-            if (onLongClick != null) {
+            val moreAction = onMoreClick ?: onLongClick
+            if (!isSelectionMode && moreAction != null) {
                 IconButton(
-                    onClick = onLongClick,
+                    onClick = moreAction,
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
@@ -214,7 +227,7 @@ fun TrackRow(
         }
     }
 
-    if (onPlayNext == null) {
+    if (onPlayNext == null || isSelectionMode) {
         content()
     } else {
         val dismissState = rememberSwipeToDismissBoxState()

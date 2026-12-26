@@ -121,6 +121,20 @@ class TrackRepository(
         )
     }
 
+    suspend fun removeFromHistory(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        trackIds.chunked(500).forEach { batch ->
+            historyDao.deleteByTrackIds(batch)
+        }
+    }
+
+    suspend fun deleteTracksByIds(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        trackIds.chunked(500).forEach { batch ->
+            trackDao.deleteByIds(batch)
+        }
+    }
+
     suspend fun recordListeningEvent(
         track: Track,
         startedAtEpochMs: Long,

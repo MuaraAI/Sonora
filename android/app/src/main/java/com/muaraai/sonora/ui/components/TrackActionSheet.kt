@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -66,7 +67,8 @@ fun TrackActionSheet(
     onEditMetadata: (Track, String, String, String?) -> Unit,
     onPickCustomCover: (Track) -> Unit,
     onDismiss: () -> Unit,
-    onCancelDownload: ((Track) -> Unit)? = null
+    onCancelDownload: ((Track) -> Unit)? = null,
+    onDeleteFromLibrary: ((Track) -> Unit)? = null
 ) {
     val palette = SonoraTheme.colors
     val strings = SonoraTheme.strings
@@ -238,6 +240,21 @@ fun TrackActionSheet(
                     iconTint = palette.text,
                     onClick = {
                         onDownload(track)
+                        onDismiss()
+                    }
+                )
+            }
+            if (onDeleteFromLibrary != null) {
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+                ActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = strings.deleteFromLibrary,
+                    iconTint = palette.warn,
+                    onClick = {
+                        onDeleteFromLibrary(track)
                         onDismiss()
                     }
                 )
