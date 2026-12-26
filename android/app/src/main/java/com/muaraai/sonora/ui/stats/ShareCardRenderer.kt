@@ -409,14 +409,15 @@ object ShareCardRenderer {
         if (context != null) {
             val qrSize = if (isSquare) 82f else 98f
             val qrBottom = watermarkY - if (isSquare) 26f else 30f
-            drawQrBadge(canvas, context, barRight, qrBottom, qrSize)
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = if (isSquare) 16f else 18f
                 typeface = Typeface.MONOSPACE
-                textAlign = Paint.Align.RIGHT
+                textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(WATERMARK, barRight, watermarkY, qrLabelPaint)
+            val qrCenterX = barRight - maxOf(qrLabelPaint.measureText(WATERMARK), qrSize) / 2f
+            drawQrBadge(canvas, context, qrCenterX + qrSize / 2f, qrBottom, qrSize)
+            canvas.drawText(WATERMARK, qrCenterX, watermarkY, qrLabelPaint)
         } else {
             canvas.drawText(WATERMARK, footerX, watermarkY, watermarkPaint)
         }
@@ -679,14 +680,16 @@ object ShareCardRenderer {
         if (context != null) {
             val qrRight = w - margin - 56f
             val qrLabelY = h - margin - 32f
-            drawQrBadge(canvas, context, qrRight, qrLabelY - 30f, 96f)
+            val qrSize = 96f
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = 18f
                 typeface = Typeface.MONOSPACE
-                textAlign = Paint.Align.RIGHT
+                textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(WATERMARK, qrRight, qrLabelY, qrLabelPaint)
+            val qrCenterX = qrRight - maxOf(qrLabelPaint.measureText(WATERMARK), qrSize) / 2f
+            drawQrBadge(canvas, context, qrCenterX + qrSize / 2f, qrLabelY - 30f, qrSize)
+            canvas.drawText(WATERMARK, qrCenterX, qrLabelY, qrLabelPaint)
         } else {
             val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
