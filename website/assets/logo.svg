@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 64" width="212" height="64" role="img" aria-label="Sonora">
+  <rect width="64" height="64" rx="16" fill="#0F1115" stroke="#3B4250" stroke-width="1.5"/>
+  <rect x="12.25" y="21" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.65"/>
+  <rect x="20.75" y="14" width="5.5" height="22" rx="2.75" fill="#2DC49A"/>
+  <rect x="29.25" y="14" width="5.5" height="36" rx="2.75" fill="#F0EEE9"/>
+  <rect x="37.75" y="28" width="5.5" height="22" rx="2.75" fill="#2DC49A"/>
+  <rect x="46.25" y="27" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.65"/>
+  <text x="80" y="42" fill="#F0EEE9" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.6">sonora</text>
+</svg>

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sonora — Lightweight Native Android Music Player</title>
+  <meta name="description" content="Open-source Android music player by MuaraAI. Stream YouTube, save offline without FFmpeg, play local folders, and export offline Wrapped stats cards." />
+  <meta property="og:title" content="Sonora — Lightweight Native Android Music Player" />
+  <meta property="og:description" content="Stream YouTube, save offline as native .m4a/.opus, and play local audio in one clean ~3.5 MB Android app." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://sonora.muaraai.com" />
+  <meta property="og:image" content="https://sonora.muaraai.com/assets/og-image.svg" />
+  <meta name="theme-color" content="#0F1115" />
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Sonora home">
+        <img src="assets/logo.svg" alt="Sonora" height="32" />
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#download" data-i18n="navDownload">Download</a>
+        <a href="#security" data-i18n="navSecurity">Security</a>
+        <button id="langToggle" class="lang-btn" type="button" aria-label="Switch language">ID</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill">
+            <span class="dot"></span>
+            <span id="versionBadge">Android · v0.0.10 · Apache-2.0</span>
+          </div>
+          <h1 data-i18n="heroTitle">Music without the bloat.</h1>
+          <p class="lead" data-i18n="heroSubtitle">
+            Lightweight native Android music player by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local MP3 folders in one calm interface.
+          </p>
+          <div class="cta-row">
+            <a id="heroDownloadBtn" class="btn btn-primary" href="#download" data-i18n="ctaDownload">Download APK</a>
+            <a class="btn btn-secondary" href="https://github.com/MuaraAI/Sonora" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+          <div class="hero-meta">
+            <span>~3.5 MB arm64 APK</span>
+            <span>·</span>
+            <span data-i18n="metaNoBloat">No Python · No WebView · No FFmpeg</span>
+          </div>
+        </div>
+
+        <div class="hero-card" aria-hidden="true">
+          <div class="player-top">
+            <div class="eq-mini">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <span class="mono muted">Now Playing</span>
+          </div>
+          <div class="player-art">
+            <div class="art-ring"></div>
+            <img src="assets/favicon.svg" alt="" width="68" height="68" />
+          </div>
+          <div class="player-info">
+            <div class="track-title">Your library, unified</div>
+            <div class="track-sub">YouTube · Offline · Local Audio</div>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-buffer"></div>
+            <div class="progress-fill"></div>
+          </div>
+          <div class="player-times mono muted">
+            <span>1:42</span>
+            <span>3:28</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="featuresTitle">Built for everyday listening</h2>
+          <p data-i18n="featuresSub">Fast on low-end phones, respectful of your storage and data plan.</p>
+        </div>
+
+        <div class="grid">
+          <article class="card">
+            <h3 data-i18n="f1Title">Unified Library</h3>
+            <p data-i18n="f1Body">Combine YouTube streams, offline downloads, MediaStore, and custom SAF local folders with smart duration and file-size filters.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f2Title">Native Offline Downloads</h3>
+            <p data-i18n="f2Body">Save native .m4a or .opus streams directly to app storage with live progress, atomic swap, and resume support. Zero FFmpeg bundled.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f3Title">256 MB Stream Cache</h3>
+            <p data-i18n="f3Body">LRU caching with a buffered seek bar, next-track prefetch at 70% progress, and audio quality selection (64 / 128 / Best).</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f4Title">Lyrics & Quote Cards</h3>
+            <p data-i18n="f4Body">Fetch synced or plain lyrics from LRCLIB, tap any line to seek, and export shareable 4:5 Lyric Quote Cards offline.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f5Title">Wrapped Stats & Timezones</h3>
+            <p data-i18n="f5Body">Track listening time, streaks, and play counts in your exact timezone (WIB, WITA, WIT, MYT, SGT, JST, US, UTC) with 9:16, 4:5, and 1:1 PNG cards.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f6Title">Playlists & Customization</h3>
+            <p data-i18n="f6Body">Auto-mosaic 2x2 playlist covers, long-press multi-select, custom 1:1 track covers, Light/Dark themes, and EN/ID language switching.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section section-alt">
+      <div class="container download-box">
+        <div>
+          <h2 data-i18n="downloadTitle">Download Sonora for Android</h2>
+          <p id="releaseSummary" class="muted" data-i18n="downloadSub">Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.</p>
+          <div class="cta-row">
+            <a id="apkArm64" class="btn btn-primary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
+              <span data-i18n="dlArm64">Download arm64-v8a</span>
+            </a>
+            <a id="apkX86" class="btn btn-secondary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
+              <span>x86_64 (Emulator)</span>
+            </a>
+          </div>
+          <p class="small muted">
+            <a id="releaseNotesLink" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes">View release notes & SHA256SUMS.txt on GitHub</a>
+          </p>
+        </div>
+
+        <div id="security" class="verify-card">
+          <h3 data-i18n="verifyTitle">Security & Verification</h3>
+          <ul class="check-list">
+            <li data-i18n="sec1">Encrypted .sonora backups (PBKDF2 210k + AES-256-GCM AAD).</li>
+            <li data-i18n="sec2">In-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.</li>
+            <li data-i18n="sec3">No trackers, no ads, and zero cloud accounts required.</li>
+          </ul>
+          <div class="code-row">
+            <code id="verifyCmd">grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -</code>
+            <button id="copyCmd" class="copy-btn" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/favicon.svg" alt="" width="24" height="24" />
+        <span>sonora.muaraai.com</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/MuaraAI/Sonora" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://saweria.co/MuaraAI" target="_blank" rel="noopener noreferrer">Saweria</a>
+        <a href="https://sociabuzz.com/muaraai" target="_blank" rel="noopener noreferrer">SociaBuzz</a>
+        <span class="muted">Apache-2.0</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
