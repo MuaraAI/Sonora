@@ -84,6 +84,7 @@ fun LibraryScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
+    onOpenTrackActions: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -376,7 +377,8 @@ fun LibraryScreen(
                         isPlaying = track.id == currentTrackId,
                         onClick = { onPlayTrack(track, displayedTracks) },
                         onPlayNext = { onPlayNext(track) },
-                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
+                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                     )
                 }
             }

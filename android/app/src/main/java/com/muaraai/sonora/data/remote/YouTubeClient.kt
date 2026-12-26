@@ -1,5 +1,6 @@
 package com.muaraai.sonora.data.remote
 
+import android.util.Log
 import com.muaraai.sonora.data.native.ExtractedAudio
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.native.YouTubeSearchItem
@@ -27,13 +28,63 @@ import kotlin.coroutines.coroutineContext
  * built-in BoringSSL TLS stack (avoids Mora C99's libssl.so.1.1 / exit(1) trap).
  */
 object YouTubeClient {
+    private const val TAG = "SonoraYT"
     private val json = Json { ignoreUnknownKeys = true }
     private const val MAX_SEARCH_HTML_BYTES = 4 * 1024 * 1024
     private const val MAX_INNERTUBE_JSON_BYTES = 2 * 1024 * 1024
+    private const val VISITOR_DATA_TTL_MS = 10 * 60 * 1000L
+
     private const val WEB_USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-    private const val ANDROID_VR_USER_AGENT =
-        "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US) gzip"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private data class InnerTubeClientSpec(
+        val name: String,
+        val version: String,
+        val userAgent: String,
+        val androidSdkVersion: Int? = null,
+        val deviceMake: String? = null,
+        val deviceModel: String? = null,
+        val osName: String? = null,
+        val osVersion: String? = null
+    )
+
+    private val PLAYER_CLIENTS = listOf(
+        InnerTubeClientSpec(
+            name = "ANDROID_VR",
+            version = "1.65.10",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip",
+            androidSdkVersion = 32,
+            deviceMake = "Oculus",
+            deviceModel = "Quest 3",
+            osName = "Android",
+            osVersion = "12L"
+        ),
+        InnerTubeClientSpec(
+            name = "IOS",
+            version = "20.10.4",
+            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
+            deviceMake = "Apple",
+            deviceModel = "iPhone16,2",
+            osName = "iPhone",
+            osVersion = "18.3.2.22D82"
+        ),
+        InnerTubeClientSpec(
+            name = "ANDROID",
+            version = "20.10.38",
+            userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+            androidSdkVersion = 34,
+            osName = "Android",
+            osVersion = "14"
+        )
+    )
+
+    @Volatile
+    private var cachedVisitorData: String = ""
+
+    @Volatile
+    private var cachedVisitorDataAtMs: Long = 0L
+
+    private val visitorRegex = Regex("\"visitorData\":\"([^\"]+)\"")
 
     suspend fun search(query: String, limit: Int = 15): Result<List<YouTubeSearchItem>> =
         withContext(Dispatchers.IO) {
@@ -43,24 +94,8 @@ object YouTubeClient {
             runCatching {
                 val encoded = URLEncoder.encode(clean, "UTF-8")
                 val url = "https://www.youtube.com/results?search_query=$encoded"
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = false
-                    connectTimeout = 12_000
-                    readTimeout = 12_000
-                    setRequestProperty("User-Agent", WEB_USER_AGENT)
-                    setRequestProperty("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
-                }
-                val html = try {
-                    conn.connect()
-                    val code = conn.responseCode
-                    if (code != HttpURLConnection.HTTP_OK) {
-                        error("YouTube search failed (HTTP $code)")
-                    }
-                    readTextBounded(conn, MAX_SEARCH_HTML_BYTES)
-                } finally {
-                    conn.disconnect()
-                }
+                val html = fetchSearchHtml(url)
+                captureVisitorData(html)
                 coroutineContext.ensureActive()
                 parseSearchResultsFromHtml(html, limit.coerceIn(1, 30))
             }
@@ -71,43 +106,97 @@ object YouTubeClient {
             val videoId = extractVideoId(videoIdOrUrl)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid YouTube ID or URL"))
 
-            val clients = listOf(
-                Triple("ANDROID_VR", "1.56.21", ANDROID_VR_USER_AGENT),
-                Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)"),
-                Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", WEB_USER_AGENT)
-            )
-
+            val visitorData = ensureVisitorData()
             var lastError: Throwable? = null
-            for ((clientName, clientVersion, userAgent) in clients) {
+            for (spec in PLAYER_CLIENTS) {
                 coroutineContext.ensureActive()
                 val attempt = runCatching {
-                    fetchInnerTubeAudio(videoId, clientName, clientVersion, userAgent)
+                    fetchInnerTubeAudio(videoId, spec, visitorData)
                 }
                 attempt.onSuccess { audio ->
                     return@withContext Result.success(audio)
                 }.onFailure { err ->
+                    runCatching { Log.w(TAG, "${spec.name} failed for $videoId: ${err.message}") }
                     lastError = err
                 }
             }
             Result.failure(lastError ?: IllegalStateException("No audio stream available"))
         }
 
+    private fun ensureVisitorData(): String {
+        val now = System.currentTimeMillis()
+        val current = cachedVisitorData
+        if (current.isNotEmpty() && now - cachedVisitorDataAtMs < VISITOR_DATA_TTL_MS) {
+            return current
+        }
+        runCatching {
+            val html = fetchSearchHtml("https://www.youtube.com/results?search_query=music")
+            captureVisitorData(html)
+        }.onFailure { err ->
+            runCatching { Log.w(TAG, "visitorData fetch failed: ${err.message}") }
+        }
+        return cachedVisitorData
+    }
+
+    private fun captureVisitorData(html: String) {
+        val vd = visitorRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+        if (vd.isNotEmpty()) {
+            cachedVisitorData = vd
+            cachedVisitorDataAtMs = System.currentTimeMillis()
+        }
+    }
+
+    private fun fetchSearchHtml(url: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = 12_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", WEB_USER_AGENT)
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
+        }
+        return try {
+            conn.connect()
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                error("YouTube search failed (HTTP $code)")
+            }
+            readTextBounded(conn, MAX_SEARCH_HTML_BYTES)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun fetchInnerTubeAudio(
         videoId: String,
-        clientName: String,
-        clientVersion: String,
-        userAgent: String
+        spec: InnerTubeClientSpec,
+        visitorData: String
     ): ExtractedAudio {
         val body = buildJsonObject {
             put("videoId", videoId)
             putJsonObject("context") {
                 putJsonObject("client") {
-                    put("clientName", clientName)
-                    put("clientVersion", clientVersion)
+                    put("clientName", spec.name)
+                    put("clientVersion", spec.version)
                     put("hl", "en")
                     put("gl", "US")
+                    if (visitorData.isNotEmpty()) {
+                        put("visitorData", visitorData)
+                    }
+                    spec.androidSdkVersion?.let { put("androidSdkVersion", it) }
+                    spec.deviceMake?.let { put("deviceMake", it) }
+                    spec.deviceModel?.let { put("deviceModel", it) }
+                    spec.osName?.let { put("osName", it) }
+                    spec.osVersion?.let { put("osVersion", it) }
                 }
             }
+            putJsonObject("playbackContext") {
+                putJsonObject("contentPlaybackContext") {
+                    put("html5Preference", "HTML5_PREF_WANTS")
+                }
+            }
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
         }.toString()
 
         val conn = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
@@ -117,7 +206,10 @@ object YouTubeClient {
             connectTimeout = 12_000
             readTimeout = 15_000
             setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("User-Agent", spec.userAgent)
+            if (visitorData.isNotEmpty()) {
+                setRequestProperty("X-Goog-Visitor-Id", visitorData)
+            }
         }
         val responseText = try {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
@@ -134,6 +226,13 @@ object YouTubeClient {
         }
 
         val root = json.parseToJsonElement(responseText).jsonObject
+        val playability = root["playabilityStatus"]?.jsonObject
+        val status = playability?.get("status")?.jsonPrimitive?.content.orEmpty()
+        if (status.isNotEmpty() && status != "OK") {
+            val reason = playability?.get("reason")?.jsonPrimitive?.content.orEmpty()
+            error("Playability $status: $reason")
+        }
+
         val details = root["videoDetails"]?.jsonObject
         val title = details?.get("title")?.jsonPrimitive?.content ?: videoId
         val author = details?.get("author")?.jsonPrimitive?.content ?: "YouTube"
@@ -193,7 +292,7 @@ object YouTubeClient {
             mimeType = cleanMime,
             ext = ext,
             bitrate = bitrate,
-            headers = mapOf("User-Agent" to userAgent)
+            headers = mapOf("User-Agent" to spec.userAgent)
         )
     }
 

@@ -51,6 +51,8 @@ fun HomeScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
+    onToggleLike: ((Track) -> Unit)? = null,
+    onOpenTrackActions: ((Track) -> Unit)? = null,
     onOpenDownloads: () -> Unit,
     onOpenLocal: () -> Unit,
     onOpenStats: () -> Unit,
@@ -295,7 +297,9 @@ fun HomeScreen(
                     isPlaying = track.id == currentTrackId,
                     onClick = { onPlayTrack(track, popularTracks) },
                     onPlayNext = { onPlayNext(track) },
-                    onDownloadClick = { onDownloadTrack(track) }
+                    onDownloadClick = { onDownloadTrack(track) },
+                    onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                    onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                 )
             }
         }
@@ -314,7 +318,9 @@ fun HomeScreen(
                     track = track,
                     isPlaying = track.id == currentTrackId,
                     onClick = { onPlayTrack(track, recentTracks) },
-                    onPlayNext = { onPlayNext(track) }
+                    onPlayNext = { onPlayNext(track) },
+                    onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                    onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                 )
             }
         }

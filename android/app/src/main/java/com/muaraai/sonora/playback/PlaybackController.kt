@@ -427,13 +427,19 @@ class PlaybackController(
             }
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
-                val extracted = YouTubeClient.extractAudio(videoId).getOrNull()
+                val result = YouTubeClient.extractAudio(videoId)
+                val extracted = result.getOrNull()
                 val streamUrl = extracted?.streamUrl
                 if (streamUrl.isNullOrBlank() || !MedioraBridge.isAllowedStreamUrl(streamUrl)) {
+                    val detail = result.exceptionOrNull()?.message?.take(60)
                     _state.update {
                         it.copy(
                             isBuffering = false,
-                            errorMessage = "Could not load audio stream"
+                            errorMessage = if (!detail.isNullOrBlank()) {
+                                "Stream error: $detail"
+                            } else {
+                                "Could not load audio stream"
+                            }
                         )
                     }
                     return

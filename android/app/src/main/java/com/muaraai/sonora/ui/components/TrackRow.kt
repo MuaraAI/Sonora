@@ -1,7 +1,8 @@
 package com.muaraai.sonora.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +41,7 @@ import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,
@@ -48,7 +50,8 @@ fun TrackRow(
     isPlaying: Boolean = false,
     onDownloadClick: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
-    onToggleLike: (() -> Unit)? = null
+    onToggleLike: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val palette = SonoraTheme.colors
 
@@ -57,15 +60,18 @@ fun TrackRow(
             modifier = modifier
                 .fillMaxWidth()
                 .background(palette.bg)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(palette.surfaceAlt),
                 contentAlignment = Alignment.Center
             ) {
@@ -119,26 +125,46 @@ fun TrackRow(
                 }
             }
 
-            if (onToggleLike != null) {
-                IconButton(onClick = onToggleLike) {
-                    Icon(
-                        imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (track.isLiked) "Unlike" else "Like",
-                        tint = if (track.isLiked) palette.accent else palette.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
             if (track.isDownloaded) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = "Downloaded offline",
                     tint = palette.accent,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
+            }
+
+            if (onToggleLike != null) {
+                IconButton(
+                    onClick = onToggleLike,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (track.isLiked) "Unlike" else "Like",
+                        tint = if (track.isLiked) palette.accent else palette.muted,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            if (onLongClick != null) {
+                IconButton(
+                    onClick = onLongClick,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "More options",
+                        tint = palette.muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             } else if (onDownloadClick != null && !track.isOfflineAvailable) {
-                IconButton(onClick = onDownloadClick) {
+                IconButton(
+                    onClick = onDownloadClick,
+                    modifier = Modifier.size(38.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Download offline",

@@ -67,6 +67,7 @@ fun SearchScreen(
     onPlayNext: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
+    onOpenTrackActions: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -242,7 +243,8 @@ fun SearchScreen(
                             onClick = { onPlayTrack(track, popularTracks) },
                             onPlayNext = { onPlayNext(track) },
                             onDownloadClick = { onDownloadTrack(track) },
-                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
+                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                            onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                         )
                     }
                 }
@@ -265,7 +267,8 @@ fun SearchScreen(
                                 onPlayTrack(track, localResults)
                             },
                             onPlayNext = { onPlayNext(track) },
-                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
+                            onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                            onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                         )
                     }
                 }
@@ -319,7 +322,8 @@ fun SearchScreen(
                         },
                         onPlayNext = { onPlayNext(track) },
                         onDownloadClick = { onDownloadTrack(track) },
-                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } }
+                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
+                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                     )
                 }
             }

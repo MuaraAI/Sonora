@@ -55,6 +55,7 @@ import com.muaraai.sonora.domain.repository.LyricsResult
 import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
 import com.muaraai.sonora.ui.components.SonoraTab
+import com.muaraai.sonora.ui.components.TrackActionSheet
 import com.muaraai.sonora.ui.home.HomeScreen
 import com.muaraai.sonora.ui.library.LibraryFilter
 import com.muaraai.sonora.ui.library.LibraryScreen
@@ -131,10 +132,12 @@ private fun SonoraRoot(
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var pendingBackupPassphrase by remember { mutableStateOf("") }
     var pendingGallerySave by remember { mutableStateOf<Pair<Bitmap, ShareCardFormat>?>(null) }
+    var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
 
     val playbackState by container.playbackController.state.collectAsState()
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
     val likedTracks by container.trackRepository.observeLiked().collectAsState(initial = emptyList())
+    val likedIds = remember(likedTracks) { likedTracks.mapTo(mutableSetOf()) { it.id } }
     val localTracks by container.trackRepository.observeLocal().collectAsState(initial = emptyList())
     val downloadTracks by container.trackRepository.observeDownloads().collectAsState(initial = emptyList())
     val recentTracks by container.trackRepository.observeRecent().collectAsState(initial = emptyList())
@@ -579,7 +582,7 @@ private fun SonoraRoot(
                         when (SonoraTab.entries[page]) {
                             SonoraTab.HOME -> HomeScreen(
                                 recentTracks = recentTracks,
-                                popularTracks = popularTracks,
+                                popularTracks = popularTracks.map { it.copy(isLiked = it.id in likedIds) },
                                 isLoadingPopular = isLoadingPopular,
                                 downloadsCount = downloadTracks.size,
                                 localCount = localTracks.size,
@@ -592,6 +595,8 @@ private fun SonoraRoot(
                                         snackbarHostState.showSnackbar("Queued download: ${track.title}")
                                     }
                                 },
+                                onToggleLike = toggleLike,
+                                onOpenTrackActions = { track -> actionSheetTrack = track },
                                 onOpenDownloads = {
                                     libraryFilter = LibraryFilter.DOWNLOADS
                                     scope.launch { pagerState.animateScrollToPage(SonoraTab.LIBRARY.ordinal) }
@@ -616,8 +621,8 @@ private fun SonoraRoot(
                             SonoraTab.SEARCH -> SearchScreen(
                                 query = searchQuery,
                                 localResults = localSearchResults,
-                                youtubeResults = youtubeResults,
-                                popularTracks = popularTracks,
+                                youtubeResults = youtubeResults.map { it.copy(isLiked = it.id in likedIds) },
+                                popularTracks = popularTracks.map { it.copy(isLiked = it.id in likedIds) },
                                 searchHistory = prefs.searchHistory,
                                 isSearchingYouTube = isSearchingYt,
                                 errorMessage = searchError,
@@ -637,7 +642,8 @@ private fun SonoraRoot(
                                         snackbarHostState.showSnackbar("Queued download: ${track.title}")
                                     }
                                 },
-                                onToggleLike = toggleLike
+                                onToggleLike = toggleLike,
+                                onOpenTrackActions = { track -> actionSheetTrack = track }
                             )
                             SonoraTab.LIBRARY -> {
                                 val filtered = when (libraryFilter) {
@@ -685,7 +691,8 @@ private fun SonoraRoot(
                                     },
                                     onPlayTrack = container.playbackController::playTrack,
                                     onPlayNext = container.playbackController::playNext,
-                                    onToggleLike = toggleLike
+                                    onToggleLike = toggleLike,
+                                    onOpenTrackActions = { track -> actionSheetTrack = track }
                                 )
                             }
                         }
@@ -771,6 +778,46 @@ private fun SonoraRoot(
             },
             onClear = container.playbackController::clearQueue,
             onDismiss = { showQueue = false }
+        )
+    }
+
+    val sheetTrack = actionSheetTrack
+    if (sheetTrack != null) {
+        val syncedSheetTrack = sheetTrack.copy(isLiked = sheetTrack.id in likedIds)
+        TrackActionSheet(
+            track = syncedSheetTrack,
+            playlists = playlists,
+            onToggleLike = toggleLike,
+            onPlayNext = { t ->
+                container.playbackController.playNext(t)
+                scope.launch { snackbarHostState.showSnackbar("Playing next: ${t.title}") }
+            },
+            onAddToQueue = { t ->
+                container.playbackController.addToQueue(t)
+                scope.launch { snackbarHostState.showSnackbar("Added to queue: ${t.title}") }
+            },
+            onAddToPlaylist = { playlistId, t ->
+                scope.launch {
+                    container.trackRepository.upsert(t)
+                    container.playlistRepository.addTrack(playlistId, t.id)
+                    snackbarHostState.showSnackbar("Added to playlist")
+                }
+            },
+            onCreatePlaylistAndAdd = { name, t ->
+                scope.launch {
+                    container.trackRepository.upsert(t)
+                    val newId = container.playlistRepository.create(name)
+                    container.playlistRepository.addTrack(newId, t.id)
+                    snackbarHostState.showSnackbar("Added to \"$name\"")
+                }
+            },
+            onDownload = { t ->
+                scope.launch {
+                    container.downloadRepository.enqueue(t)
+                    snackbarHostState.showSnackbar("Queued download: ${t.title}")
+                }
+            },
+            onDismiss = { actionSheetTrack = null }
         )
     }
 

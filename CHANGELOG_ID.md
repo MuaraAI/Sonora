@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.5] - 2026-12-26
+
+### Ditambahkan
+- Action sheet saat tahan lama (long-press) atau tekan ikon `⋮` pada setiap lagu (`Home`, `Search`, `Library`): Save to Liked Songs, Add to playlist, Play next, Add to queue, dan Download offline.
+- Ikon heart/like langsung di setiap baris lagu dan tersinkron otomatis di hasil YouTube maupun lokal.
+
+### Diperbaiki
+- Perbaikan streaming YouTube langsung (`Could not load audio stream`) dengan menambahkan `visitorData` + `playbackContext` serta client InnerTube terbaru (`ANDROID_VR 1.65.10`, `IOS 20.10.4`, `ANDROID 20.10.38`).
+
 ## [0.0.4] - 2026-12-26
 
 ### Ditambahkan
