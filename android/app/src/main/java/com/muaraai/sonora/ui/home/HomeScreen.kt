@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,7 @@ fun HomeScreen(
     onOpenStats: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenArtist: ((String) -> Unit)? = null,
+    onRefreshPopular: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -264,12 +266,28 @@ fun HomeScreen(
             }
         } else if (popularTracks.isNotEmpty()) {
             item {
-                Text(
-                    text = strings.popularOnYouTube,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = palette.text,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.popularOnYouTube,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.text
+                    )
+                    if (onRefreshPopular != null) {
+                        IconButton(onClick = onRefreshPopular) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh recommendations",
+                                tint = palette.muted
+                            )
+                        }
+                    }
+                }
             }
             items(popularTracks, key = { "pop_${it.id}" }) { track ->
                 TrackRow(

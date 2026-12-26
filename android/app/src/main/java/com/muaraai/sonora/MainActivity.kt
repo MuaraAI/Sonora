@@ -67,6 +67,7 @@ import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.data.update.AppUpdateInfo
 import com.muaraai.sonora.data.update.UpdateChecker
+import com.muaraai.sonora.domain.SmartDiscovery
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsPeriod
@@ -393,8 +394,15 @@ private fun SonoraRoot(
         }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
         isLoadingPopular = true
-        container.searchRepository.searchYouTube("top music hits indonesia", limit = 10)
-            .onSuccess { popularTracks = it }
+        val seedEvents = runCatching { container.trackRepository.observeListeningEvents().first() }.getOrDefault(emptyList())
+        val seedLiked = runCatching { container.trackRepository.observeLiked().first() }.getOrDefault(emptyList())
+        val discoveryQueries = SmartDiscovery.buildQueries(seedEvents, seedLiked, loadedPrefs.searchHistory)
+        val discovered = mutableListOf<Track>()
+        discoveryQueries.forEach { q ->
+            container.searchRepository.searchYouTube(q, limit = 8)
+                .onSuccess { discovered += it }
+        }
+        popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         isLoadingPopular = false
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
             if (update != null && update.versionTag != loadedPrefs.dismissedUpdateTag) {
@@ -885,6 +893,24 @@ private fun SonoraRoot(
                                     selectedArtistName = artist
                                     previousSubScreen = SubScreen.NONE
                                     subScreen = SubScreen.ARTIST
+                                },
+                                onRefreshPopular = {
+                                    scope.launch {
+                                        isLoadingPopular = true
+                                        val queries = SmartDiscovery.buildQueries(
+                                            listeningEvents,
+                                            likedTracks,
+                                            prefs.searchHistory
+                                        )
+                                        val discovered = mutableListOf<Track>()
+                                        queries.forEach { q ->
+                                            container.searchRepository.searchYouTube(q, limit = 8)
+                                                .onSuccess { discovered += it }
+                                        }
+                                        val fresh = SmartDiscovery.filterSingleTracks(discovered)
+                                        if (fresh.isNotEmpty()) popularTracks = fresh.take(12)
+                                        isLoadingPopular = false
+                                    }
                                 }
                             )
                             SonoraTab.SEARCH -> SearchScreen(
