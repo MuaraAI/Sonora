@@ -2,6 +2,12 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.6] - 2026-12-26
+
+### Fixed
+- Put `VISIONOS 0.1` first in `YouTubeClient` InnerTube fallback chain to eliminate `googlevideo.com` HTTP 403 errors on direct ExoPlayer streaming.
+- Stopped recording playback history before audio actually plays; tracks now enter history only after at least 1 second of real playback.
+
 ## [0.0.5] - 2026-12-26
 
 ### Added

@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.6] - 2026-12-26
+
+### Diperbaiki
+- Menjadikan client `VISIONOS 0.1` prioritas pertama di `YouTubeClient` untuk menghilangkan error HTTP 403 `googlevideo.com` saat streaming langsung di ExoPlayer.
+- Riwayat putar (history) tidak lagi dicatat sebelum lagu berhasil diputar; lagu baru masuk history setelah minimal 1 detik benar-benar didengarkan.
+
 ## [0.0.5] - 2026-12-26
 
 ### Ditambahkan

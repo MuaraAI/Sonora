@@ -470,9 +470,8 @@ class PlaybackController(
             .setMediaMetadata(metadata)
             .build()
 
-        // Start paused in tracker; onIsPlayingChanged(true) starts counting once audio actually plays.
+        // Start paused in tracker; history is only saved after >= 1s of actual playback.
         sessionTracker.onTrackStarted(hydrated, isPlaying = false)
-        trackRepository.saveHistory(hydrated.id, 0L)
 
         mediaController?.apply {
             setMediaItem(mediaItem)

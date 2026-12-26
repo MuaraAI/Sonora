@@ -50,6 +50,11 @@ object YouTubeClient {
 
     private val PLAYER_CLIENTS = listOf(
         InnerTubeClientSpec(
+            name = "VISIONOS",
+            version = "0.1",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
+        ),
+        InnerTubeClientSpec(
             name = "ANDROID_VR",
             version = "1.65.10",
             userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip",
