@@ -77,6 +77,9 @@ class PlaybackController(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             sessionTracker.onIsPlayingChanged(isPlaying)
+            if (!isPlaying) {
+                checkpointSession()
+            }
             _state.update { it.copy(isPlaying = isPlaying, isBuffering = false) }
         }
 
@@ -207,6 +210,19 @@ class PlaybackController(
 
     fun clearError() {
         _state.update { it.copy(errorMessage = null) }
+    }
+
+    fun checkpointSession() {
+        val completed = sessionTracker.checkpoint() ?: return
+        val savedPositionMs = _state.value.positionMs
+        scope.launch(Dispatchers.IO) {
+            trackRepository.recordListeningEvent(
+                track = completed.track,
+                startedAtEpochMs = completed.startedAtEpochMs,
+                listenedMs = completed.listenedMs
+            )
+            trackRepository.saveHistory(completed.track.id, savedPositionMs)
+        }
     }
 
     fun release() {

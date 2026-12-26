@@ -17,6 +17,7 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }
 enum class LibraryViewMode { LIST, GRID }
 
 data class SonoraPrefs(
+    val displayName: String = "",
     val timezoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
@@ -50,6 +51,7 @@ private val Context.sonoraDataStore by preferencesDataStore(name = "sonora_prefs
 
 class UserPreferences(private val context: Context) {
     private object Keys {
+        val DISPLAY_NAME = stringPreferencesKey("display_name")
         val TIMEZONE_ID = stringPreferencesKey("timezone_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
@@ -83,6 +85,7 @@ class UserPreferences(private val context: Context) {
             .take(PinnedPlaylistRules.MAX_PINNED)
 
         SonoraPrefs(
+            displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
             timezoneId = tz,
             themeMode = theme,
             libraryViewMode = viewMode,
@@ -93,6 +96,10 @@ class UserPreferences(private val context: Context) {
             minAudioSizeKb = (prefs[Keys.MIN_AUDIO_SIZE_KB] ?: 100).coerceAtLeast(0),
             dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
         )
+    }
+
+    suspend fun setDisplayName(name: String) {
+        context.sonoraDataStore.edit { it[Keys.DISPLAY_NAME] = name.trim().take(40) }
     }
 
     suspend fun setTimezone(zoneId: String) {

@@ -37,16 +37,26 @@ object ShareCardRenderer {
     suspend fun renderAndShare(
         context: Context,
         summary: StatsSummary,
+        format: ShareCardFormat,
+        displayName: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = renderBitmap(summary, format, displayName)
+            shareBitmap(context, bitmap, format)
+        }
+    }
+
+    suspend fun shareBitmap(
+        context: Context,
+        bitmap: Bitmap,
         format: ShareCardFormat
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bitmap = renderBitmap(summary, format)
             val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
             val outFile = File(cacheDir, "sonora_wrapped_${format.name.lowercase()}.png")
             FileOutputStream(outFile).use { stream ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
             }
-            bitmap.recycle()
 
             val uri = FileProvider.getUriForFile(
                 context,
@@ -67,7 +77,11 @@ object ShareCardRenderer {
         }
     }
 
-    private fun renderBitmap(summary: StatsSummary, format: ShareCardFormat): Bitmap {
+    fun renderBitmap(
+        summary: StatsSummary,
+        format: ShareCardFormat,
+        displayName: String = ""
+    ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
         val bitmap = Bitmap.createBitmap(format.width, format.height, Bitmap.Config.ARGB_8888)
@@ -102,7 +116,12 @@ object ShareCardRenderer {
             textSize = 28f
             typeface = Typeface.MONOSPACE
         }
-        val periodMeta = "${summary.period.label} · ${summary.zoneId}"
+        val cleanName = displayName.trim()
+        val periodMeta = if (cleanName.isNotEmpty()) {
+            "$cleanName · ${summary.period.label} · ${summary.zoneId}"
+        } else {
+            "${summary.period.label} · ${summary.zoneId}"
+        }
         canvas.drawText(periodMeta, iconLeft, iconTop + 132f, metaPaint)
 
         val heroY = if (format == ShareCardFormat.STORY) 470f else 390f

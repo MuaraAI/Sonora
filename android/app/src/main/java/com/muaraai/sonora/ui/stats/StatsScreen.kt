@@ -1,5 +1,7 @@
 package com.muaraai.sonora.ui.stats
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,14 +23,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,14 +51,17 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 @Composable
 fun StatsScreen(
     summary: StatsSummary,
+    displayName: String,
     selectedPeriod: StatsPeriod,
     onSelectPeriod: (StatsPeriod) -> Unit,
-    onShare: (ShareCardFormat) -> Unit,
+    onShareBitmap: (Bitmap, ShareCardFormat) -> Unit,
     onOpenTimezoneSettings: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -181,12 +195,18 @@ fun StatsScreen(
                 ) {
                     ShareButton(
                         label = "Share Story",
-                        onClick = { onShare(ShareCardFormat.STORY) },
+                        onClick = {
+                            previewFormat = ShareCardFormat.STORY
+                            previewBitmap = ShareCardRenderer.renderBitmap(summary, ShareCardFormat.STORY, displayName)
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     ShareButton(
                         label = "Share Square",
-                        onClick = { onShare(ShareCardFormat.SQUARE) },
+                        onClick = {
+                            previewFormat = ShareCardFormat.SQUARE
+                            previewBitmap = ShareCardRenderer.renderBitmap(summary, ShareCardFormat.SQUARE, displayName)
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -239,6 +259,58 @@ fun StatsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
             )
         }
+    }
+
+    val activePreview = previewBitmap
+    val activeFormat = previewFormat
+    if (activePreview != null && activeFormat != null) {
+        AlertDialog(
+            onDismissRequest = {
+                previewBitmap = null
+                previewFormat = null
+            },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = "Preview (${activeFormat.label})",
+                    color = palette.text
+                )
+            },
+            text = {
+                Image(
+                    bitmap = activePreview.asImageBitmap(),
+                    contentDescription = "Share card preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(
+                            if (activeFormat == ShareCardFormat.STORY) 9f / 16f else 1f
+                        )
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onShareBitmap(activePreview, activeFormat)
+                        previewBitmap = null
+                        previewFormat = null
+                    }
+                ) {
+                    Text("Share", color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        previewBitmap = null
+                        previewFormat = null
+                    }
+                ) {
+                    Text("Close", color = palette.muted)
+                }
+            }
+        )
     }
 }
 

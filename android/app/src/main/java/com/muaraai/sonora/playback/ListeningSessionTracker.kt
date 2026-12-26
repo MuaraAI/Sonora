@@ -43,6 +43,29 @@ class ListeningSessionTracker(
         }
     }
 
+    /**
+     * Flushes elapsed listening time while keeping the track active (live stats checkpoint).
+     */
+    fun checkpoint(): CompletedListeningSession? {
+        val track = activeTrack ?: return null
+        val now = clockMs()
+        val liveDelta = playingSinceMs?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+        val total = accumulatedMs + liveDelta
+        if (total < minFlushMs) return null
+
+        val startedAt = sessionStartedAtMs
+        accumulatedMs = 0L
+        sessionStartedAtMs = now
+        if (playingSinceMs != null) {
+            playingSinceMs = now
+        }
+        return CompletedListeningSession(
+            track = track,
+            startedAtEpochMs = startedAt,
+            listenedMs = total
+        )
+    }
+
     fun flush(): CompletedListeningSession? {
         val track = activeTrack ?: return null
         val now = clockMs()

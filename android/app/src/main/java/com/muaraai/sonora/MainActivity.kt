@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.muaraai.sonora.data.backup.BackupManager
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.native.MedioraBridge
@@ -116,6 +117,7 @@ private fun SonoraRoot(
     var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var pendingBackupPassphrase by remember { mutableStateOf("") }
 
     val playbackState by container.playbackController.state.collectAsState()
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
@@ -164,6 +166,34 @@ private fun SonoraRoot(
                     currentScanFilter
                 )
                 snackbarHostState.showSnackbar("Indexed $count local tracks")
+            }
+        }
+    }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null && pendingBackupPassphrase.length >= 4) {
+            val pw = pendingBackupPassphrase
+            pendingBackupPassphrase = ""
+            scope.launch {
+                BackupManager.exportEncrypted(context, uri, pw, container.database, container.userPreferences)
+                    .onSuccess { count -> snackbarHostState.showSnackbar("Encrypted backup saved ($count items)") }
+                    .onFailure { snackbarHostState.showSnackbar("Backup export failed") }
+            }
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && pendingBackupPassphrase.length >= 4) {
+            val pw = pendingBackupPassphrase
+            pendingBackupPassphrase = ""
+            scope.launch {
+                BackupManager.importEncrypted(context, uri, pw, container.database, container.userPreferences)
+                    .onSuccess { count -> snackbarHostState.showSnackbar("Restored $count items") }
+                    .onFailure { snackbarHostState.showSnackbar("Wrong passphrase or invalid backup") }
             }
         }
     }
@@ -264,11 +294,12 @@ private fun SonoraRoot(
                 SubScreen.STATS -> {
                     StatsScreen(
                         summary = statsSummary,
+                        displayName = prefs.displayName,
                         selectedPeriod = statsPeriod,
                         onSelectPeriod = { statsPeriod = it },
-                        onShare = { format ->
+                        onShareBitmap = { bitmap, format ->
                             scope.launch {
-                                ShareCardRenderer.renderAndShare(context, statsSummary, format)
+                                ShareCardRenderer.shareBitmap(context, bitmap, format)
                                     .onFailure { snackbarHostState.showSnackbar("Could not share card") }
                             }
                         },
@@ -310,6 +341,7 @@ private fun SonoraRoot(
                 SubScreen.SETTINGS -> {
                     val mb = downloadedBytes / (1024.0 * 1024.0)
                     SettingsScreen(
+                        displayName = prefs.displayName,
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
                         medioraVersion = medioraVersion,
@@ -318,6 +350,20 @@ private fun SonoraRoot(
                         excludedFolders = prefs.excludedFolderUris,
                         minAudioDurationSec = prefs.minAudioDurationSec,
                         minAudioSizeKb = prefs.minAudioSizeKb,
+                        onSaveDisplayName = { name ->
+                            scope.launch {
+                                container.userPreferences.setDisplayName(name)
+                                snackbarHostState.showSnackbar("Profile name saved")
+                            }
+                        },
+                        onExportBackup = { pw ->
+                            pendingBackupPassphrase = pw
+                            backupExportLauncher.launch("sonora-backup.sonora")
+                        },
+                        onImportBackup = { pw ->
+                            pendingBackupPassphrase = pw
+                            backupImportLauncher.launch(arrayOf("*/*"))
+                        },
                         onAddLocalFolder = { folderPickerLauncher.launch(null) },
                         onRemoveLocalFolder = { folderUri ->
                             scope.launch {
@@ -408,7 +454,10 @@ private fun SonoraRoot(
                                 libraryFilter = LibraryFilter.LOCAL
                                 activeTab = SonoraTab.LIBRARY
                             },
-                            onOpenStats = { subScreen = SubScreen.STATS },
+                            onOpenStats = {
+                                container.playbackController.checkpointSession()
+                                subScreen = SubScreen.STATS
+                            },
                             onOpenSettings = {
                                 scope.launch {
                                     downloadedBytes = container.downloadRepository.totalDownloadedBytes()

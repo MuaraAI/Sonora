@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.ui.components.FilterPill
@@ -46,6 +48,7 @@ private val COMMON_TIMEZONES = listOf(
 
 @Composable
 fun SettingsScreen(
+    displayName: String,
     timezoneId: String,
     themeMode: ThemeMode,
     medioraVersion: String,
@@ -54,6 +57,9 @@ fun SettingsScreen(
     excludedFolders: Set<String>,
     minAudioDurationSec: Int,
     minAudioSizeKb: Int,
+    onSaveDisplayName: (String) -> Unit,
+    onExportBackup: (String) -> Unit,
+    onImportBackup: (String) -> Unit,
     onAddLocalFolder: () -> Unit,
     onRemoveLocalFolder: (String) -> Unit,
     onAddExcludedFolder: () -> Unit,
@@ -70,6 +76,9 @@ fun SettingsScreen(
 ) {
     val palette = SonoraTheme.colors
     var confirmClear by remember { mutableStateOf(false) }
+    var nameDraft by remember(displayName) { mutableStateOf(displayName) }
+    var backupPassphraseMode by remember { mutableStateOf<String?>(null) }
+    var passphraseDraft by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier
@@ -100,10 +109,39 @@ fun SettingsScreen(
 
         item {
             Text(
-                text = "Appearance",
+                text = "Profile",
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it.take(40) },
+                    placeholder = { Text("Your display name", color = palette.muted) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilterPill(
+                    label = "Save",
+                    selected = true,
+                    onClick = { onSaveDisplayName(nameDraft) }
+                )
+            }
+        }
+
+        item {
+            Text(
+                text = "Appearance",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
             )
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -324,6 +362,27 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterPill(
+                        label = "Backup (encrypted)",
+                        selected = false,
+                        onClick = {
+                            passphraseDraft = ""
+                            backupPassphraseMode = "export"
+                        }
+                    )
+                    FilterPill(
+                        label = "Restore",
+                        selected = false,
+                        onClick = {
+                            passphraseDraft = ""
+                            backupPassphraseMode = "import"
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill(
                         label = "Clear downloads",
                         selected = false,
                         onClick = { confirmClear = true }
@@ -371,6 +430,59 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) {
+                    Text("Cancel", color = palette.muted)
+                }
+            }
+        )
+    }
+
+    val mode = backupPassphraseMode
+    if (mode != null) {
+        val isExport = mode == "export"
+        AlertDialog(
+            onDismissRequest = { backupPassphraseMode = null },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = if (isExport) "Encrypt backup" else "Decrypt backup",
+                    color = palette.text
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isExport) {
+                            "Choose a passphrase (min 4 characters) to encrypt playlists, stats, and preferences with AES-256-GCM."
+                        } else {
+                            "Enter the passphrase used when creating this .sonora backup."
+                        },
+                        color = palette.muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = passphraseDraft,
+                        onValueChange = { passphraseDraft = it },
+                        placeholder = { Text("Passphrase") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = passphraseDraft.length >= 4,
+                    onClick = {
+                        val pw = passphraseDraft
+                        backupPassphraseMode = null
+                        if (isExport) onExportBackup(pw) else onImportBackup(pw)
+                    }
+                ) {
+                    Text(if (isExport) "Save file" else "Choose file", color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { backupPassphraseMode = null }) {
                     Text("Cancel", color = palette.muted)
                 }
             }
