@@ -8,7 +8,7 @@
 
 **A lightweight, open-source native Android music player powered by [Mediora](https://github.com/MuaraAI/mediora) (`MuaraAI`).**
 
-Stream audio from YouTube, download tracks offline as native `.m4a`/`.opus` (no FFmpeg), and play local MP3/audio files in one clean, Spotify-inspired experience — complete with timezone-aware Listening Stats and shareable Wrapped cards.
+Stream audio from YouTube, download tracks offline as native `.m4a`/`.opus` (no FFmpeg), and play local MP3/audio files in one clean, Spotify-inspired experience, complete with timezone-aware Listening Stats and shareable Wrapped cards.
 
 - **License**: Apache-2.0
 - **Status**: v1 (Android Mobile) in active development · v2 Desktop planned
@@ -23,11 +23,11 @@ Stream audio from YouTube, download tracks offline as native `.m4a`/`.opus` (no 
 
 ## Repository Layout
 
-- `native/mediora_bridge/` — Shared Mora (`.mr`) C-ABI bridge for Android v1 & Desktop v2
-- `android/` — Native Android app (Kotlin, Jetpack Compose, Media3, Room, DataStore)
-- `desktop/` — Placeholder for v2 Desktop
-- `assets/` — Brand SVG assets
-- `docs/` — Architecture & contributor guides
+- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for Android v1 & Desktop v2
+- `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room, DataStore)
+- `desktop/`: Placeholder for v2 Desktop
+- `assets/`: Brand SVG assets
+- `docs/`: Architecture & contributor guides
 
 ## Documentation
 

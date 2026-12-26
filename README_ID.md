@@ -8,7 +8,7 @@
 
 **Music player Android native yang ringan dan open-source, ditenagai oleh [Mediora](https://github.com/MuaraAI/mediora) (`MuaraAI`).**
 
-Putar musik online dari YouTube, download ke offline sebagai `.m4a`/`.opus` native (tanpa FFmpeg), dan putar file MP3/audio lokal di HP dalam satu UX bersih ala Spotify — lengkap dengan statistik mendengarkan (timezone configurable, misal WIB Jakarta) dan kartu Wrapped siap share.
+Putar musik online dari YouTube, download ke offline sebagai `.m4a`/`.opus` native (tanpa FFmpeg), dan putar file MP3/audio lokal di HP dalam satu UX bersih ala Spotify, lengkap dengan statistik mendengarkan (timezone configurable, misal WIB Jakarta) dan kartu Wrapped siap share.
 
 - **Lisensi**: Apache-2.0
 - **Status**: v1 (Android Mobile) sedang dikembangkan · v2 Desktop direncanakan
@@ -23,11 +23,11 @@ Putar musik online dari YouTube, download ke offline sebagai `.m4a`/`.opus` nati
 
 ## Struktur Repo
 
-- `native/mediora_bridge/` — Bridge Mora (`.mr`) C-ABI yang dipakai bersama Android v1 & Desktop v2
-- `android/` — Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room, DataStore)
-- `desktop/` — Placeholder untuk v2 Desktop
-- `assets/` — Aset brand SVG
-- `docs/` — Panduan arsitektur & kontributor
+- `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI yang dipakai bersama Android v1 & Desktop v2
+- `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room, DataStore)
+- `desktop/`: Placeholder untuk v2 Desktop
+- `assets/`: Aset brand SVG
+- `docs/`: Panduan arsitektur & kontributor
 
 ## Dokumentasi
 

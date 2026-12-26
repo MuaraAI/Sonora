@@ -70,7 +70,6 @@ object ShareCardRenderer {
         val bitmap = Bitmap.createBitmap(format.width, format.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        // Background canvas
         canvas.drawColor(COLOR_BG)
 
         val margin = 64f
@@ -84,7 +83,6 @@ object ShareCardRenderer {
         canvas.drawRoundRect(cardRect, 40f, 40f, surfacePaint)
         canvas.drawRoundRect(cardRect, 40f, 40f, borderPaint)
 
-        // Sonora brand mark (top-left)
         val iconLeft = margin + 56f
         val iconTop = margin + 56f
         drawSonoraMark(canvas, iconLeft, iconTop, 72f)
@@ -104,7 +102,6 @@ object ShareCardRenderer {
         val periodMeta = "${summary.period.label} · ${summary.zoneId}"
         canvas.drawText(periodMeta, iconLeft, iconTop + 132f, metaPaint)
 
-        // Hero duration
         val heroY = if (format == ShareCardFormat.STORY) 470f else 390f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
@@ -132,7 +129,6 @@ object ShareCardRenderer {
         }
         canvas.drawText("${summary.streakDays}-day listening streak", iconLeft, heroY + 62f, streakPaint)
 
-        // Local vs YouTube split bar
         val barTop = heroY + 114f
         val barRight = w - margin - 56f
         val barWidth = barRight - iconLeft
@@ -156,7 +152,6 @@ object ShareCardRenderer {
             "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
         canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
 
-        // Top tracks
         var rowY = barTop + if (format == ShareCardFormat.STORY) 156f else 132f
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
@@ -197,7 +192,6 @@ object ShareCardRenderer {
             rowY += if (format == ShareCardFormat.STORY) 104f else 84f
         }
 
-        // Subtle footer watermark
         val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
             textSize = 24f

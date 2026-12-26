@@ -52,7 +52,6 @@ fun MiniPlayer(
             .background(palette.surface)
             .clickable(onClick = onExpand)
     ) {
-        // Thin 2dp progress strip along top edge
         Box(
             modifier = Modifier
                 .fillMaxWidth()

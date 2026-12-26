@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -62,7 +63,10 @@ fun StatsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -73,17 +77,22 @@ fun StatsScreen(
                     Text(
                         text = "Listening stats",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = palette.text
+                        color = palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
                     text = summary.zoneId,
                     style = SonoraTheme.monoStyle,
                     color = palette.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable(onClick = onOpenTimezoneSettings)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 )
             }
         }
@@ -242,6 +251,7 @@ private fun ShareButton(
     val palette = SonoraTheme.colors
     Row(
         modifier = modifier
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(50))
             .background(palette.surfaceAlt)
             .clickable(onClick = onClick)
