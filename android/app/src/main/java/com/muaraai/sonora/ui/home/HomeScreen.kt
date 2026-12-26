@@ -1,0 +1,273 @@
+package com.muaraai.sonora.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.ui.components.TrackRow
+import com.muaraai.sonora.ui.theme.SonoraTheme
+
+@Composable
+fun HomeScreen(
+    recentTracks: List<Track>,
+    downloadsCount: Int,
+    localCount: Int,
+    currentTrackId: String?,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenLocal: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SonoraTheme.colors
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.bg),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "sonora",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = palette.text
+                )
+                Row {
+                    IconButton(onClick = onOpenStats) {
+                        Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = "Listening Stats",
+                            tint = palette.text
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = palette.text
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ShortcutCard(
+                    title = "Offline",
+                    subtitle = "$downloadsCount saved",
+                    icon = Icons.Rounded.DownloadDone,
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.weight(1f)
+                )
+                ShortcutCard(
+                    title = "Local Audio",
+                    subtitle = "$localCount files",
+                    icon = Icons.Rounded.FolderOpen,
+                    onClick = onOpenLocal,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (recentTracks.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Nothing played yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text
+                    )
+                    Text(
+                        text = "Search YouTube or open Local Audio to start listening.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
+                }
+            }
+        } else {
+            item {
+                Text(
+                    text = "Continue listening",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(recentTracks.take(8), key = { it.id }) { track ->
+                        RecentCard(
+                            track = track,
+                            onClick = { onPlayTrack(track, recentTracks) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Recently played",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+            }
+
+            items(recentTracks, key = { "recent_${it.id}" }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlaying = track.id == currentTrackId,
+                    onClick = { onPlayTrack(track, recentTracks) },
+                    onPlayNext = { onPlayNext(track) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SonoraTheme.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = SonoraTheme.monoStyle,
+                color = palette.muted,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentCard(
+    track: Track,
+    onClick: () -> Unit
+) {
+    val palette = SonoraTheme.colors
+    Column(
+        modifier = Modifier
+            .width(136.dp)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(136.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!track.artworkUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = track.artworkUri,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(136.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = palette.muted,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        Text(
+            text = track.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = track.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
