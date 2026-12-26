@@ -1,0 +1,170 @@
+package com.muaraai.sonora.ui.theme
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Immutable
+data class SonoraPalette(
+    val bg: Color,
+    val surface: Color,
+    val surfaceAlt: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val accentInk: Color,
+    val warn: Color,
+    val border: Color,
+    val isDark: Boolean
+)
+
+val SonoraDarkPalette = SonoraPalette(
+    bg = Color(0xFF0F1115),
+    surface = Color(0xFF171A20),
+    surfaceAlt = Color(0xFF1E232B),
+    text = Color(0xFFF0EEE9),
+    muted = Color(0xFFA3A8B2),
+    accent = Color(0xFF2DC49A),
+    accentInk = Color(0xFF0B0E11),
+    warn = Color(0xFFF59E0B),
+    border = Color(0xFF3B4250),
+    isDark = true
+)
+
+val SonoraLightPalette = SonoraPalette(
+    bg = Color(0xFFF5F3EE),
+    surface = Color(0xFFFFFFFF),
+    surfaceAlt = Color(0xFFEAE6DD),
+    text = Color(0xFF14171D),
+    muted = Color(0xFF4B5260),
+    accent = Color(0xFF0E7A5C),
+    accentInk = Color(0xFFFFFFFF),
+    warn = Color(0xFFD97706),
+    border = Color(0xFFD2CDC2),
+    isDark = false
+)
+
+val LocalSonoraPalette = staticCompositionLocalOf { SonoraDarkPalette }
+
+object SonoraTheme {
+    val colors: SonoraPalette
+        @Composable get() = LocalSonoraPalette.current
+
+    // Replace with Font(R.font.ibm_plex_mono_regular) once .ttf files are dropped in res/font/.
+    val monoStyle: TextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontFeatureSettings = "tnum",
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    )
+}
+
+private val SonoraTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.56).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.44).sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.16).sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    )
+)
+
+private val SonoraShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(20.dp)
+)
+
+@Composable
+fun SonoraTheme(
+    darkTheme: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val palette = if (darkTheme) SonoraDarkPalette else SonoraLightPalette
+
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.accentInk,
+            secondary = palette.surfaceAlt,
+            onSecondary = palette.text,
+            background = palette.bg,
+            onBackground = palette.text,
+            surface = palette.surface,
+            onSurface = palette.text,
+            surfaceVariant = palette.surfaceAlt,
+            onSurfaceVariant = palette.muted,
+            outline = palette.border
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.accentInk,
+            secondary = palette.surfaceAlt,
+            onSecondary = palette.text,
+            background = palette.bg,
+            onBackground = palette.text,
+            surface = palette.surface,
+            onSurface = palette.text,
+            surfaceVariant = palette.surfaceAlt,
+            onSurfaceVariant = palette.muted,
+            outline = palette.border
+        )
+    }
+
+    CompositionLocalProvider(LocalSonoraPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = SonoraTypography,
+            shapes = SonoraShapes,
+            content = content
+        )
+    }
+}
