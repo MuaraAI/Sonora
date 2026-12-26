@@ -1,11 +1,12 @@
-# Panduan Fitur (0.0.7)
+# Panduan Fitur (0.0.8)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
 ## Home, Search, dan Library
 
-- **Navigasi tiga tab**: `Home` (Continue listening, daftar Artis, Popular on YouTube, More from history), `Search` (pencarian YouTube + lokal, chip kategori cepat, riwayat pencarian), dan `Library`.
-- **Tab Library**: `All`, `Liked`, `History`, `Downloads`, `Local`, dan `Playlists`.
+- **Navigasi tiga tab dengan swipe kiri-kanan**: `Home` (Continue listening, daftar Artis, Popular on YouTube, More from history), `Search` (pencarian YouTube + lokal, chip kategori cepat, riwayat pencarian), dan `Library`.
+- **Tab Library & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, dan `Playlists`. Tahan lama lagu (list atau grid) untuk masuk mode pilih banyak: tambah massal ke **Playlist**, **Suka**, atau **Hapus** aman (hanya menghapus unduhan offline, riwayat, suka, atau entri DB tanpa menyentuh file audio asli di HP).
+- **Progress download langsung**: Indikator `CircularProgressIndicator` beranimasi lengkap dengan persentase di `TrackRow`, `NowPlayingSheet`, dan `TrackActionSheet` (ketuk untuk membatalkan saat mengunduh), serta snackbar status selesai/gagal.
 - **Urutan & tampilan**: Urutkan berdasarkan `Recent`, `A-Z`, atau `Artist`, serta pilih mode `LIST` atau `GRID` (tersimpan di DataStore).
 - **Playlist**: Buat playlist lokal, sematkan hingga 4 di atas, cover auto-mosaic 2x2 otomatis dari 4 artwork lagu pertama, serta halaman detail dengan Putar, Shuffle, Download all, Rename, dan Undo hapus lagu.
 - **Track action sheet**: Tahan lama atau ketuk `⋮` di baris lagu mana pun untuk Like, tambah ke playlist / buat playlist baru, Play next, Add to queue, Download offline, dan **Edit info & cover** (non-destruktif via Room v3 `hasCustomMetadata` + custom cover 1:1 dari `SquareImageHelper`).
@@ -33,8 +34,8 @@
 
 - **User ID Offline**: Dibuat otomatis saat pertama install via 128-bit `SecureRandom` + `SHA-256` (Hash ID `SNR-XXXXXXXXXX` + Number ID 10 digit), ikut tersimpan di backup terenkripsi `.sonora`.
 - **Avatar Profil 1:1**: Pilih foto avatar di Settings (crop tengah 512px JPEG, batas input 12 MB), tampil bulat di Share Card.
-- **Statistik berbasis zona waktu**: Hanya mencatat durasi putar aktif untuk Today, This Week, This Month, dan All Time sesuai `ZoneId` pilihan (`Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`, dll.).
-- **Wrapped Share Card**: Ekspor PNG offline dalam format `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), atau `1:1` Square (`1080×1080`), pilihan `Top 3` / `Top 5`, toggle tampil/sembunyikan Data Usage dan User ID, simpan ke galeri (`Pictures/Sonora`), dialog preview, serta watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
+- **Statistik berbasis zona waktu**: Hanya mencatat durasi putar aktif untuk Today, This Week, This Month, dan All Time sesuai `ZoneId` pilihan (`Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`, dll.), lengkap dengan **jumlah putar per lagu**, **thumbnail cover**, dan filter sumber **All / YouTube / Local**.
+- **Wrapped Share Card**: Ekspor PNG offline dalam format `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), atau `1:1` Square (`1080×1080`), pilihan `Top 3` / `Top 5`, filter `All / YouTube / Local`, 4 motif latar generatif matte yang bisa diacak (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), dialog preview yang bisa di-scroll, toggle tampil/sembunyikan Data Usage dan User ID, simpan ke galeri (`Pictures/Sonora`), serta watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
 
 ## Settings, Backup, Update, dan Bahasa
 
@@ -44,7 +45,7 @@
 - **Auto-Update**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`.
 - **About & Donate**: Menampilkan versi Sonora, versi engine Mediora, link Website/GitHub, serta link Saweria dan SociaBuzz.
 
-## Batasan yang Diketahui (`0.0.7`)
+## Batasan yang Diketahui (`0.0.8`)
 
 - Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi, kebijakan URL/header, dan v2 Desktop.
 - YouTube publik tidak menyediakan audio 320 kbps (paling tinggi biasanya Opus ~160 kbps `itag 251` atau AAC ~128 kbps `itag 140`).

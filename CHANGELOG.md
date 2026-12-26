@@ -2,6 +2,26 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.8] - 2026-12-26
+
+### Added
+- Live animated download progress (`CircularProgressIndicator` + `%`) across `TrackRow`, `NowPlayingSheet`, and `TrackActionSheet` with tap-to-cancel and start/complete/failure snackbars (`DownloadRepository.observeAllDownloads` + `LocalActiveDownloads`).
+- Library long-press multi-select mode (`LIST` & `GRID`) with bulk **Add to playlist**, **Like**, and safe **Delete** actions, plus single-track **Remove from library** in `TrackActionSheet`.
+- Per-track **play counts**, **cover artwork thumbnails**, and **`All` / `YouTube` / `Local`** source filter in `StatsScreen` and Share Cards.
+- 4 shuffleable matte generative card backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`) in `ShareCardRenderer`.
+- Re-enabled horizontal swipe between `Home`, `Search`, and `Library` tabs.
+
+### Fixed
+- Fixed `ShareCardRenderer` `1:1` Square `Top 5` footer overlap using dynamic row spacing.
+- Fixed Share Card preview dialog overflow on `9:16` Story (added vertical scrolling and `heightIn(max = 340.dp)`).
+- Fixed `maybePrefetchNext()` to respect shuffle/repeat order, key by `(videoId, quality)`, and enforce a 15-minute TTL.
+- Added `MediaItem` custom cache key (`id|quality`) so `SimpleCache` hits across YouTube signed-URL re-extractions.
+- Allowed app-private `file://` artwork URIs in `PlaybackController.safeArtworkUri` for lockscreen/notification covers.
+- Fixed replay after `STATE_ENDED` to re-arm listening session tracking for history and stats.
+- Fixed `BackupManager` to preserve local `hasCustomMetadata` on merge and validate `ListeningEventEntity.source`.
+- Replaced hardcoded `LyricsRepository` `User-Agent` version with `BuildConfig.VERSION_NAME`.
+- Throttled `DownloadWorker` progress updates to emit only when percentage changes.
+
 ## [0.0.7] - 2026-12-26
 
 ### Added

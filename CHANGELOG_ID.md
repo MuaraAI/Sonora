@@ -2,6 +2,26 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.8] - 2026-12-26
+
+### Ditambahkan
+- Progress download langsung beranimasi (`CircularProgressIndicator` + `%`) di `TrackRow`, `NowPlayingSheet`, dan `TrackActionSheet` lengkap dengan aksi batalkan dan snackbar mulai/selesai/gagal (`DownloadRepository.observeAllDownloads` + `LocalActiveDownloads`).
+- Mode multi-select tahan lama di Library (`LIST` & `GRID`) dengan aksi massal **Playlist**, **Suka**, dan **Hapus** aman, serta opsi **Hapus dari library** satuan di `TrackActionSheet`.
+- **Jumlah putar per lagu**, **thumbnail cover**, dan filter sumber **`All` / `YouTube` / `Local`** di `StatsScreen` dan Share Card.
+- 4 motif latar generatif matte yang bisa diacak (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`) di `ShareCardRenderer`.
+- Mengaktifkan kembali swipe kiri-kanan pindah tab `Home`, `Search`, dan `Library`.
+
+### Diperbaiki
+- Memperbaiki overlap teks lagu ke-5 dengan footer pada Share Card `1:1` Square `Top 5` dengan jarak baris dinamis.
+- Memperbaiki overflow dialog preview Share Card `9:16` Story (ditambah scroll vertikal dan `heightIn(max = 340.dp)`).
+- Memperbaiki `maybePrefetchNext()` agar mengikuti urutan shuffle/repeat, key berdasarkan `(videoId, quality)`, dan TTL 15 menit.
+- Menambahkan custom cache key `MediaItem` (`id|quality`) agar `SimpleCache` tetap hit lintas re-extract signed URL YouTube.
+- Mengizinkan URI artwork `file://` privat aplikasi di `PlaybackController.safeArtworkUri` agar cover tampil di notifikasi/lockscreen.
+- Memperbaiki replay setelah `STATE_ENDED` agar tetap mencatat riwayat dan statistik dengar.
+- Memperbaiki `BackupManager` agar menjaga `hasCustomMetadata` lokal saat merge dan memvalidasi `ListeningEventEntity.source`.
+- Mengganti versi `User-Agent` hardcoded di `LyricsRepository` dengan `BuildConfig.VERSION_NAME`.
+- Membatasi update progress `DownloadWorker` hanya saat persentase berubah.
+
 ## [0.0.7] - 2026-12-26
 
 ### Ditambahkan

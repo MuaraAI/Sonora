@@ -1,11 +1,12 @@
-# Features Guide (0.0.7)
+# Features Guide (0.0.8)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
 ## Home, Search, and Library
 
-- **Three-tab navigation**: `Home` (Continue listening, Artists strip, Popular on YouTube, More from history), `Search` (YouTube + local search, quick category chips, recent search history), and `Library`.
-- **Library tabs**: `All`, `Liked`, `History`, `Downloads`, `Local`, and `Playlists`.
+- **Three-tab navigation with horizontal swipe**: `Home` (Continue listening, Artists strip, Popular on YouTube, More from history), `Search` (YouTube + local search, quick category chips, recent search history), and `Library`.
+- **Library tabs & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, and `Playlists`. Long-press any track row or grid card to enter multi-select mode for bulk **Add to playlist**, **Like**, or safe **Delete** (removes offline downloads, history, likes, or DB entries without deleting original device audio files).
+- **Live download progress**: Animated `CircularProgressIndicator` with percentage readout across `TrackRow`, `NowPlayingSheet`, and `TrackActionSheet` (tap to cancel while downloading), plus completion/failure snackbars.
 - **Sorting & views**: Sort by `Recent`, `A-Z`, or `Artist`, and switch between `LIST` and `GRID` views (persisted in DataStore).
 - **Playlists**: Create local playlists, pin up to 4 at the top, view auto-mosaic 2x2 playlist covers built from the first 4 track artworks, and open playlist detail for Play, Shuffle, Download all, Rename, and Undo removal.
 - **Track action sheet**: Long-press or tap `⋮` on any track row for Like, Add to playlist / Create playlist & add, Play next, Add to queue, Download offline, and **Edit info & cover** (non-destructive Room v3 `hasCustomMetadata` + 1:1 custom cover via `SquareImageHelper`).
@@ -33,8 +34,8 @@
 
 - **Offline User ID**: Generated once on first launch via 128-bit `SecureRandom` + `SHA-256` (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID), preserved across encrypted `.sonora` backups.
 - **1:1 Profile Avatar**: Pick a custom avatar in Settings (center-cropped 512px JPEG, 12 MB input cap), rendered circularly on Share Cards.
-- **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`).
-- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), preview dialog, and watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
+- **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`), complete with per-track **play counts**, **cover artwork thumbnails**, and **All / YouTube / Local** source filter.
+- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` filter, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com · github.com/MuaraAI/Sonora`.
 
 ## Settings, Backup, Updates, and i18n
 
@@ -44,7 +45,7 @@
 - **Auto-Update**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`.
 - **About & Donate**: Displays Sonora version, Mediora engine version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.7`)
+## Known Limitations (`0.0.8`)
 
 - On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).
