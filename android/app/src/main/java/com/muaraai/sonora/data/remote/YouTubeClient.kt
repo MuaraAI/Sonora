@@ -39,6 +39,7 @@ object YouTubeClient {
 
     private data class InnerTubeClientSpec(
         val name: String,
+        val clientNumber: String,
         val version: String,
         val userAgent: String,
         val androidSdkVersion: Int? = null,
@@ -51,11 +52,13 @@ object YouTubeClient {
     private val PLAYER_CLIENTS = listOf(
         InnerTubeClientSpec(
             name = "VISIONOS",
+            clientNumber = "101",
             version = "0.1",
             userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
         ),
         InnerTubeClientSpec(
             name = "ANDROID_VR",
+            clientNumber = "28",
             version = "1.65.10",
             userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip",
             androidSdkVersion = 32,
@@ -66,6 +69,7 @@ object YouTubeClient {
         ),
         InnerTubeClientSpec(
             name = "IOS",
+            clientNumber = "5",
             version = "20.10.4",
             userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
             deviceMake = "Apple",
@@ -75,6 +79,7 @@ object YouTubeClient {
         ),
         InnerTubeClientSpec(
             name = "ANDROID",
+            clientNumber = "3",
             version = "20.10.38",
             userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
             androidSdkVersion = 34,
@@ -144,8 +149,9 @@ object YouTubeClient {
     }
 
     private fun captureVisitorData(html: String) {
-        val vd = visitorRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
-        if (vd.isNotEmpty()) {
+        val raw = visitorRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+        val vd = unescapeJsonBasic(raw).trim()
+        if (vd.isNotEmpty() && !vd.contains('\n') && !vd.contains('\r')) {
             cachedVisitorData = vd
             cachedVisitorDataAtMs = System.currentTimeMillis()
         }
@@ -212,6 +218,8 @@ object YouTubeClient {
             readTimeout = 15_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", spec.userAgent)
+            setRequestProperty("X-YouTube-Client-Name", spec.clientNumber)
+            setRequestProperty("X-YouTube-Client-Version", spec.version)
             if (visitorData.isNotEmpty()) {
                 setRequestProperty("X-Goog-Visitor-Id", visitorData)
             }
@@ -223,7 +231,10 @@ object YouTubeClient {
             }
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
-                error("InnerTube HTTP $code")
+                val errBody = runCatching {
+                    conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200)
+                }.getOrNull().orEmpty()
+                error("InnerTube HTTP $code: $errBody")
             }
             readTextBounded(conn, MAX_INNERTUBE_JSON_BYTES)
         } finally {
@@ -284,6 +295,8 @@ object YouTubeClient {
         val bitrate = chosen["averageBitrate"]?.jsonPrimitive?.longOrNull
             ?: chosen["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L
         val formatId = chosen["itag"]?.jsonPrimitive?.content.orEmpty()
+        probeStreamUrl(streamUrl, spec.userAgent)
+        runCatching { Log.i(TAG, "Stream OK via ${spec.name} for $videoId (itag=$formatId)") }
 
         return ExtractedAudio(
             ok = true,
@@ -333,6 +346,25 @@ object YouTubeClient {
             )
         }
         return results
+    }
+
+    private fun probeStreamUrl(streamUrl: String, userAgent: String) {
+        val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("Range", "bytes=0-")
+        }
+        try {
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                error("Stream probe HTTP $code")
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {

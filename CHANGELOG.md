@@ -2,6 +2,12 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.7] - 2026-12-26
+
+### Fixed
+- Added `X-YouTube-Client-Name`/`X-YouTube-Client-Version` headers, unescaped `visitorData`, and a `Range: bytes=0-` stream probe in `YouTubeClient` so Sonora skips clients returning HTTP 403 and logs exact InnerTube HTTP error bodies.
+- Enabled `allowCrossProtocolRedirects` on `DefaultHttpDataSource` in `SonoraPlaybackService`.
+
 ## [0.0.6] - 2026-12-26
 
 ### Fixed
