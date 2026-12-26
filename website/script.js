@@ -7,6 +7,7 @@
       heroTitle: "Music without the bloat.",
       heroSubtitle: "Lightweight native Android music player by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local MP3 folders in one calm interface.",
       ctaDownload: "Download APK",
+      starGithub: "Star on GitHub",
       metaNoBloat: "No Python · No WebView · No FFmpeg",
       featuresTitle: "Built for everyday listening",
       featuresSub: "Fast on low-end phones, respectful of your storage and data plan.",
@@ -47,6 +48,7 @@
       heroTitle: "Musik tanpa aplikasi berat.",
       heroSubtitle: "Pemutar musik Android native yang ringan dari MuaraAI. Streaming YouTube, simpan audio offline tanpa FFmpeg, dan putar folder MP3 lokal di satu tampilan rapi.",
       ctaDownload: "Unduh APK",
+      starGithub: "Star di GitHub",
       metaNoBloat: "Tanpa Python · Tanpa WebView · Tanpa FFmpeg",
       featuresTitle: "Dirancang buat dengar setiap hari",
       featuresSub: "Ringan di HP spek rendah, hemat penyimpanan dan kuota data.",
@@ -172,6 +174,26 @@
     }
   }
 
+  async function hydrateRepoStars() {
+    try {
+      const res = await fetch("https://api.github.com/repos/MuaraAI/Sonora", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.stargazers_count === "number") {
+        const el = document.getElementById("starCount");
+        if (el) {
+          el.textContent = String(data.stargazers_count);
+          el.hidden = false;
+        }
+      }
+    } catch (_) {
+      // Hide star count gracefully when offline or rate-limited.
+    }
+  }
+
   applyLang(lang);
   hydrateLatestRelease();
+  hydrateRepoStars();
 })();
