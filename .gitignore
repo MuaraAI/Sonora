@@ -1,0 +1,34 @@
+# Internal planning / specs (never commit)
+docs/superpowers/
+
+# Native & Mora build artifacts
+*.c
+*.o
+*.a
+*.so
+*.tmp
+mora.lock
+native/mediora_bridge/mediora_bridge.h
+
+# Android & Gradle
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+captures/
+.cxx/
+.externalNativeBuild/
+android/app/src/main/jniLibs/
+
+# Secrets & local runtime data
+.env
+*.jks
+*.keystore
+downloads/
