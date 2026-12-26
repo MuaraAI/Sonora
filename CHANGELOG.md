@@ -2,6 +2,31 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.4] - 2026-12-26
+
+### Added
+- Liked Songs (Room v1 to v2 migration, heart toggle in Now Playing, MiniPlayer, TrackRow, and Library `Liked` tab).
+- Autoplay radio toggle in Settings to queue similar YouTube tracks when the queue ends.
+- Sleep timer live `MM:SS` countdown and `End of song` mode.
+- Queue tap-to-jump with artwork thumbnails, duration, and empty state.
+- Bundled `DESIGN.md` fonts (`Plus Jakarta Sans`, `IBM Plex Sans`, `IBM Plex Mono`) in `res/font/`.
+- `SonoraPrimaryButton`, `SonoraSecondaryButton`, and `SonoraSegmentedControl` components.
+- PlaylistDetail Play, Shuffle, Download all, Rename, and Undo removal menu.
+- Stats Save to Gallery, date range label, export timestamp, legend dots, and full-width preview dialog.
+
+### Fixed
+- Android `BackHandler` navigation for `Stats`, `Settings`, and `Playlist` screens.
+- Duplicate speed and sleep timer row in `NowPlayingSheet`.
+- Live search history now saves only on submit/tap instead of every debounced keystroke.
+- Auto-refresh lyrics when the active track changes while `LyricsSheet` is open.
+- `PlaybackController.undoLastRemove()` index restoration, `sleepTimerJob` cleanup, and YouTube desktop UA parsing.
+- Security hardening across `BackupCrypto` (v2 PBKDF2 210k + GCM AAD + key zeroing), `BackupManager` (25 MB cap, URI/timezone validation, FK-safe restore, playlist dedupe), `UpdateChecker` (versionTag sanitization + canonical path check), `YouTubeClient` (bounded reads + `disconnect()` + `buildJsonObject`), `LocalScanFilter` (segment matching), `FolderTreeScanner` (SHA-256 IDs + 5000 file cap), and `DownloadWorker` (`isInsideDirectory`).
+
+## [0.0.3] - 2026-12-26
+
+### Fixed
+- Routed Android YouTube HTTPS requests through native BoringSSL `YouTubeClient` to fix `libmediora.so` `libssl.so.1.1` / `exit(1)` crash on launch.
+
 ## [0.0.2] - 2026-12-26
 
 ### Added

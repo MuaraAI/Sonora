@@ -2,6 +2,31 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.4] - 2026-12-26
+
+### Ditambahkan
+- Liked Songs (migrasi Room v1 ke v2, tombol heart di Now Playing, MiniPlayer, TrackRow, dan tab `Liked` di Library).
+- Toggle Autoplay radio di Settings untuk otomatis antre lagu YouTube serupa saat queue habis.
+- Hitung mundur `MM:SS` langsung dan mode `End of song` di Sleep timer.
+- Queue tap-to-jump lengkap dengan thumbnail artwork, durasi, dan empty state.
+- Bundel font `DESIGN.md` (`Plus Jakarta Sans`, `IBM Plex Sans`, `IBM Plex Mono`) di `res/font/`.
+- Komponen `SonoraPrimaryButton`, `SonoraSecondaryButton`, dan `SonoraSegmentedControl`.
+- PlaylistDetail dengan tombol Play, Shuffle, Download all, Rename, dan menu hapus dengan Undo.
+- Simpan ke Galeri di Stats, rentang tanggal, waktu ekspor, legend dot, dan dialog preview lega.
+
+### Diperbaiki
+- Navigasi `BackHandler` Android untuk layar `Stats`, `Settings`, dan `Playlist`.
+- Baris duplikat speed dan sleep timer di `NowPlayingSheet`.
+- Search history sekarang hanya disimpan saat submit/klik hasil, bukan setiap berhenti mengetik.
+- Lirik otomatis ikut refresh saat lagu berganti ketika `LyricsSheet` terbuka.
+- Perbaikan indeks `undoLastRemove()`, pembatalan `sleepTimerJob`, dan desktop UA YouTube.
+- Peningkatan keamanan di `BackupCrypto` (v2 PBKDF2 210k + GCM AAD + zeroing key), `BackupManager` (batas 25 MB, validasi URI/timezone, FK-safe restore, dedupe playlist), `UpdateChecker` (sanitasi `versionTag` + cek canonical path), `YouTubeClient` (bounded read + `disconnect()` + `buildJsonObject`), `LocalScanFilter` (matching segment), `FolderTreeScanner` (ID SHA-256 + batas 5000 file), dan `DownloadWorker` (`isInsideDirectory`).
+
+## [0.0.3] - 2026-12-26
+
+### Diperbaiki
+- Routing HTTPS YouTube Android melalui `YouTubeClient` BoringSSL bawaan untuk memperbaiki crash `libssl.so.1.1` / `exit(1)` pada `libmediora.so`.
+
 ## [0.0.2] - 2026-12-26
 
 ### Ditambahkan
