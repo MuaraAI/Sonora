@@ -61,6 +61,17 @@ class DownloadRepository(
         DownloadFileHelper.directorySizeBytes(downloadsDir)
     }
 
+    suspend fun clearAllDownloads() = withContext(Dispatchers.IO) {
+        if (downloadsDir.exists()) {
+            downloadsDir.listFiles()?.forEach { file ->
+                if (DownloadFileHelper.isInsideDirectory(file, downloadsDir)) {
+                    file.delete()
+                }
+            }
+        }
+        trackDao.clearAllDownloadPaths()
+    }
+
     private fun uniqueNameFor(trackId: String): String = "sonora_dl_$trackId"
     private fun workTagFor(trackId: String): String = "dl:$trackId"
 }

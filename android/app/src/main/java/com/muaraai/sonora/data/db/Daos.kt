@@ -38,6 +38,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET downloadedPath = :path, mimeType = :mimeType WHERE id = :trackId")
     suspend fun updateDownloadPath(trackId: String, path: String?, mimeType: String?)
 
+    @Query("UPDATE tracks SET downloadedPath = NULL, mimeType = NULL WHERE downloadedPath IS NOT NULL")
+    suspend fun clearAllDownloadPaths()
+
     @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id NOT IN (:activeIds)")
     suspend fun deleteMissingLocalTracks(activeIds: List<String>)
 

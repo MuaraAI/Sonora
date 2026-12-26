@@ -70,6 +70,7 @@ fun LibraryScreen(
     onToggleViewMode: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
+    onOpenPlaylist: (PlaylistEntity) -> Unit,
     onTogglePinPlaylist: (Long) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
@@ -163,6 +164,7 @@ fun LibraryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { onOpenPlaylist(playlist) }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween

@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.SonoraPrefs
@@ -40,6 +41,7 @@ import com.muaraai.sonora.ui.components.SonoraTab
 import com.muaraai.sonora.ui.home.HomeScreen
 import com.muaraai.sonora.ui.library.LibraryFilter
 import com.muaraai.sonora.ui.library.LibraryScreen
+import com.muaraai.sonora.ui.library.PlaylistDetailScreen
 import com.muaraai.sonora.ui.player.NowPlayingSheet
 import com.muaraai.sonora.ui.player.QueueSheet
 import com.muaraai.sonora.ui.search.SearchScreen
@@ -52,7 +54,7 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
 
-private enum class SubScreen { NONE, STATS, SETTINGS }
+private enum class SubScreen { NONE, STATS, SETTINGS, PLAYLIST }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +87,7 @@ private fun SonoraRoot(
 
     var activeTab by remember { mutableStateOf(SonoraTab.HOME) }
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
+    var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
@@ -204,6 +207,37 @@ private fun SonoraRoot(
                         onBack = { subScreen = SubScreen.NONE }
                     )
                 }
+                SubScreen.PLAYLIST -> {
+                    val playlist = selectedPlaylist
+                    if (playlist == null) {
+                        subScreen = SubScreen.NONE
+                    } else {
+                        val playlistTracks by container.playlistRepository
+                            .observeTracks(playlist.id)
+                            .collectAsState(initial = emptyList())
+                        PlaylistDetailScreen(
+                            playlist = playlist,
+                            tracks = playlistTracks,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onPlayAll = {
+                                playlistTracks.firstOrNull()?.let { first ->
+                                    container.playbackController.playTrack(first, playlistTracks)
+                                }
+                            },
+                            onPlayTrack = container.playbackController::playTrack,
+                            onPlayNext = container.playbackController::playNext,
+                            onRemoveTrack = { trackId ->
+                                scope.launch { container.playlistRepository.removeTrack(playlist.id, trackId) }
+                            },
+                            onDeletePlaylist = {
+                                scope.launch { container.playlistRepository.delete(playlist.id) }
+                                selectedPlaylist = null
+                                subScreen = SubScreen.NONE
+                            },
+                            onBack = { subScreen = SubScreen.NONE }
+                        )
+                    }
+                }
                 SubScreen.SETTINGS -> {
                     val mb = downloadedBytes / (1024.0 * 1024.0)
                     SettingsScreen(
@@ -213,6 +247,13 @@ private fun SonoraRoot(
                         downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
                         onSelectTimezone = { tz -> scope.launch { container.userPreferences.setTimezone(tz) } },
                         onSelectTheme = { mode -> scope.launch { container.userPreferences.setThemeMode(mode) } },
+                        onClearDownloads = {
+                            scope.launch {
+                                container.downloadRepository.clearAllDownloads()
+                                downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                                snackbarHostState.showSnackbar("Cleared offline downloads")
+                            }
+                        },
                         onBack = { subScreen = SubScreen.NONE }
                     )
                 }
@@ -293,6 +334,10 @@ private fun SonoraRoot(
                                 onCreatePlaylist = { name ->
                                     scope.launch { container.playlistRepository.create(name) }
                                 },
+                                onOpenPlaylist = { pl ->
+                                    selectedPlaylist = pl
+                                    subScreen = SubScreen.PLAYLIST
+                                },
                                 onTogglePinPlaylist = { id ->
                                     scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
                                 },
@@ -309,6 +354,7 @@ private fun SonoraRoot(
     if (showNowPlaying) {
         NowPlayingSheet(
             state = playbackState,
+            playlists = playlists,
             onDismiss = { showNowPlaying = false },
             onTogglePlayPause = container.playbackController::togglePlayPause,
             onSkipNext = container.playbackController::skipNext,
@@ -320,6 +366,21 @@ private fun SonoraRoot(
                 scope.launch {
                     container.downloadRepository.enqueue(track)
                     snackbarHostState.showSnackbar("Queued download: ${track.title}")
+                }
+            },
+            onAddToPlaylist = { playlistId, track ->
+                scope.launch {
+                    container.trackRepository.upsert(track)
+                    container.playlistRepository.addTrack(playlistId, track.id)
+                    snackbarHostState.showSnackbar("Added to playlist")
+                }
+            },
+            onCreatePlaylistAndAdd = { name, track ->
+                scope.launch {
+                    container.trackRepository.upsert(track)
+                    val newId = container.playlistRepository.create(name)
+                    container.playlistRepository.addTrack(newId, track.id)
+                    snackbarHostState.showSnackbar("Added to \"$name\"")
                 }
             },
             onOpenQueue = { showQueue = true }

@@ -13,11 +13,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -44,10 +50,12 @@ fun SettingsScreen(
     downloadedSizeLabel: String,
     onSelectTimezone: (String) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
+    onClearDownloads: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    var confirmClear by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -150,6 +158,12 @@ fun SettingsScreen(
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )
+                FilterPill(
+                    label = "Clear downloads",
+                    selected = false,
+                    onClick = { confirmClear = true },
+                    modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+                )
                 Text(
                     text = "Mediora engine: $medioraVersion",
                     style = SonoraTheme.monoStyle,
@@ -162,5 +176,34 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = palette.surface,
+            title = { Text("Clear offline downloads?", color = palette.text) },
+            text = {
+                Text(
+                    text = "This removes downloaded YouTube audio files ($downloadedSizeLabel). Local MP3 files on your phone are not affected.",
+                    color = palette.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onClearDownloads()
+                    }
+                ) {
+                    Text("Clear", color = palette.warn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text("Cancel", color = palette.muted)
+                }
+            }
+        )
     }
 }
