@@ -12,6 +12,10 @@ All notable changes to Sonora will be documented in this file.
 - English / Indonesian (`EN` / `ID`) language selector in Settings.
 - Streaming audio quality selector (`64 kbps`, `128 kbps`, `Best`) wired to `YouTubeClient`.
 - Estimated data usage tracker (downloads + streamed playback) in Settings with reset button and optional show/hide toggle on Share Cards.
+- Edit track info & custom 1:1 cover photo for any track (local, downloaded, or YouTube) stored safely in Room v3 without modifying original audio files.
+- 1:1 Profile Avatar picker in Settings (displayed circularly on Share Cards).
+- Offline unique User ID (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID) generated on first launch, preserved in encrypted `.sonora` backups, with show/hide toggle on Share Cards.
+- `4:5` Share Card format and `Top 3` / `Top 5` track count selector.
 
 ### Fixed
 - Chunked local track deletions per 500 IDs to avoid SQLite's 999 bind-parameter crash on API 26-29.

@@ -37,7 +37,8 @@ data class BackupTrackDto(
     val mimeType: String? = null,
     val addedAt: Long = 0L,
     val isLiked: Boolean = false,
-    val likedAt: Long? = null
+    val likedAt: Long? = null,
+    val hasCustomMetadata: Boolean = false
 )
 
 @Serializable
@@ -71,6 +72,8 @@ data class SonoraBackupPayload(
     val schemaVersion: Int = 2,
     val exportedAtMs: Long,
     val displayName: String = "",
+    val userNumberId: String = "",
+    val userHashId: String = "",
     val timezoneId: String,
     val themeMode: String,
     val libraryViewMode: String = LibraryViewMode.LIST.name,
@@ -118,6 +121,8 @@ object BackupManager {
             val payload = SonoraBackupPayload(
                 exportedAtMs = System.currentTimeMillis(),
                 displayName = prefs.displayName,
+                userNumberId = prefs.userNumberId,
+                userHashId = prefs.userHashId,
                 timezoneId = PinnedPlaylistRules.normalizeZoneId(prefs.timezoneId),
                 themeMode = prefs.themeMode.name,
                 libraryViewMode = prefs.libraryViewMode.name,
@@ -140,7 +145,8 @@ object BackupManager {
                         mimeType = it.mimeType,
                         addedAt = it.addedAt,
                         isLiked = it.isLiked,
-                        likedAt = it.likedAt
+                        likedAt = it.likedAt,
+                        hasCustomMetadata = it.hasCustomMetadata
                     )
                 },
                 playlists = playlistDtos,
@@ -207,7 +213,8 @@ object BackupManager {
                         mimeType = dto.mimeType ?: existing?.mimeType,
                         addedAt = existing?.addedAt ?: dto.addedAt.coerceAtLeast(0L),
                         isLiked = dto.isLiked || (existing?.isLiked == true),
-                        likedAt = dto.likedAt ?: existing?.likedAt
+                        likedAt = dto.likedAt ?: existing?.likedAt,
+                        hasCustomMetadata = dto.hasCustomMetadata || (existing?.hasCustomMetadata == true)
                     )
                 }
                 if (trackEntities.isNotEmpty()) {
@@ -287,6 +294,9 @@ object BackupManager {
             }
 
             userPreferences.setDisplayName(payload.displayName)
+            if (payload.userNumberId.isNotBlank() && payload.userHashId.isNotBlank()) {
+                userPreferences.setUserIds(payload.userNumberId, payload.userHashId)
+            }
             userPreferences.setTimezone(PinnedPlaylistRules.normalizeZoneId(payload.timezoneId))
             runCatching { ThemeMode.valueOf(payload.themeMode) }.getOrNull()?.let {
                 userPreferences.setThemeMode(it)

@@ -42,6 +42,8 @@ import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.backup.BackupManager
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.local.LocalScanFilter
+import com.muaraai.sonora.data.local.SquareImageHelper
+import com.muaraai.sonora.data.local.UserIdentityHelper
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.SonoraPrefs
@@ -134,6 +136,7 @@ private fun SonoraRoot(
     var pendingBackupPassphrase by remember { mutableStateOf("") }
     var pendingGallerySave by remember { mutableStateOf<Pair<Bitmap, ShareCardFormat>?>(null) }
     var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
+    var pendingCoverEditTrack by remember { mutableStateOf<Track?>(null) }
 
     val playbackState by container.playbackController.state.collectAsState()
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
@@ -274,6 +277,52 @@ private fun SonoraRoot(
         }
     }
 
+    val profileAvatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val dest = SquareImageHelper.profileAvatarFile(context)
+                SquareImageHelper.saveSquareJpeg(context, uri, dest, targetSizePx = 256)
+                    .onSuccess { savedUri ->
+                        container.userPreferences.setProfileAvatarUri(savedUri)
+                        snackbarHostState.showSnackbar("Profile avatar updated")
+                    }
+                    .onFailure {
+                        snackbarHostState.showSnackbar("Could not update avatar")
+                    }
+            }
+        }
+    }
+
+    val trackCoverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val targetTrack = pendingCoverEditTrack
+        pendingCoverEditTrack = null
+        if (uri != null && targetTrack != null) {
+            scope.launch {
+                val dest = SquareImageHelper.customCoverFile(context, targetTrack.id)
+                SquareImageHelper.saveSquareJpeg(context, uri, dest, targetSizePx = 512)
+                    .onSuccess { savedUri ->
+                        val updated = container.trackRepository.updateTrackMetadata(
+                            track = targetTrack,
+                            title = targetTrack.title,
+                            artist = targetTrack.artist,
+                            album = targetTrack.album,
+                            artworkUri = savedUri
+                        )
+                        container.playbackController.notifyTrackUpdated(updated)
+                        actionSheetTrack = updated
+                        snackbarHostState.showSnackbar("Cover updated")
+                    }
+                    .onFailure {
+                        snackbarHostState.showSnackbar("Could not update cover")
+                    }
+            }
+        }
+    }
+
     LaunchedEffect(prefs.autoplayEnabled) {
         container.playbackController.setAutoplayEnabled(prefs.autoplayEnabled)
     }
@@ -296,6 +345,10 @@ private fun SonoraRoot(
 
     LaunchedEffect(Unit) {
         val loadedPrefs = container.userPreferences.prefsFlow.first()
+        if (loadedPrefs.userHashId.isBlank() || loadedPrefs.userNumberId.isBlank()) {
+            val generated = UserIdentityHelper.generateOfflineId()
+            container.userPreferences.setUserIds(generated.numberId, generated.hashId)
+        }
         val startupFilter = LocalScanFilter(
             minDurationSec = loadedPrefs.minAudioDurationSec,
             minSizeKb = loadedPrefs.minAudioSizeKb,
@@ -408,6 +461,9 @@ private fun SonoraRoot(
                         summary = statsSummary,
                         displayName = prefs.displayName,
                         dataUsageLabel = dataUsageLabel,
+                        avatarUri = prefs.profileAvatarUri,
+                        userHashId = prefs.userHashId,
+                        userNumberId = prefs.userNumberId,
                         selectedPeriod = statsPeriod,
                         onSelectPeriod = { statsPeriod = it },
                         onShareBitmap = { bitmap, format ->
@@ -506,6 +562,9 @@ private fun SonoraRoot(
                     val mb = downloadedBytes / (1024.0 * 1024.0)
                     SettingsScreen(
                         displayName = prefs.displayName,
+                        profileAvatarUri = prefs.profileAvatarUri,
+                        userNumberId = prefs.userNumberId,
+                        userHashId = prefs.userHashId,
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
                         appLanguage = prefs.appLanguage,
@@ -524,6 +583,9 @@ private fun SonoraRoot(
                                 container.userPreferences.setDisplayName(name)
                                 snackbarHostState.showSnackbar("Profile name saved")
                             }
+                        },
+                        onPickProfileAvatar = {
+                            profileAvatarPickerLauncher.launch("image/*")
                         },
                         onSelectLanguage = { lang ->
                             scope.launch { container.userPreferences.setAppLanguage(lang) }
@@ -865,6 +927,23 @@ private fun SonoraRoot(
                     container.downloadRepository.enqueue(t)
                     snackbarHostState.showSnackbar("Queued download: ${t.title}")
                 }
+            },
+            onEditMetadata = { t, title, artist, album ->
+                scope.launch {
+                    val updated = container.trackRepository.updateTrackMetadata(
+                        track = t,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        artworkUri = t.artworkUri
+                    )
+                    container.playbackController.notifyTrackUpdated(updated)
+                    snackbarHostState.showSnackbar("Track info saved")
+                }
+            },
+            onPickCustomCover = { t ->
+                pendingCoverEditTrack = t
+                trackCoverPickerLauncher.launch("image/*")
             },
             onDismiss = { actionSheetTrack = null }
         )

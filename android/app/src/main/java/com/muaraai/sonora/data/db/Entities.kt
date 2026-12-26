@@ -24,7 +24,8 @@ data class TrackEntity(
     val mimeType: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
     val isLiked: Boolean = false,
-    val likedAt: Long? = null
+    val likedAt: Long? = null,
+    val hasCustomMetadata: Boolean = false
 )
 
 @Entity(tableName = "playlists")

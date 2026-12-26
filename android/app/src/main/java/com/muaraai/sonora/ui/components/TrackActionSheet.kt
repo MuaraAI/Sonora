@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
@@ -61,10 +62,13 @@ fun TrackActionSheet(
     onAddToPlaylist: (Long, Track) -> Unit,
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
     onDownload: (Track) -> Unit,
+    onEditMetadata: (Track, String, String, String?) -> Unit,
+    onPickCustomCover: (Track) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = SonoraTheme.colors
     var showPlaylistPicker by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -161,6 +165,12 @@ fun TrackActionSheet(
                     onDismiss()
                 }
             )
+            ActionRow(
+                icon = Icons.Rounded.Edit,
+                label = "Edit info & cover",
+                iconTint = palette.text,
+                onClick = { showEditDialog = true }
+            )
             if (track.isDownloaded) {
                 ActionRow(
                     icon = Icons.Rounded.CheckCircle,
@@ -233,6 +243,71 @@ fun TrackActionSheet(
             dismissButton = {
                 TextButton(onClick = { showPlaylistPicker = false }) {
                     Text("Close", color = palette.muted)
+                }
+            }
+        )
+    }
+
+    if (showEditDialog) {
+        var titleDraft by remember(track.id) { mutableStateOf(track.title) }
+        var artistDraft by remember(track.id) { mutableStateOf(track.artist) }
+        var albumDraft by remember(track.id) { mutableStateOf(track.album.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            containerColor = palette.surface,
+            title = { Text("Edit info & cover", color = palette.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it.take(120) },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = artistDraft,
+                        onValueChange = { artistDraft = it.take(80) },
+                        label = { Text("Artist") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = albumDraft,
+                        onValueChange = { albumDraft = it.take(80) },
+                        label = { Text("Album (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = {
+                            onPickCustomCover(track)
+                        }
+                    ) {
+                        Text("Choose 1:1 cover photo", color = palette.accent)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = titleDraft.isNotBlank(),
+                    onClick = {
+                        onEditMetadata(
+                            track,
+                            titleDraft.trim(),
+                            artistDraft.trim().ifBlank { track.artist },
+                            albumDraft.trim().ifBlank { null }
+                        )
+                        showEditDialog = false
+                        onDismiss()
+                    }
+                ) {
+                    Text("Save", color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = palette.muted)
                 }
             }
         )

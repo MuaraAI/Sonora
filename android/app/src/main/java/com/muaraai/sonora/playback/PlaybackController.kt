@@ -204,6 +204,14 @@ class PlaybackController(
         }
     }
 
+    fun notifyTrackUpdated(updated: Track) {
+        _state.update { cur ->
+            val updatedCurrent = if (cur.currentTrack?.id == updated.id) updated else cur.currentTrack
+            val updatedQueue = cur.queue.map { t -> if (t.id == updated.id) updated else t }
+            cur.copy(currentTrack = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
         val startIndex = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         queueGeneration++

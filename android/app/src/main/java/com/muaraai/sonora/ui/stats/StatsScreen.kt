@@ -67,6 +67,9 @@ fun StatsScreen(
     summary: StatsSummary,
     displayName: String,
     dataUsageLabel: String,
+    avatarUri: String,
+    userHashId: String,
+    userNumberId: String,
     selectedPeriod: StatsPeriod,
     onSelectPeriod: (StatsPeriod) -> Unit,
     onShareBitmap: (Bitmap, ShareCardFormat) -> Unit,
@@ -80,16 +83,26 @@ fun StatsScreen(
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingPreview by remember { mutableStateOf(false) }
     var showDataOnCard by remember { mutableStateOf(true) }
+    var showIdOnCard by remember { mutableStateOf(true) }
     var topTracksCount by remember { mutableStateOf(5) }
 
-    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, dataUsageLabel, topTracksCount) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         previewBitmap = null
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
+        val cardIdLabel = if (showIdOnCard && userHashId.isNotBlank()) "$userHashId · #$userNumberId" else null
         previewBitmap = withContext(Dispatchers.Default) {
             runCatching {
-                ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel, topTracksCount)
+                ShareCardRenderer.renderBitmap(
+                    summary = summary,
+                    format = fmt,
+                    displayName = displayName,
+                    dataUsageLabel = cardDataLabel,
+                    topTracksCount = topTracksCount,
+                    avatarPath = avatarUri.ifBlank { null },
+                    userIdLabel = cardIdLabel
+                )
             }.getOrNull()
         }
         isRenderingPreview = false
@@ -420,6 +433,29 @@ fun StatsScreen(
                             checkedTrackColor = palette.accent
                         )
                     )
+                }
+
+                if (userHashId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Show ID ($userHashId)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = showIdOnCard,
+                            onCheckedChange = { showIdOnCard = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.accentInk,
+                                checkedTrackColor = palette.accent
+                            )
+                        )
+                    }
                 }
 
                 Row(

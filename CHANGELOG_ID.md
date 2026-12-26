@@ -12,6 +12,10 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - Pilihan bahasa English / Indonesia (`EN` / `ID`) di Pengaturan.
 - Pilihan kualitas audio streaming (`64 kbps`, `128 kbps`, `Best`) yang langsung mengatur pemilihan stream `YouTubeClient`.
 - Pelacak estimasi penggunaan kuota data (unduhan + streaming) di Pengaturan lengkap dengan tombol Reset dan toggle tampil/sembunyikan di Share Card.
+- Edit info lagu & custom cover 1:1 untuk semua track (lokal, unduhan, maupun YouTube) tersimpan aman di Room v3 tanpa mengubah file audio asli.
+- Picker avatar profil 1:1 di Pengaturan (ikut tampil bulat di Share Card).
+- User ID unik offline (`SNR-XXXXXXXXXX` Hash ID + Number ID 10 digit) dibuat otomatis saat pertama install, ikut masuk backup terenkripsi `.sonora`, dengan toggle tampil/sembunyikan di Share Card.
+- Format Share Card `4:5` dan pilihan jumlah `Top 3` / `Top 5`.
 
 ### Diperbaiki
 - Chunk hapus track lokal per 500 ID untuk mencegah crash SQLite batas 999 parameter di API 26-29.

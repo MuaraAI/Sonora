@@ -5,11 +5,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
@@ -130,7 +134,9 @@ object ShareCardRenderer {
         format: ShareCardFormat,
         displayName: String = "",
         dataUsageLabel: String? = null,
-        topTracksCount: Int = 5
+        topTracksCount: Int = 5,
+        avatarPath: String? = null,
+        userIdLabel: String? = null
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -153,6 +159,9 @@ object ShareCardRenderer {
         val iconLeft = margin + 56f
         val iconTop = margin + 56f
         drawSonoraMark(canvas, iconLeft, iconTop, 72f)
+        if (!avatarPath.isNullOrBlank()) {
+            drawCircularAvatar(canvas, avatarPath, w - margin - 56f - 72f, iconTop, 72f)
+        }
 
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
@@ -298,10 +307,36 @@ object ShareCardRenderer {
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.CENTER
         }
+        val footerTop = if (!userIdLabel.isNullOrBlank()) h - margin - 118f else h - margin - 82f
+        if (!userIdLabel.isNullOrBlank()) {
+            canvas.drawText(userIdLabel, w / 2f, footerTop, watermarkPaint)
+        }
         canvas.drawText("Exported $exportedAt", w / 2f, h - margin - 82f, watermarkPaint)
         canvas.drawText(WATERMARK, w / 2f, h - margin - 44f, watermarkPaint)
 
         return bitmap
+    }
+
+    private fun drawCircularAvatar(canvas: Canvas, path: String, left: Float, top: Float, size: Float) {
+        val cleanPath = path.removePrefix("file://")
+        val bmp = runCatching { BitmapFactory.decodeFile(cleanPath) }.getOrNull() ?: return
+        val shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val matrix = Matrix().apply {
+            val scale = maxOf(size / bmp.width.toFloat(), size / bmp.height.toFloat())
+            setScale(scale, scale)
+            postTranslate(left, top)
+        }
+        shader.setLocalMatrix(matrix)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+        val r = size / 2f
+        canvas.drawCircle(left + r, top + r, r, paint)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawCircle(left + r, top + r, r, border)
+        bmp.recycle()
     }
 
     private fun drawSonoraMark(canvas: Canvas, left: Float, top: Float, size: Float) {

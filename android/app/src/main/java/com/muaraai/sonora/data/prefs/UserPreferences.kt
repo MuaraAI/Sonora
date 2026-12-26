@@ -39,7 +39,10 @@ data class SonoraPrefs(
     val autoplayEnabled: Boolean = true,
     val appLanguage: AppLanguage = AppLanguage.EN,
     val audioQuality: AudioQuality = AudioQuality.MEDIUM,
-    val estimatedDataBytes: Long = 0L
+    val estimatedDataBytes: Long = 0L,
+    val userNumberId: String = "",
+    val userHashId: String = "",
+    val profileAvatarUri: String = ""
 )
 
 object PinnedPlaylistRules {
@@ -79,6 +82,9 @@ class UserPreferences(private val context: Context) {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val ESTIMATED_DATA_BYTES = longPreferencesKey("estimated_data_bytes")
+        val USER_NUMBER_ID = stringPreferencesKey("user_number_id")
+        val USER_HASH_ID = stringPreferencesKey("user_hash_id")
+        val PROFILE_AVATAR_URI = stringPreferencesKey("profile_avatar_uri")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -125,7 +131,10 @@ class UserPreferences(private val context: Context) {
             audioQuality = prefs[Keys.AUDIO_QUALITY]
                 ?.let { raw -> runCatching { AudioQuality.valueOf(raw) }.getOrNull() }
                 ?: AudioQuality.MEDIUM,
-            estimatedDataBytes = (prefs[Keys.ESTIMATED_DATA_BYTES] ?: 0L).coerceAtLeast(0L)
+            estimatedDataBytes = (prefs[Keys.ESTIMATED_DATA_BYTES] ?: 0L).coerceAtLeast(0L),
+            userNumberId = prefs[Keys.USER_NUMBER_ID].orEmpty(),
+            userHashId = prefs[Keys.USER_HASH_ID].orEmpty(),
+            profileAvatarUri = prefs[Keys.PROFILE_AVATAR_URI].orEmpty()
         )
     }
 
@@ -254,6 +263,22 @@ class UserPreferences(private val context: Context) {
     suspend fun resetEstimatedDataBytes() {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.ESTIMATED_DATA_BYTES] = 0L
+        }
+    }
+
+    suspend fun setUserIds(numberId: String, hashId: String) {
+        val cleanNum = numberId.trim().take(20)
+        val cleanHash = hashId.trim().take(32)
+        if (cleanNum.isEmpty() || cleanHash.isEmpty()) return
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.USER_NUMBER_ID] = cleanNum
+            prefs[Keys.USER_HASH_ID] = cleanHash
+        }
+    }
+
+    suspend fun setProfileAvatarUri(uriString: String) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PROFILE_AVATAR_URI] = uriString.trim()
         }
     }
 }

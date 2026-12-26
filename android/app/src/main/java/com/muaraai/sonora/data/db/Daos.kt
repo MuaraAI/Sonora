@@ -25,6 +25,18 @@ interface TrackDao {
     @Query("UPDATE tracks SET isLiked = :liked, likedAt = :likedAt WHERE id = :trackId")
     suspend fun setLiked(trackId: String, liked: Boolean, likedAt: Long?)
 
+    @Query(
+        "UPDATE tracks SET title = :title, artist = :artist, album = :album, " +
+            "artworkUri = :artworkUri, hasCustomMetadata = 1 WHERE id = :trackId"
+    )
+    suspend fun updateCustomMetadata(
+        trackId: String,
+        title: String,
+        artist: String,
+        album: String?,
+        artworkUri: String?
+    )
+
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): TrackEntity?
 
@@ -70,11 +82,15 @@ interface TrackDao {
             val existing = existingById[incoming.id]
             if (existing != null) {
                 incoming.copy(
-                    artworkUri = incoming.artworkUri ?: existing.artworkUri,
+                    title = if (existing.hasCustomMetadata) existing.title else incoming.title,
+                    artist = if (existing.hasCustomMetadata) existing.artist else incoming.artist,
+                    album = if (existing.hasCustomMetadata) existing.album else incoming.album,
+                    artworkUri = if (existing.hasCustomMetadata) existing.artworkUri else (incoming.artworkUri ?: existing.artworkUri),
                     downloadedPath = existing.downloadedPath ?: incoming.downloadedPath,
                     addedAt = existing.addedAt,
                     isLiked = existing.isLiked,
-                    likedAt = existing.likedAt
+                    likedAt = existing.likedAt,
+                    hasCustomMetadata = existing.hasCustomMetadata
                 )
             } else {
                 incoming

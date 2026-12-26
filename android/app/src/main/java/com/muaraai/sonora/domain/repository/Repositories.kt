@@ -44,15 +44,41 @@ class TrackRepository(
         trackDao.setLiked(track.id, liked, likedAt)
     }
 
+    suspend fun updateTrackMetadata(
+        track: Track,
+        title: String,
+        artist: String,
+        album: String?,
+        artworkUri: String?
+    ): Track {
+        val cleanTitle = title.trim().ifBlank { track.title }
+        val cleanArtist = artist.trim().ifBlank { track.artist }
+        val cleanAlbum = album?.trim()?.ifBlank { null }
+        val updated = mergePreservingLocalState(track).copy(
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = cleanAlbum,
+            artworkUri = artworkUri ?: track.artworkUri,
+            hasCustomMetadata = true
+        )
+        trackDao.upsert(updated.toEntity())
+        trackDao.updateCustomMetadata(track.id, cleanTitle, cleanArtist, cleanAlbum, updated.artworkUri)
+        return updated
+    }
+
     suspend fun mergePreservingLocalState(track: Track): Track {
         val existing = trackDao.getById(track.id) ?: return track
         return track.copy(
-            artworkUri = track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri,
+            title = if (existing.hasCustomMetadata) existing.title else track.title,
+            artist = if (existing.hasCustomMetadata) existing.artist else track.artist,
+            album = if (existing.hasCustomMetadata) existing.album else (track.album ?: existing.album),
+            artworkUri = if (existing.hasCustomMetadata) existing.artworkUri else (track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri),
             localUri = track.localUri?.takeIf { it.isNotBlank() } ?: existing.localUri,
             downloadedPath = existing.downloadedPath ?: track.downloadedPath,
             mimeType = existing.mimeType ?: track.mimeType,
             isLiked = existing.isLiked || track.isLiked,
-            likedAt = existing.likedAt ?: track.likedAt
+            likedAt = existing.likedAt ?: track.likedAt,
+            hasCustomMetadata = existing.hasCustomMetadata
         )
     }
 
@@ -68,12 +94,16 @@ class TrackRepository(
         val existing = trackDao.getById(track.id)
         val merged = if (existing != null) {
             track.toEntity(addedAt = existing.addedAt).copy(
-                artworkUri = track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri,
+                title = if (existing.hasCustomMetadata) existing.title else track.title,
+                artist = if (existing.hasCustomMetadata) existing.artist else track.artist,
+                album = if (existing.hasCustomMetadata) existing.album else (track.album ?: existing.album),
+                artworkUri = if (existing.hasCustomMetadata) existing.artworkUri else (track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri),
                 localUri = track.localUri?.takeIf { it.isNotBlank() } ?: existing.localUri,
                 downloadedPath = existing.downloadedPath ?: track.downloadedPath,
                 mimeType = existing.mimeType ?: track.mimeType,
                 isLiked = existing.isLiked || track.isLiked,
-                likedAt = existing.likedAt ?: track.likedAt
+                likedAt = existing.likedAt ?: track.likedAt,
+                hasCustomMetadata = existing.hasCustomMetadata
             )
         } else {
             track.toEntity()
