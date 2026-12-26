@@ -1241,6 +1241,30 @@ private fun SonoraRoot(
                 ) {
                     Text(strings.gotIt, color = palette.accent)
                 }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val url = if (prefs.appLanguage == com.muaraai.sonora.ui.theme.AppLanguage.ID) {
+                            "https://github.com/MuaraAI/Sonora/blob/main/CHANGELOG_ID.md"
+                        } else {
+                            "https://github.com/MuaraAI/Sonora/blob/main/CHANGELOG.md"
+                        }
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(url)
+                            ).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                        showWhatsNewDialog = false
+                        scope.launch { container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+                    }
+                ) {
+                    Text("Changelog", color = palette.muted)
+                }
             }
         )
     }
