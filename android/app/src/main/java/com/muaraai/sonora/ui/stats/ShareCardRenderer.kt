@@ -21,6 +21,7 @@ import android.provider.MediaStore
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import com.muaraai.sonora.R
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsSummary
@@ -54,7 +55,7 @@ object ShareCardRenderer {
         displayName: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bitmap = renderBitmap(summary, format, displayName)
+            val bitmap = renderBitmap(summary, format, displayName, context = context)
             shareBitmap(context, bitmap, format).getOrThrow()
         }
     }
@@ -140,7 +141,8 @@ object ShareCardRenderer {
         userIdLabel: String? = null,
         visualSeed: Int = 0,
         sourceFilter: StatsSourceFilter = StatsSourceFilter.ALL,
-        artworkByTrackId: Map<String, String?> = emptyMap()
+        artworkByTrackId: Map<String, String?> = emptyMap(),
+        context: Context? = null
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -301,8 +303,8 @@ object ShareCardRenderer {
             }
         }
         val footerStep = if (isSquare) 28f else 36f
-        val watermarkY = h - margin - if (isSquare) 32f else 44f
-        val exportedY = watermarkY - footerStep
+        val watermarkY = h - margin - if (isSquare) 24f else 32f
+        val exportedY = watermarkY - if (context != null) 0f else footerStep
         val userIdY = exportedY - footerStep
         val footerTop = if (!userIdLabel.isNullOrBlank()) userIdY else exportedY
         val maxTracks = topTracksCount.coerceIn(1, 5)
@@ -397,13 +399,27 @@ object ShareCardRenderer {
             color = COLOR_MUTED
             textSize = if (isSquare) 21f else 24f
             typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
+            textAlign = if (context != null) Paint.Align.LEFT else Paint.Align.CENTER
         }
+        val footerX = if (context != null) iconLeft else w / 2f
         if (!userIdLabel.isNullOrBlank()) {
-            canvas.drawText(userIdLabel, w / 2f, userIdY, watermarkPaint)
+            canvas.drawText(userIdLabel, footerX, userIdY, watermarkPaint)
         }
-        canvas.drawText("Exported $exportedAt", w / 2f, exportedY, watermarkPaint)
-        canvas.drawText(WATERMARK, w / 2f, watermarkY, watermarkPaint)
+        canvas.drawText(exportedAt, footerX, exportedY, watermarkPaint)
+        if (context != null) {
+            val qrSize = if (isSquare) 82f else 98f
+            val qrBottom = watermarkY - if (isSquare) 26f else 30f
+            drawQrBadge(canvas, context, barRight, qrBottom, qrSize)
+            val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = if (isSquare) 16f else 18f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(WATERMARK, barRight, watermarkY, qrLabelPaint)
+        } else {
+            canvas.drawText(WATERMARK, footerX, watermarkY, watermarkPaint)
+        }
 
         return bitmap
     }
@@ -588,7 +604,8 @@ object ShareCardRenderer {
         quoteText: String,
         trackTitle: String,
         trackArtist: String,
-        displayName: String = ""
+        displayName: String = "",
+        context: Context? = null
     ): Bitmap {
         val w = 1080
         val h = 1350
@@ -648,7 +665,7 @@ object ShareCardRenderer {
             textSize = 30f
             typeface = Typeface.SANS_SERIF
         }
-        val titleWidth = w - margin * 2 - 128f
+        val titleWidth = w - margin * 2 - if (context != null) 248f else 128f
         val safeTitle = TextUtils.ellipsize(trackTitle, titlePaint, titleWidth, TextUtils.TruncateAt.END).toString()
         val safeArtist = TextUtils.ellipsize(
             if (displayName.isNotBlank()) "$trackArtist · $displayName" else trackArtist,
@@ -659,14 +676,41 @@ object ShareCardRenderer {
         canvas.drawText(safeTitle, left, h - margin - 170f, titlePaint)
         canvas.drawText(safeArtist, left, h - margin - 124f, artistPaint)
 
-        val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_MUTED
-            textSize = 24f
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
+        if (context != null) {
+            val qrRight = w - margin - 56f
+            val qrLabelY = h - margin - 32f
+            drawQrBadge(canvas, context, qrRight, qrLabelY - 30f, 96f)
+            val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = 18f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(WATERMARK, qrRight, qrLabelY, qrLabelPaint)
+        } else {
+            val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = 24f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
         }
-        canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
         return bitmap
+    }
+
+    private fun drawQrBadge(canvas: Canvas, context: Context, right: Float, bottom: Float, size: Float) {
+        val qrBmp = runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.qr_sonora)
+        }.getOrNull() ?: return
+        val pad = 7f
+        val badgeRect = RectF(right - size, bottom - size, right, bottom)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawRoundRect(badgeRect, 12f, 12f, bgPaint)
+        val dst = RectF(badgeRect.left + pad, badgeRect.top + pad, badgeRect.right - pad, badgeRect.bottom - pad)
+        val imgPaint = Paint().apply { isFilterBitmap = false }
+        canvas.drawBitmap(qrBmp, null, dst, imgPaint)
+        qrBmp.recycle()
     }
 
     private fun drawSonoraMark(canvas: Canvas, left: Float, top: Float, size: Float) {
