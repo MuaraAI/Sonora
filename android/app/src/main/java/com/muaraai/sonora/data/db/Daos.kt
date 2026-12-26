@@ -1,0 +1,110 @@
+package com.muaraai.sonora.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TrackDao {
+    @Query("SELECT * FROM tracks ORDER BY addedAt DESC")
+    fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE source = 'LOCAL' ORDER BY title COLLATE NOCASE ASC")
+    fun observeLocal(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE downloadedPath IS NOT NULL AND downloadedPath != '' ORDER BY addedAt DESC")
+    fun observeDownloads(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): TrackEntity?
+
+    @Query(
+        "SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' " +
+            "ORDER BY (CASE WHEN downloadedPath IS NOT NULL THEN 0 WHEN source = 'LOCAL' THEN 1 ELSE 2 END), title ASC"
+    )
+    fun search(query: String): Flow<List<TrackEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(track: TrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<TrackEntity>)
+
+    @Query("UPDATE tracks SET downloadedPath = :path, mimeType = :mimeType WHERE id = :trackId")
+    suspend fun updateDownloadPath(trackId: String, path: String?, mimeType: String?)
+
+    @Query("DELETE FROM tracks WHERE source = 'LOCAL' AND id NOT IN (:activeIds)")
+    suspend fun deleteMissingLocalTracks(activeIds: List<String>)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<PlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET name = :name, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun rename(id: Long, name: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query(
+        "SELECT t.* FROM tracks t " +
+            "INNER JOIN playlist_tracks pt ON pt.trackId = t.id " +
+            "WHERE pt.playlistId = :playlistId " +
+            "ORDER BY pt.position ASC"
+    )
+    fun observeTracksForPlaylist(playlistId: Long): Flow<List<TrackEntity>>
+
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun nextPosition(playlistId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addTrackRef(ref: PlaylistTrackCrossRef)
+
+    @Transaction
+    suspend fun addTrack(playlistId: Long, trackId: String) {
+        val pos = nextPosition(playlistId)
+        addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos))
+    }
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun removeTrack(playlistId: Long, trackId: String)
+}
+
+@Dao
+interface HistoryDao {
+    @Query(
+        "SELECT t.* FROM tracks t " +
+            "INNER JOIN playback_history h ON h.trackId = t.id " +
+            "ORDER BY h.playedAt DESC LIMIT :limit"
+    )
+    fun observeRecentTracks(limit: Int = 20): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM playback_history WHERE trackId = :trackId LIMIT 1")
+    suspend fun getForTrack(trackId: String): PlaybackHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PlaybackHistoryEntity)
+}
+
+@Dao
+interface ListeningEventDao {
+    @Query("SELECT * FROM listening_events ORDER BY startedAtEpochMs DESC")
+    fun observeAll(): Flow<List<ListeningEventEntity>>
+
+    @Query("SELECT * FROM listening_events WHERE startedAtEpochMs >= :sinceEpochMs ORDER BY startedAtEpochMs ASC")
+    suspend fun getSince(sinceEpochMs: Long): List<ListeningEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: ListeningEventEntity)
+
+    @Query("DELETE FROM listening_events")
+    suspend fun clearAll()
+}

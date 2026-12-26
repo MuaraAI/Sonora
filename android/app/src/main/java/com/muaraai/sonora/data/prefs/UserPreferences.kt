@@ -1,0 +1,96 @@
+package com.muaraai.sonora.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.ZoneId
+
+enum class ThemeMode { DARK, LIGHT, SYSTEM }
+enum class LibraryViewMode { LIST, GRID }
+
+data class SonoraPrefs(
+    val timezoneId: String = ZoneId.systemDefault().id,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
+    val pinnedPlaylistIds: List<Long> = emptyList()
+)
+
+object PinnedPlaylistRules {
+    const val MAX_PINNED = 4
+
+    fun togglePin(current: List<Long>, playlistId: Long): List<Long> {
+        return if (current.contains(playlistId)) {
+            current.filterNot { it == playlistId }
+        } else {
+            (listOf(playlistId) + current).distinct().take(MAX_PINNED)
+        }
+    }
+
+    fun normalizeZoneId(candidate: String, fallback: String = ZoneId.systemDefault().id): String {
+        val trimmed = candidate.trim()
+        return runCatching { ZoneId.of(trimmed).id }.getOrDefault(fallback)
+    }
+}
+
+private val Context.sonoraDataStore by preferencesDataStore(name = "sonora_prefs")
+
+class UserPreferences(private val context: Context) {
+    private object Keys {
+        val TIMEZONE_ID = stringPreferencesKey("timezone_id")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
+        val PINNED_PLAYLIST_IDS = stringPreferencesKey("pinned_playlist_ids")
+    }
+
+    val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data.map { prefs ->
+        val tz = PinnedPlaylistRules.normalizeZoneId(
+            prefs[Keys.TIMEZONE_ID].orEmpty()
+        )
+        val theme = prefs[Keys.THEME_MODE]
+            ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
+            ?: ThemeMode.DARK
+        val viewMode = prefs[Keys.LIBRARY_VIEW_MODE]
+            ?.let { raw -> runCatching { LibraryViewMode.valueOf(raw) }.getOrNull() }
+            ?: LibraryViewMode.LIST
+        val pinned = prefs[Keys.PINNED_PLAYLIST_IDS]
+            .orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .distinct()
+            .take(PinnedPlaylistRules.MAX_PINNED)
+
+        SonoraPrefs(
+            timezoneId = tz,
+            themeMode = theme,
+            libraryViewMode = viewMode,
+            pinnedPlaylistIds = pinned
+        )
+    }
+
+    suspend fun setTimezone(zoneId: String) {
+        val safe = PinnedPlaylistRules.normalizeZoneId(zoneId)
+        context.sonoraDataStore.edit { it[Keys.TIMEZONE_ID] = safe }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.sonoraDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setLibraryViewMode(mode: LibraryViewMode) {
+        context.sonoraDataStore.edit { it[Keys.LIBRARY_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun togglePinnedPlaylist(playlistId: Long) {
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_PLAYLIST_IDS]
+                .orEmpty()
+                .split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+            val updated = PinnedPlaylistRules.togglePin(current, playlistId)
+            prefs[Keys.PINNED_PLAYLIST_IDS] = updated.joinToString(",")
+        }
+    }
+}
