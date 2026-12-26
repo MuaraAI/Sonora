@@ -67,6 +67,7 @@ class PlaybackController(
     private var networkRetryCount: Int = 0
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
+    private var isPlaylistQueue = false
     private var preferredQuality: AudioQuality = AudioQuality.MEDIUM
     private var onEstimatedDataBytes: ((Long) -> Unit)? = null
     private var prefetchedForTrackId: String? = null
@@ -126,6 +127,7 @@ class PlaybackController(
                 if (next == null) {
                     val current = queueManager.currentTrack
                     val shouldAutoplay = _state.value.autoplayEnabled &&
+                        !isPlaylistQueue &&
                         current != null &&
                         current.source == TrackSource.YOUTUBE &&
                         !isFetchingAutoplay
@@ -217,9 +219,14 @@ class PlaybackController(
         }
     }
 
-    fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
+    fun playTrack(
+        track: Track,
+        queue: List<Track> = listOf(track),
+        lockToQueue: Boolean = false
+    ) {
         val startIndex = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         queueGeneration++
+        isPlaylistQueue = lockToQueue
         lastRemovedTrack = null
         queueManager.setQueue(queue, startIndex)
         retriedExpiryForTrackId = null
@@ -351,6 +358,7 @@ class PlaybackController(
     fun clearQueue() {
         flushSession()
         queueGeneration++
+        isPlaylistQueue = false
         lastRemovedTrack = null
         mediaController?.stop()
         queueManager.clear()

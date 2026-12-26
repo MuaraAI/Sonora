@@ -638,13 +638,13 @@ private fun SonoraRoot(
                             currentTrackId = playbackState.currentTrack?.id,
                             onPlayAll = {
                                 playlistTracks.firstOrNull()?.let { first ->
-                                    container.playbackController.playTrack(first, playlistTracks)
+                                    container.playbackController.playTrack(first, playlistTracks, lockToQueue = true)
                                 }
                             },
                             onShuffleAll = {
                                 if (playlistTracks.isNotEmpty()) {
                                     val shuffled = playlistTracks.shuffled()
-                                    container.playbackController.playTrack(shuffled.first(), shuffled)
+                                    container.playbackController.playTrack(shuffled.first(), shuffled, lockToQueue = true)
                                 }
                             },
                             onDownloadAll = {
@@ -662,7 +662,9 @@ private fun SonoraRoot(
                                     selectedPlaylist = playlist.copy(name = newName)
                                 }
                             },
-                            onPlayTrack = container.playbackController::playTrack,
+                            onPlayTrack = { track, queue ->
+                                container.playbackController.playTrack(track, queue, lockToQueue = true)
+                            },
                             onPlayNext = container.playbackController::playNext,
                             onRemoveTrack = { track ->
                                 scope.launch {
