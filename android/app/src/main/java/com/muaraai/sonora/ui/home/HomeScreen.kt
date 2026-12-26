@@ -61,6 +61,7 @@ fun HomeScreen(
     onOpenLocal: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenArtist: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -203,8 +204,12 @@ fun HomeScreen(
                             modifier = Modifier
                                 .width(84.dp)
                                 .clickable {
-                                    artistTracks.firstOrNull()?.let { first ->
-                                        onPlayTrack(first, artistTracks)
+                                    if (onOpenArtist != null) {
+                                        onOpenArtist(artist)
+                                    } else {
+                                        artistTracks.firstOrNull()?.let { first ->
+                                            onPlayTrack(first, artistTracks)
+                                        }
                                     }
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,

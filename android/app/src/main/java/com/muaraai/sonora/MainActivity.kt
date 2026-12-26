@@ -77,6 +77,7 @@ import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
 import com.muaraai.sonora.ui.components.SonoraTab
 import com.muaraai.sonora.ui.components.TrackActionSheet
+import com.muaraai.sonora.ui.home.ArtistDetailScreen
 import com.muaraai.sonora.ui.home.HomeScreen
 import com.muaraai.sonora.ui.library.LibraryFilter
 import com.muaraai.sonora.ui.library.LibraryScreen
@@ -96,7 +97,7 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
 
-private enum class SubScreen { NONE, STATS, SETTINGS, PLAYLIST }
+private enum class SubScreen { NONE, STATS, SETTINGS, PLAYLIST, ARTIST }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +132,9 @@ private fun SonoraRoot(
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
     var previousSubScreen by remember { mutableStateOf(SubScreen.NONE) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var selectedArtistName by remember { mutableStateOf<String?>(null) }
+    var artistYouTubeTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var isLoadingArtistTracks by remember { mutableStateOf(false) }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
@@ -429,6 +433,16 @@ private fun SonoraRoot(
         missing.forEach { artist ->
             container.searchRepository.searchYouTube(artist, limit = 3)
         }
+    }
+
+    LaunchedEffect(subScreen, selectedArtistName) {
+        if (subScreen != SubScreen.ARTIST) return@LaunchedEffect
+        val artist = selectedArtistName ?: return@LaunchedEffect
+        artistYouTubeTracks = emptyList()
+        isLoadingArtistTracks = true
+        container.searchRepository.searchYouTube(artist, limit = 12)
+            .onSuccess { artistYouTubeTracks = it }
+        isLoadingArtistTracks = false
     }
 
     // Re-fetch lyrics automatically when the active track changes while LyricsSheet is open.
@@ -789,6 +803,45 @@ private fun SonoraRoot(
                         onBack = navigateBack
                     )
                 }
+                SubScreen.ARTIST -> {
+                    val artist = selectedArtistName
+                    if (artist == null) {
+                        subScreen = SubScreen.NONE
+                    } else {
+                        val ytAvatars by YouTubeClient.artistAvatars.collectAsState()
+                        val localMatches = remember(allTracks, recentTracks, popularTracks, artist) {
+                            (allTracks + recentTracks + popularTracks)
+                                .filter { it.artist.equals(artist, ignoreCase = true) }
+                                .distinctBy { it.id }
+                        }
+                        val combined = remember(localMatches, artistYouTubeTracks, likedIds) {
+                            (localMatches + artistYouTubeTracks)
+                                .distinctBy { it.id }
+                                .map { it.copy(isLiked = it.id in likedIds) }
+                        }
+                        val avatar = ytAvatars[artist.trim().lowercase()]
+                            ?: combined.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
+                        ArtistDetailScreen(
+                            artistName = artist,
+                            avatarUri = avatar,
+                            tracks = combined,
+                            isLoading = isLoadingArtistTracks,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onBack = navigateBack,
+                            onPlayTrack = container.playbackController::playTrack,
+                            onPlayNext = container.playbackController::playNext,
+                            onToggleLike = toggleLike,
+                            onOpenTrackActions = { track -> actionSheetTrack = track },
+                            onPlayAll = { list ->
+                                list.firstOrNull()?.let { container.playbackController.playTrack(it, list) }
+                            },
+                            onShufflePlay = { list ->
+                                val shuffled = list.shuffled()
+                                shuffled.firstOrNull()?.let { container.playbackController.playTrack(it, shuffled) }
+                            }
+                        )
+                    }
+                }
                 SubScreen.NONE -> {
                     HorizontalPager(
                         state = pagerState,
@@ -827,6 +880,11 @@ private fun SonoraRoot(
                                     }
                                     previousSubScreen = SubScreen.NONE
                                     subScreen = SubScreen.SETTINGS
+                                },
+                                onOpenArtist = { artist ->
+                                    selectedArtistName = artist
+                                    previousSubScreen = SubScreen.NONE
+                                    subScreen = SubScreen.ARTIST
                                 }
                             )
                             SonoraTab.SEARCH -> SearchScreen(
