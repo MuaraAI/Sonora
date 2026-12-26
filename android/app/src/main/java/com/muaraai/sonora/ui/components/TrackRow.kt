@@ -160,18 +160,6 @@ fun TrackRow(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            } else if (onDownloadClick != null && !track.isOfflineAvailable) {
-                IconButton(
-                    onClick = onDownloadClick,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "Download offline",
-                        tint = palette.muted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
         }
     }
