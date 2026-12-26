@@ -17,14 +17,17 @@ class FolderTreeScanner(private val context: Context) {
 
     private val audioExtensions = setOf("mp3", "m4a", "opus", "flac", "wav", "ogg", "aac")
 
-    suspend fun scanFolders(treeUriStrings: Set<String>): List<TrackEntity> = withContext(Dispatchers.IO) {
+    suspend fun scanFolders(
+        treeUriStrings: Set<String>,
+        filter: LocalScanFilter = LocalScanFilter()
+    ): List<TrackEntity> = withContext(Dispatchers.IO) {
         val results = mutableListOf<TrackEntity>()
         treeUriStrings.forEach { rawUri ->
             val treeUri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return@forEach
             val rootDocId = runCatching {
                 DocumentsContract.getTreeDocumentId(treeUri)
             }.getOrNull() ?: return@forEach
-            scanDirectory(treeUri, rootDocId, results)
+            scanDirectory(treeUri, rootDocId, filter, results)
         }
         results.distinctBy { it.id }
     }
@@ -32,6 +35,7 @@ class FolderTreeScanner(private val context: Context) {
     private fun scanDirectory(
         treeUri: Uri,
         parentDocId: String,
+        filter: LocalScanFilter,
         out: MutableList<TrackEntity>,
         depth: Int = 0
     ) {
@@ -40,7 +44,8 @@ class FolderTreeScanner(private val context: Context) {
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
         )
 
         runCatching {
@@ -48,17 +53,25 @@ class FolderTreeScanner(private val context: Context) {
                 val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
                 while (cursor.moveToNext()) {
                     val docId = cursor.getString(idCol) ?: continue
                     val displayName = cursor.getString(nameCol).orEmpty()
                     val mime = cursor.getString(mimeCol).orEmpty()
+                    val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
 
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        scanDirectory(treeUri, docId, out, depth + 1)
+                        val decodedPath = Uri.decode(docId)
+                        if (filter.shouldInclude(0L, 0L, "/$decodedPath/")) {
+                            scanDirectory(treeUri, docId, filter, out, depth + 1)
+                        }
                     } else if (isAudioFile(displayName, mime)) {
                         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                        out += buildTrackEntity(docUri, displayName, mime)
+                        val entity = buildTrackEntity(docUri, displayName, mime)
+                        if (filter.shouldInclude(entity.durationMs, sizeBytes, Uri.decode(docId))) {
+                            out += entity
+                        }
                     }
                 }
             }

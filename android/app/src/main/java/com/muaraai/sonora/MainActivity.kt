@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.muaraai.sonora.data.db.PlaylistEntity
+import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.SonoraPrefs
@@ -126,12 +127,23 @@ private fun SonoraRoot(
     val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
 
     val context = container.application
+    val currentScanFilter = remember(prefs.minAudioDurationSec, prefs.minAudioSizeKb, prefs.excludedFolderUris) {
+        LocalScanFilter(
+            minDurationSec = prefs.minAudioDurationSec,
+            minSizeKb = prefs.minAudioSizeKb,
+            excludedFolderTokens = prefs.excludedFolderUris
+                .map { LocalScanFilter.tokenFromTreeUri(it) }
+                .filter { it.isNotBlank() }
+                .toSet()
+        )
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPermission = granted
         if (granted) {
-            scope.launch { container.trackRepository.syncLocalMediaStore(prefs.localFolderUris) }
+            scope.launch { container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, currentScanFilter) }
         }
     }
 
@@ -147,15 +159,34 @@ private fun SonoraRoot(
             }
             scope.launch {
                 container.userPreferences.addLocalFolderUri(uri.toString())
-                val count = container.trackRepository.syncLocalMediaStore(prefs.localFolderUris + uri.toString())
+                val count = container.trackRepository.syncLocalMediaStore(
+                    prefs.localFolderUris + uri.toString(),
+                    currentScanFilter
+                )
                 snackbarHostState.showSnackbar("Indexed $count local tracks")
+            }
+        }
+    }
+
+    val excludedFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                container.userPreferences.addExcludedFolderUri(uri.toString())
+                val updatedFilter = currentScanFilter.copy(
+                    excludedFolderTokens = currentScanFilter.excludedFolderTokens +
+                        LocalScanFilter.tokenFromTreeUri(uri.toString())
+                )
+                val count = container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, updatedFilter)
+                snackbarHostState.showSnackbar("Excluded folder. $count tracks remaining.")
             }
         }
     }
 
     LaunchedEffect(Unit) {
         if (hasAudioPermission || prefs.localFolderUris.isNotEmpty()) {
-            container.trackRepository.syncLocalMediaStore(prefs.localFolderUris)
+            container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, currentScanFilter)
         }
         medioraVersion = MedioraBridge.getVersion().getOrElse { err ->
             "error: ${err.message ?: err::class.java.simpleName}"
@@ -284,16 +315,52 @@ private fun SonoraRoot(
                         medioraVersion = medioraVersion,
                         downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
                         localFolders = prefs.localFolderUris,
+                        excludedFolders = prefs.excludedFolderUris,
+                        minAudioDurationSec = prefs.minAudioDurationSec,
+                        minAudioSizeKb = prefs.minAudioSizeKb,
                         onAddLocalFolder = { folderPickerLauncher.launch(null) },
                         onRemoveLocalFolder = { folderUri ->
                             scope.launch {
                                 container.userPreferences.removeLocalFolderUri(folderUri)
-                                container.trackRepository.syncLocalMediaStore(prefs.localFolderUris - folderUri)
+                                container.trackRepository.syncLocalMediaStore(
+                                    prefs.localFolderUris - folderUri,
+                                    currentScanFilter
+                                )
+                            }
+                        },
+                        onAddExcludedFolder = { excludedFolderPickerLauncher.launch(null) },
+                        onRemoveExcludedFolder = { folderUri ->
+                            scope.launch {
+                                container.userPreferences.removeExcludedFolderUri(folderUri)
+                                val updatedFilter = currentScanFilter.copy(
+                                    excludedFolderTokens = (prefs.excludedFolderUris - folderUri)
+                                        .map { LocalScanFilter.tokenFromTreeUri(it) }
+                                        .filter { it.isNotBlank() }
+                                        .toSet()
+                                )
+                                container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, updatedFilter)
+                            }
+                        },
+                        onSelectMinDurationSec = { sec ->
+                            scope.launch {
+                                container.userPreferences.setMinAudioDurationSec(sec)
+                                val updated = currentScanFilter.copy(minDurationSec = sec)
+                                container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, updated)
+                            }
+                        },
+                        onSelectMinSizeKb = { kb ->
+                            scope.launch {
+                                container.userPreferences.setMinAudioSizeKb(kb)
+                                val updated = currentScanFilter.copy(minSizeKb = kb)
+                                container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, updated)
                             }
                         },
                         onRescanLocalFolders = {
                             scope.launch {
-                                val count = container.trackRepository.syncLocalMediaStore(prefs.localFolderUris)
+                                val count = container.trackRepository.syncLocalMediaStore(
+                                    prefs.localFolderUris,
+                                    currentScanFilter
+                                )
                                 snackbarHostState.showSnackbar("Indexed $count local tracks")
                             }
                         },

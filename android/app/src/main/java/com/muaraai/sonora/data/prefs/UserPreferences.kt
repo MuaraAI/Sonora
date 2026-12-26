@@ -3,6 +3,7 @@ package com.muaraai.sonora.data.prefs
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -21,6 +22,9 @@ data class SonoraPrefs(
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val pinnedPlaylistIds: List<Long> = emptyList(),
     val localFolderUris: Set<String> = emptySet(),
+    val excludedFolderUris: Set<String> = emptySet(),
+    val minAudioDurationSec: Int = 60,
+    val minAudioSizeKb: Int = 100,
     val dismissedUpdateTag: String = ""
 )
 
@@ -51,6 +55,9 @@ class UserPreferences(private val context: Context) {
         val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val PINNED_PLAYLIST_IDS = stringPreferencesKey("pinned_playlist_ids")
         val LOCAL_FOLDER_URIS = stringSetPreferencesKey("local_folder_uris")
+        val EXCLUDED_FOLDER_URIS = stringSetPreferencesKey("excluded_folder_uris")
+        val MIN_AUDIO_DURATION_SEC = intPreferencesKey("min_audio_duration_sec")
+        val MIN_AUDIO_SIZE_KB = intPreferencesKey("min_audio_size_kb")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
@@ -81,6 +88,9 @@ class UserPreferences(private val context: Context) {
             libraryViewMode = viewMode,
             pinnedPlaylistIds = pinned,
             localFolderUris = prefs[Keys.LOCAL_FOLDER_URIS].orEmpty(),
+            excludedFolderUris = prefs[Keys.EXCLUDED_FOLDER_URIS].orEmpty(),
+            minAudioDurationSec = (prefs[Keys.MIN_AUDIO_DURATION_SEC] ?: 60).coerceAtLeast(0),
+            minAudioSizeKb = (prefs[Keys.MIN_AUDIO_SIZE_KB] ?: 100).coerceAtLeast(0),
             dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
         )
     }
@@ -122,6 +132,34 @@ class UserPreferences(private val context: Context) {
         context.sonoraDataStore.edit { prefs ->
             val current = prefs[Keys.LOCAL_FOLDER_URIS].orEmpty()
             prefs[Keys.LOCAL_FOLDER_URIS] = current - uriString
+        }
+    }
+
+    suspend fun addExcludedFolderUri(uriString: String) {
+        val clean = uriString.trim()
+        if (clean.isEmpty()) return
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_FOLDER_URIS].orEmpty()
+            prefs[Keys.EXCLUDED_FOLDER_URIS] = current + clean
+        }
+    }
+
+    suspend fun removeExcludedFolderUri(uriString: String) {
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_FOLDER_URIS].orEmpty()
+            prefs[Keys.EXCLUDED_FOLDER_URIS] = current - uriString
+        }
+    }
+
+    suspend fun setMinAudioDurationSec(seconds: Int) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.MIN_AUDIO_DURATION_SEC] = seconds.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setMinAudioSizeKb(kb: Int) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.MIN_AUDIO_SIZE_KB] = kb.coerceAtLeast(0)
         }
     }
 

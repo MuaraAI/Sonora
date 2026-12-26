@@ -51,8 +51,15 @@ fun SettingsScreen(
     medioraVersion: String,
     downloadedSizeLabel: String,
     localFolders: Set<String>,
+    excludedFolders: Set<String>,
+    minAudioDurationSec: Int,
+    minAudioSizeKb: Int,
     onAddLocalFolder: () -> Unit,
     onRemoveLocalFolder: (String) -> Unit,
+    onAddExcludedFolder: () -> Unit,
+    onRemoveExcludedFolder: (String) -> Unit,
+    onSelectMinDurationSec: (Int) -> Unit,
+    onSelectMinSizeKb: (Int) -> Unit,
     onRescanLocalFolders: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onSelectTimezone: (String) -> Unit,
@@ -202,6 +209,98 @@ fun SettingsScreen(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Remove folder",
+                        tint = palette.muted
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Local audio filters",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 6.dp)
+            )
+            Text(
+                text = "Skip tracks shorter than",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0, 30, 60, 90, 120).forEach { sec ->
+                    FilterPill(
+                        label = if (sec == 0) "Off" else "${sec}s",
+                        selected = sec == minAudioDurationSec,
+                        onClick = { onSelectMinDurationSec(sec) }
+                    )
+                }
+            }
+            Text(
+                text = "Skip files smaller than",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0, 100, 500, 1000).forEach { kb ->
+                    FilterPill(
+                        label = if (kb == 0) "Off" else "${kb} KB",
+                        selected = kb == minAudioSizeKb,
+                        onClick = { onSelectMinSizeKb(kb) }
+                    )
+                }
+            }
+            Text(
+                text = "Excluded folders (WhatsApp, Ringtones, Alarms auto-skipped)",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterPill(
+                    label = "Exclude folder",
+                    selected = false,
+                    onClick = onAddExcludedFolder
+                )
+            }
+        }
+
+        items(excludedFolders.toList(), key = { "exfolder_$it" }) { folderUri ->
+            val label = android.net.Uri.decode(folderUri).substringAfterLast(':')
+                .substringAfterLast('/').ifBlank { folderUri }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = palette.muted
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { onRemoveExcludedFolder(folderUri) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Remove excluded folder",
                         tint = palette.muted
                     )
                 }

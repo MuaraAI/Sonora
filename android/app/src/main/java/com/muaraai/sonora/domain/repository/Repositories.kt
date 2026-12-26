@@ -9,6 +9,7 @@ import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.db.TrackDao
 import com.muaraai.sonora.data.db.TrackSource
 import com.muaraai.sonora.data.local.FolderTreeScanner
+import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.local.MediaStoreScanner
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.domain.model.Track
@@ -73,14 +74,17 @@ class TrackRepository(
         )
     }
 
-    suspend fun syncLocalMediaStore(customFolders: Set<String> = emptySet()): Int {
+    suspend fun syncLocalMediaStore(
+        customFolders: Set<String> = emptySet(),
+        filter: LocalScanFilter = LocalScanFilter()
+    ): Int {
         val fromMediaStore = if (mediaStoreScanner.hasAudioPermission()) {
-            mediaStoreScanner.scanAudioTracks()
+            mediaStoreScanner.scanAudioTracks(filter)
         } else {
             emptyList()
         }
         val fromFolders = if (customFolders.isNotEmpty()) {
-            folderTreeScanner.scanFolders(customFolders)
+            folderTreeScanner.scanFolders(customFolders, filter)
         } else {
             emptyList()
         }
