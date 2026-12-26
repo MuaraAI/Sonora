@@ -65,6 +65,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.toBitmap
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.domain.StatsAggregator
