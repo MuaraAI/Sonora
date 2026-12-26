@@ -6,28 +6,25 @@
 
 # Sonora
 
-**Music player Android native yang ringan dan open-source, ditenagai oleh [Mediora](https://github.com/MuaraAI/mediora) (`MuaraAI`).**
+Sonora adalah pemutar musik Android open-source buatan MuaraAI yang memakai [Mediora](https://github.com/MuaraAI/mediora) untuk mengambil stream audio dari YouTube. Lagu bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
 
-Putar musik online dari YouTube, download ke offline sebagai `.m4a`/`.opus` native (tanpa FFmpeg), dan putar file MP3/audio lokal di HP dalam satu UX bersih ala Spotify, lengkap dengan statistik mendengarkan (timezone configurable, misal WIB Jakarta) dan kartu Wrapped siap share.
+Rilis awalnya ada di versi `0.0.1` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk v2. Ekstraksi YouTube dijalankan langsung di dalam proses lewat `libmediora.so` yang dikompilasi menggunakan `mora 0.6.5` (Android NDK), sehingga aplikasi tidak perlu membawa runtime Python atau WebView.
 
-- **Lisensi**: Apache-2.0
-- **Status**: v1 (Android Mobile) sedang dikembangkan · v2 Desktop direncanakan
-- **Engine**: Mediora (`v0.6.1`) di-compile via target Android NDK `mora 0.6.5` (`libmediora.so` lewat JNI)
+## Isi rilis 0.0.1
 
-## Fitur Utama
+- Pembacaan audio lokal lewat `MediaStore` ditambah pilihan banyak folder secara manual (Storage Access Framework).
+- Pencarian YouTube, pemutaran latar belakang dengan Media3, dan unduhan offline `.m4a`/`.opus`.
+- Navigasi tiga tab (`Home`, `Search`, `Library`), mini-player yang menempel di atas tab, gestur geser untuk antrean putar, lirik sinkron dari LRCLIB, playlist lokal, dan pilihan tampilan daftar atau grid.
+- Statistik durasi dengar yang mengikuti zona waktu pilihan (misalnya `Asia/Jakarta` / WIB, WITA, WIT, atau UTC) beserta ekspor kartu PNG offline ber-watermark `sonora.muaraai.com` dan `github.com/MuaraAI/Sonora`.
+- Pengecekan pembaruan langsung dari GitHub Releases (`MuaraAI/Sonora`).
 
-- **Super ringan**: Tanpa runtime Python, tanpa WebView scraper, tanpa FFmpeg.
-- **Library terpadu**: File audio lokal (`MediaStore`), streaming YouTube, dan hasil download offline di satu tempat.
-- **UX tenang ala Spotify**: 3 tab bawah (`Home`, `Search`, `Library`), Mini-Player sticky, gestur swipe, Queue 1-tap, toggle Grid/List, dan pin playlist.
-- **Stats & Share Card Wrapped**: Rekap durasi mendengarkan sesuai timezone pilihan (`Asia/Jakarta` / WIB, WITA, WIT, UTC, atau `ZoneId` lain) + export kartu PNG offline ber-watermark `sonora.muaraai.com` / `github.com/MuaraAI/Sonora`.
+## Struktur repo
 
-## Struktur Repo
-
-- `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI yang dipakai bersama Android v1 & Desktop v2
+- `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI yang dipakai bersama Android v1 dan Desktop v2
 - `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room, DataStore)
 - `desktop/`: Placeholder untuk v2 Desktop
 - `assets/`: Aset brand SVG
-- `docs/`: Panduan arsitektur & kontributor
+- `docs/`: Panduan arsitektur dan kontributor
 
 ## Dokumentasi
 
@@ -38,4 +35,4 @@ Putar musik online dari YouTube, download ke offline sebagai `.m4a`/`.opus` nati
 
 ## Lisensi
 
-Berlisensi **Apache License 2.0** (lihat [LICENSE](LICENSE) dan [NOTICE](NOTICE)).
+Berlisensi Apache License 2.0 (lihat [LICENSE](LICENSE) dan [NOTICE](NOTICE)).

@@ -6,28 +6,25 @@
 
 # Sonora
 
-**A lightweight, open-source native Android music player powered by [Mediora](https://github.com/MuaraAI/mediora) (`MuaraAI`).**
+Sonora is an open-source Android music player built by MuaraAI on top of [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
 
-Stream audio from YouTube, download tracks offline as native `.m4a`/`.opus` (no FFmpeg), and play local MP3/audio files in one clean, Spotify-inspired experience, complete with timezone-aware Listening Stats and shareable Wrapped cards.
+The current version is `0.0.1` (Apache-2.0). A desktop client is planned for v2. YouTube extraction runs in-process through `libmediora.so`, compiled with `mora 0.6.5` for Android NDK instead of carrying a Python or WebView runtime.
 
-- **License**: Apache-2.0
-- **Status**: v1 (Android Mobile) in active development · v2 Desktop planned
-- **Engine**: Mediora (`v0.6.1`) compiled via `mora 0.6.5` Android NDK target (`libmediora.so` via JNI)
+## What is included in 0.0.1
 
-## Highlights
+- Local audio via `MediaStore` plus custom multi-folder selection (Storage Access Framework).
+- YouTube search, background streaming with Media3, and native `.m4a`/`.opus` offline downloads.
+- Three-tab navigation (`Home`, `Search`, `Library`), a sticky mini-player, swipe-to-queue, synced LRCLIB lyrics, playlist management, and a grid/list toggle.
+- Timezone-aware listening stats (such as `Asia/Jakarta` / WIB, WITA, WIT, or UTC) with offline PNG share cards marked `sonora.muaraai.com` and `github.com/MuaraAI/Sonora`.
+- Update checks against GitHub Releases (`MuaraAI/Sonora`).
 
-- **Truly lightweight**: Zero Python runtime, zero WebView scrapers, zero bundled FFmpeg.
-- **Unified Library**: Local device audio (`MediaStore`), online YouTube streaming, and offline downloads side by side.
-- **Calm Spotify-inspired UX**: 3 bottom tabs (`Home`, `Search`, `Library`), sticky Mini-Player, swipe gestures, 1-tap Queue, Grid/List library toggle, and pinned playlists.
-- **Listening Stats & Shareable Wrapped Cards**: Timezone-aware listening duration (`Asia/Jakarta` / WIB, WITA, WIT, UTC, or any `ZoneId`) with offline PNG Wrapped cards watermarked `sonora.muaraai.com` / `github.com/MuaraAI/Sonora`.
+## Repository layout
 
-## Repository Layout
-
-- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for Android v1 & Desktop v2
+- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for Android v1 and Desktop v2
 - `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room, DataStore)
 - `desktop/`: Placeholder for v2 Desktop
 - `assets/`: Brand SVG assets
-- `docs/`: Architecture & contributor guides
+- `docs/`: Architecture and contributor guides
 
 ## Documentation
 
@@ -38,4 +35,4 @@ Stream audio from YouTube, download tracks offline as native `.m4a`/`.opus` (no 
 
 ## License
 
-Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
+Licensed under the Apache License 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).

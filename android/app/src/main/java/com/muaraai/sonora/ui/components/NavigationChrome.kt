@@ -52,14 +52,14 @@ fun FilterPill(
     val palette = SonoraTheme.colors
     val bg = if (selected) palette.accent else palette.surfaceAlt
     val fg = if (selected) palette.accentInk else palette.text
-    val borderColor = if (selected) palette.accent else palette.border
+    val borderColor = if (selected) palette.accent else palette.borderStrong
 
     Box(
         modifier = modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .border(1.dp, borderColor.copy(alpha = if (selected) 1f else 0.6f), RoundedCornerShape(50))
+            .border(1.dp, borderColor, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center

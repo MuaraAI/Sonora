@@ -28,6 +28,7 @@ data class SonoraPalette(
     val accentInk: Color,
     val warn: Color,
     val border: Color,
+    val borderStrong: Color,
     val isDark: Boolean
 )
 
@@ -41,6 +42,7 @@ val SonoraDarkPalette = SonoraPalette(
     accentInk = Color(0xFF0B0E11),
     warn = Color(0xFFF59E0B),
     border = Color(0xFF3B4250),
+    borderStrong = Color(0xFF6B7588),
     isDark = true
 )
 
@@ -54,6 +56,7 @@ val SonoraLightPalette = SonoraPalette(
     accentInk = Color(0xFFFFFFFF),
     warn = Color(0xFFD97706),
     border = Color(0xFFD2CDC2),
+    borderStrong = Color(0xFF7B776F),
     isDark = false
 )
 

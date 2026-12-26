@@ -90,7 +90,7 @@ fun SearchScreen(
                 focusedContainerColor = palette.surfaceAlt,
                 unfocusedContainerColor = palette.surfaceAlt,
                 focusedBorderColor = palette.accent,
-                unfocusedBorderColor = palette.border,
+                unfocusedBorderColor = palette.borderStrong,
                 focusedTextColor = palette.text,
                 unfocusedTextColor = palette.text,
                 cursorColor = palette.accent
