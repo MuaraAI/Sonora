@@ -1,23 +1,23 @@
-# Features Guide (0.0.8)
+# Features Guide (0.0.11)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
 ## Home, Search, and Library
 
-- **Three-tab navigation with horizontal swipe**: `Home` (Continue listening, Artists strip, Popular on YouTube, More from history), `Search` (YouTube + local search, quick category chips, recent search history), and `Library`.
+- **Three-tab navigation with horizontal swipe**: `Home` (Continue listening, Artists strip with persistent avatars & `ArtistDetailScreen`, `SmartDiscovery` personalized/explore pool with refresh, More from history), `Search` (YouTube + local search, quick category chips, recent search history), and `Library`.
 - **Library tabs & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, and `Playlists`. Long-press any track row or grid card to enter multi-select mode for bulk **Add to playlist**, **Like**, or safe **Delete** (removes offline downloads, history, likes, or DB entries without deleting original device audio files).
 - **Live download progress**: Animated `CircularProgressIndicator` with percentage readout across `TrackRow`, `NowPlayingSheet`, and `TrackActionSheet` (tap to cancel while downloading), plus completion/failure snackbars.
 - **Sorting & views**: Sort by `Recent`, `A-Z`, or `Artist`, and switch between `LIST` and `GRID` views (persisted in DataStore).
-- **Playlists**: Create local playlists, pin up to 4 at the top, view auto-mosaic 2x2 playlist covers built from the first 4 track artworks, and open playlist detail for Play, Shuffle, Download all, Rename, and Undo removal.
-- **Track action sheet**: Long-press or tap `⋮` on any track row for Like, Add to playlist / Create playlist & add, Play next, Add to queue, Download offline, and **Edit info & cover** (non-destructive Room v3 `hasCustomMetadata` + 1:1 custom cover via `SquareImageHelper`).
-- **Motion & skeletons**: Calm pulse skeletons (`SonoraSkeletonBox`, `TrackRowSkeleton`), portrait-locked layout, and `Palette`-tinted Now Playing background.
+- **Playlists**: Create local playlists, pin up to 4 at the top, view auto-mosaic 2x2 playlist covers built from the first 4 track artworks, and open playlist detail for Play (with `lockToQueue` to prevent autoplay spillover), Shuffle, Download all, Rename, and Undo removal.
+- **Track action sheet**: Long-press or tap `⋮` on any track row for Like, Add to playlist / Create playlist & add, Play next, Add to queue, Download offline, and **Edit info & cover** (non-destructive Room v3 `hasCustomMetadata` + 1:1 custom cover preview via `SquareImageHelper`).
+- **Motion & skeletons**: Animated 5-bar `SonoraEqualizerIndicator` on active tracks, calm pulse skeletons (`SonoraSkeletonBox`, `TrackRowSkeleton`), portrait-locked layout, and `Palette`-tinted Now Playing background.
 
 ## Playback, Cache, and Lyrics
 
-- **Media3 ExoPlayer `MediaSessionService`** with background playback, audio focus, becoming-noisy handling, and sleep timer (15m / 30m / 60m / End of song).
+- **Media3 ExoPlayer `MediaSessionService`** with background playback, monochrome Sonora notification icon (`ic_stat_sonora`), audio focus, becoming-noisy handling, thin `4dp` seek bar with `12dp` circular thumb, inline EN/ID status hint pill (Shuffle/Repeat/Speed/Sleep), and sleep timer (15m / 30m / 60m / End of song).
 - **YouTube streaming**: Resolved in-process via native BoringSSL `YouTubeClient.kt` (`VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID` InnerTube fallback chain).
 - **Audio quality selector**: Choose `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), or `Best` (`HIGH`) in Settings.
-- **256 MB LRU streaming cache**: `SimpleCache` + `CacheDataSource` in `cacheDir/stream_cache` with safe fallback when unavailable.
+- **256 MB LRU streaming cache**: `SimpleCache` + `CacheDataSource` in `cacheDir/stream_cache` with buffered progress bar on `NowPlayingSheet` and safe fallback when unavailable. Coil 3 artwork caches are capped at `12%` RAM / `32 MB` disk.
 - **Background next-track prefetch**: Pre-resolves the next YouTube track at 70% playback progress for faster transitions.
 - **Autoplay radio**: Optional toggle in Settings to queue similar YouTube tracks when the queue ends.
 - **Playback history**: Tracks enter History only after at least 1 second of real playback.
@@ -34,18 +34,18 @@
 
 - **Offline User ID**: Generated once on first launch via 128-bit `SecureRandom` + `SHA-256` (`SNR-XXXXXXXXXX` Hash ID + 10-digit Number ID), preserved across encrypted `.sonora` backups.
 - **1:1 Profile Avatar**: Pick a custom avatar in Settings (center-cropped 512px JPEG, 12 MB input cap), rendered circularly on Share Cards.
-- **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `UTC`), complete with per-track **play counts**, **cover artwork thumbnails**, and **All / YouTube / Local** source filter.
-- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` filter, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com`.
+- **Timezone-aware Listening Stats**: Aggregates active playback only across Today, This Week, This Month, and All Time using the configured `ZoneId` (e.g. `Asia/Jakarta` / WIB, `Asia/Makassar` / WITA, `Asia/Jayapura` / WIT, `Asia/Kuala_Lumpur` / MYT, US zones, `UTC`), complete with per-track **play counts**, **cover artwork thumbnails**, and **All / YouTube / Local** source filter.
+- **Wrapped Share Cards**: Export offline PNG cards in `9:16` Story (`1080×1920`), `4:5` Portrait (`1080×1350`), or `1:1` Square (`1080×1080`), with `Top 3` / `Top 5` selector, `All / YouTube / Local` single-source filter, rounded track cover thumbnails, 4 shuffleable matte generative backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`), scrollable preview dialog, optional toggles for Data Usage and User ID, Save to Gallery (`Pictures/Sonora`), and watermark `sonora.muaraai.com`.
 
 ## Settings, Backup, Updates, and i18n
 
 - **Language & theme**: Switch between English (`EN`) and Indonesian (`ID`), and between `Dark` (default), `Light`, and `System` themes.
 - **Estimated data usage**: Tracks streaming and download bytes with a Reset button in Settings.
 - **Encrypted Backup & Restore (`.sonora`)**: `BackupCrypto` v2 uses PBKDF2-HMAC-SHA256 (`210,000` iterations) + AES-256-GCM with 33-byte header AAD and key zeroing (legacy v1 decrypt compatible). Covers tracks, playlists, history, listening events, preferences, and User IDs.
-- **Auto-Update**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`.
-- **About & Donate**: Displays Sonora version, Mediora engine version, Website/GitHub links, and Saweria / SociaBuzz links.
+- **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
+- **About & Donate**: Displays Sonora version, lazy-loaded Mediora bridge version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.8`)
+## Known Limitations (`0.0.11`)
 
 - On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).
