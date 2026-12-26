@@ -160,23 +160,25 @@ object ShareCardRenderer {
         drawCardBackdrop(canvas, cardRect, visualSeed)
         canvas.drawRoundRect(cardRect, 40f, 40f, borderPaint)
 
+        val isSquare = format == ShareCardFormat.SQUARE
         val iconLeft = margin + 56f
-        val iconTop = margin + 56f
-        drawSonoraMark(canvas, iconLeft, iconTop, 72f)
+        val iconTop = margin + if (isSquare) 40f else 56f
+        val markSize = if (isSquare) 60f else 72f
+        drawSonoraMark(canvas, iconLeft, iconTop, markSize)
         if (!avatarPath.isNullOrBlank()) {
-            drawCircularAvatar(canvas, avatarPath, w - margin - 56f - 72f, iconTop, 72f)
+            drawCircularAvatar(canvas, avatarPath, w - margin - 56f - markSize, iconTop, markSize)
         }
 
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
-            textSize = 44f
+            textSize = if (isSquare) 38f else 44f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("sonora", iconLeft + 94f, iconTop + 52f, brandPaint)
+        canvas.drawText("sonora", iconLeft + markSize + 20f, iconTop + (markSize * 0.72f), brandPaint)
 
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
-            textSize = 28f
+            textSize = if (isSquare) 24f else 28f
             typeface = Typeface.MONOSPACE
         }
         val zone = runCatching { ZoneId.of(summary.zoneId) }.getOrDefault(ZoneId.systemDefault())
@@ -188,24 +190,30 @@ object ShareCardRenderer {
         } else {
             summary.period.label
         }
-        canvas.drawText(periodMeta, iconLeft, iconTop + 128f, metaPaint)
-        canvas.drawText(dateRange, iconLeft, iconTop + 166f, metaPaint)
+        val metaTop = iconTop + if (isSquare) 100f else 128f
+        val metaStep = if (isSquare) 30f else 38f
+        canvas.drawText(periodMeta, iconLeft, metaTop, metaPaint)
+        canvas.drawText(dateRange, iconLeft, metaTop + metaStep, metaPaint)
 
         val heroY = when (format) {
             ShareCardFormat.STORY -> 470f
             ShareCardFormat.PORTRAIT -> 415f
-            ShareCardFormat.SQUARE -> 375f
+            ShareCardFormat.SQUARE -> 332f
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
-            textSize = 30f
+            textSize = if (isSquare) 24f else 30f
             typeface = Typeface.SANS_SERIF
         }
-        canvas.drawText("Total listening time", iconLeft, heroY - 96f, labelPaint)
+        canvas.drawText("Total listening time", iconLeft, heroY - (if (isSquare) 66f else 96f), labelPaint)
 
         val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
-            textSize = if (format == ShareCardFormat.STORY) 118f else 96f
+            textSize = when (format) {
+                ShareCardFormat.STORY -> 118f
+                ShareCardFormat.PORTRAIT -> 96f
+                ShareCardFormat.SQUARE -> 76f
+            }
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         canvas.drawText(
@@ -217,42 +225,54 @@ object ShareCardRenderer {
 
         val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
-            textSize = 32f
+            textSize = if (isSquare) 26f else 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText("${summary.streakDays}-day listening streak", iconLeft, heroY + 62f, streakPaint)
+        canvas.drawText("${summary.streakDays}-day listening streak", iconLeft, heroY + (if (isSquare) 40f else 62f), streakPaint)
 
-        val barTop = heroY + 114f
+        val barTop = heroY + if (isSquare) 62f else 114f
         val barRight = w - margin - 56f
         val barWidth = barRight - iconLeft
         var rowY: Float
         if (sourceFilter == StatsSourceFilter.ALL) {
-            val barRect = RectF(iconLeft, barTop, barRight, barTop + 20f)
+            val barH = if (isSquare) 16f else 20f
+            val barRect = RectF(iconLeft, barTop, barRight, barTop + barH)
             val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE_ALT }
-            canvas.drawRoundRect(barRect, 10f, 10f, barBgPaint)
+            canvas.drawRoundRect(barRect, barH / 2f, barH / 2f, barBgPaint)
 
             val total = summary.totalListenedMs.coerceAtLeast(1L)
             val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
             if (ytFraction > 0f) {
                 val ytPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
                 canvas.drawRoundRect(
-                    RectF(iconLeft, barTop, iconLeft + barWidth * ytFraction, barTop + 20f),
-                    10f,
-                    10f,
+                    RectF(iconLeft, barTop, iconLeft + barWidth * ytFraction, barTop + barH),
+                    barH / 2f,
+                    barH / 2f,
                     ytPaint
                 )
             }
 
-            val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
-                "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
-            canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
-            if (!dataUsageLabel.isNullOrBlank()) {
-                canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
-            }
-            rowY = barTop + when (format) {
-                ShareCardFormat.STORY -> 156f
-                ShareCardFormat.PORTRAIT -> 136f
-                ShareCardFormat.SQUARE -> 118f
+            if (isSquare) {
+                val compactSplit = buildString {
+                    append("YT ${StatsAggregator.formatDurationHuman(summary.youtubeMs)} · ")
+                    append("Local ${StatsAggregator.formatDurationHuman(summary.localMs)}")
+                    if (!dataUsageLabel.isNullOrBlank()) {
+                        append(" · Data $dataUsageLabel")
+                    }
+                }
+                canvas.drawText(compactSplit, iconLeft, barTop + 46f, metaPaint)
+                rowY = barTop + 94f
+            } else {
+                val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
+                    "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
+                canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
+                if (!dataUsageLabel.isNullOrBlank()) {
+                    canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
+                }
+                rowY = barTop + if (format == ShareCardFormat.STORY) 156f else 136f
+                if (!dataUsageLabel.isNullOrBlank()) {
+                    rowY += 28f
+                }
             }
         } else {
             val singleLabel = when (sourceFilter) {
@@ -260,54 +280,66 @@ object ShareCardRenderer {
                 StatsSourceFilter.LOCAL -> "Local/Offline only"
                 StatsSourceFilter.ALL -> ""
             }
-            canvas.drawText(singleLabel, iconLeft, barTop + 14f, metaPaint)
-            if (!dataUsageLabel.isNullOrBlank()) {
-                canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 52f, metaPaint)
-            }
-            rowY = barTop + when (format) {
-                ShareCardFormat.STORY -> 112f
-                ShareCardFormat.PORTRAIT -> 96f
-                ShareCardFormat.SQUARE -> 82f
+            if (isSquare) {
+                val compactSingle = if (!dataUsageLabel.isNullOrBlank()) {
+                    "$singleLabel · Data $dataUsageLabel"
+                } else {
+                    singleLabel
+                }
+                canvas.drawText(compactSingle, iconLeft, barTop + 14f, metaPaint)
+                rowY = barTop + 64f
+            } else {
+                canvas.drawText(singleLabel, iconLeft, barTop + 14f, metaPaint)
+                if (!dataUsageLabel.isNullOrBlank()) {
+                    canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 52f, metaPaint)
+                }
+                rowY = barTop + if (format == ShareCardFormat.STORY) 112f else 96f
+                if (!dataUsageLabel.isNullOrBlank()) {
+                    rowY += 28f
+                }
             }
         }
-        if (!dataUsageLabel.isNullOrBlank()) {
-            rowY += 28f
-        }
-        val footerTop = if (!userIdLabel.isNullOrBlank()) h - margin - 118f else h - margin - 82f
+        val footerStep = if (isSquare) 28f else 36f
+        val watermarkY = h - margin - if (isSquare) 32f else 44f
+        val exportedY = watermarkY - footerStep
+        val userIdY = exportedY - footerStep
+        val footerTop = if (!userIdLabel.isNullOrBlank()) userIdY else exportedY
         val maxTracks = topTracksCount.coerceIn(1, 5)
         val shownTracks = summary.topTracks.take(maxTracks)
 
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
-            textSize = 34f
+            textSize = if (isSquare) 28f else 34f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         canvas.drawText("Top $maxTracks tracks", iconLeft, rowY, sectionPaint)
-        rowY += if (format == ShareCardFormat.SQUARE && maxTracks >= 5) 42f else 56f
+        rowY += if (isSquare) 42f else 56f
 
+        val isCompact = isSquare && maxTracks >= 5
+        val subOffset = if (isCompact) 26f else 34f
+        val minStep = if (isCompact) 58f else 68f
         val baseStep = when {
             format == ShareCardFormat.STORY -> 104f
             format == ShareCardFormat.PORTRAIT -> if (maxTracks >= 5) 82f else 94f
-            else -> if (maxTracks >= 5) 66f else 78f
+            else -> if (maxTracks >= 5) 72f else 84f
         }
         // Keep the last track subtitle clear of the footer across all card formats.
-        val availableForRows = (footerTop - 52f - rowY - 34f).coerceAtLeast(160f)
+        val availableForRows = (footerTop - 44f - rowY - subOffset).coerceAtLeast(minStep * (shownTracks.size - 1).coerceAtLeast(1))
         val maxStepForFooter = if (shownTracks.size > 1) availableForRows / (shownTracks.size - 1) else baseStep
-        val rowStep = minOf(baseStep, maxStepForFooter)
-        val isCompact = rowStep < 70f
+        val rowStep = minOf(baseStep, maxStepForFooter).coerceAtLeast(minStep)
         val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
-            textSize = if (isCompact) 28f else 32f
+            textSize = if (isCompact) 26f else 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val rowSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
-            textSize = if (isCompact) 22f else 26f
+            textSize = if (isCompact) 20f else 26f
             typeface = Typeface.SANS_SERIF
         }
         val rowDurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
-            textSize = if (isCompact) 22f else 26f
+            textSize = if (isCompact) 20f else 26f
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.RIGHT
         }
@@ -315,7 +347,6 @@ object ShareCardRenderer {
         val titleMeasurePaint = TextPaint(rowTitlePaint)
         val subMeasurePaint = TextPaint(rowSubPaint)
         val maxTitleWidth = (barWidth - 180f).coerceAtLeast(240f)
-        val subOffset = if (isCompact) 28f else 34f
         shownTracks.forEachIndexed { idx, stat ->
             val rawTitle = "${idx + 1}. ${stat.title}"
             val title = TextUtils.ellipsize(rawTitle, titleMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
@@ -335,15 +366,15 @@ object ShareCardRenderer {
 
         val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
-            textSize = 24f
+            textSize = if (isSquare) 21f else 24f
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.CENTER
         }
         if (!userIdLabel.isNullOrBlank()) {
-            canvas.drawText(userIdLabel, w / 2f, footerTop, watermarkPaint)
+            canvas.drawText(userIdLabel, w / 2f, userIdY, watermarkPaint)
         }
-        canvas.drawText("Exported $exportedAt", w / 2f, h - margin - 82f, watermarkPaint)
-        canvas.drawText(WATERMARK, w / 2f, h - margin - 44f, watermarkPaint)
+        canvas.drawText("Exported $exportedAt", w / 2f, exportedY, watermarkPaint)
+        canvas.drawText(WATERMARK, w / 2f, watermarkY, watermarkPaint)
 
         return bitmap
     }
