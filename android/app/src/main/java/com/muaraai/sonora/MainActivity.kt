@@ -1,33 +1,339 @@
 package com.muaraai.sonora
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.data.prefs.LibraryViewMode
+import com.muaraai.sonora.data.prefs.SonoraPrefs
+import com.muaraai.sonora.data.prefs.ThemeMode
+import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.model.StatsPeriod
+import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.ui.components.MiniPlayer
+import com.muaraai.sonora.ui.components.SonoraBottomNavBar
+import com.muaraai.sonora.ui.components.SonoraTab
+import com.muaraai.sonora.ui.home.HomeScreen
+import com.muaraai.sonora.ui.library.LibraryFilter
+import com.muaraai.sonora.ui.library.LibraryScreen
+import com.muaraai.sonora.ui.player.NowPlayingSheet
+import com.muaraai.sonora.ui.player.QueueSheet
+import com.muaraai.sonora.ui.search.SearchScreen
+import com.muaraai.sonora.ui.settings.SettingsScreen
+import com.muaraai.sonora.ui.stats.ShareCardRenderer
+import com.muaraai.sonora.ui.stats.StatsScreen
+import com.muaraai.sonora.ui.theme.SonoraTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.util.Locale
+
+private enum class SubScreen { NONE, STATS, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val container = (application as SonoraApp).container
+
         setContent {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF0F1115)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Sonora",
-                    color = Color(0xFFF0EEE9)
-                )
+            val prefs by container.userPreferences.prefsFlow.collectAsState(initial = SonoraPrefs())
+            val darkTheme = when (prefs.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            SonoraTheme(darkTheme = darkTheme) {
+                SonoraRoot(container = container, prefs = prefs)
             }
         }
+    }
+}
+
+@Composable
+private fun SonoraRoot(
+    container: AppContainer,
+    prefs: SonoraPrefs
+) {
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var activeTab by remember { mutableStateOf(SonoraTab.HOME) }
+    var subScreen by remember { mutableStateOf(SubScreen.NONE) }
+    var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var statsPeriod by remember { mutableStateOf(StatsPeriod.THIS_WEEK) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var isSearchingYt by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+
+    var medioraVersion by remember { mutableStateOf("checking...") }
+    var downloadedBytes by remember { mutableStateOf(0L) }
+    var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
+
+    val playbackState by container.playbackController.state.collectAsState()
+    val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
+    val localTracks by container.trackRepository.observeLocal().collectAsState(initial = emptyList())
+    val downloadTracks by container.trackRepository.observeDownloads().collectAsState(initial = emptyList())
+    val recentTracks by container.trackRepository.observeRecent().collectAsState(initial = emptyList())
+    val playlists by container.playlistRepository.observeAll().collectAsState(initial = emptyList())
+    val listeningEvents by container.trackRepository.observeListeningEvents().collectAsState(initial = emptyList())
+    val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted
+        if (granted) {
+            scope.launch { container.trackRepository.syncLocalMediaStore() }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (hasAudioPermission) {
+            container.trackRepository.syncLocalMediaStore()
+        }
+        medioraVersion = MedioraBridge.getVersion().getOrElse { "not bundled" }
+        downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+    }
+
+    LaunchedEffect(playbackState.errorMessage) {
+        val msg = playbackState.errorMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        container.playbackController.clearError()
+    }
+
+    LaunchedEffect(searchQuery) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isEmpty()) {
+            youtubeResults = emptyList()
+            searchError = null
+            isSearchingYt = false
+            return@LaunchedEffect
+        }
+        delay(350L)
+        isSearchingYt = true
+        searchError = null
+        container.searchRepository.searchYouTube(trimmed)
+            .onSuccess { youtubeResults = it }
+            .onFailure { searchError = it.message ?: "YouTube search failed" }
+        isSearchingYt = false
+    }
+
+    val zoneId = remember(prefs.timezoneId) {
+        runCatching { ZoneId.of(prefs.timezoneId) }.getOrDefault(ZoneId.systemDefault())
+    }
+    val statsSummary = remember(listeningEvents, statsPeriod, zoneId) {
+        StatsAggregator.aggregate(
+            events = listeningEvents,
+            period = statsPeriod,
+            zoneId = zoneId
+        )
+    }
+
+    val palette = SonoraTheme.colors
+    val context = container.application
+
+    Scaffold(
+        containerColor = palette.bg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (subScreen == SubScreen.NONE) {
+                Column {
+                    MiniPlayer(
+                        state = playbackState,
+                        onExpand = { showNowPlaying = true },
+                        onTogglePlayPause = container.playbackController::togglePlayPause
+                    )
+                    SonoraBottomNavBar(
+                        selectedTab = activeTab,
+                        onSelect = { activeTab = it }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.bg)
+                .statusBarsPadding()
+                .padding(padding)
+        ) {
+            when (subScreen) {
+                SubScreen.STATS -> {
+                    StatsScreen(
+                        summary = statsSummary,
+                        selectedPeriod = statsPeriod,
+                        onSelectPeriod = { statsPeriod = it },
+                        onShare = { format ->
+                            scope.launch {
+                                ShareCardRenderer.renderAndShare(context, statsSummary, format)
+                                    .onFailure { snackbarHostState.showSnackbar("Could not share card") }
+                            }
+                        },
+                        onOpenTimezoneSettings = { subScreen = SubScreen.SETTINGS },
+                        onBack = { subScreen = SubScreen.NONE }
+                    )
+                }
+                SubScreen.SETTINGS -> {
+                    val mb = downloadedBytes / (1024.0 * 1024.0)
+                    SettingsScreen(
+                        timezoneId = prefs.timezoneId,
+                        themeMode = prefs.themeMode,
+                        medioraVersion = medioraVersion,
+                        downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
+                        onSelectTimezone = { tz -> scope.launch { container.userPreferences.setTimezone(tz) } },
+                        onSelectTheme = { mode -> scope.launch { container.userPreferences.setThemeMode(mode) } },
+                        onBack = { subScreen = SubScreen.NONE }
+                    )
+                }
+                SubScreen.NONE -> {
+                    when (activeTab) {
+                        SonoraTab.HOME -> HomeScreen(
+                            recentTracks = recentTracks,
+                            downloadsCount = downloadTracks.size,
+                            localCount = localTracks.size,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onPlayTrack = container.playbackController::playTrack,
+                            onPlayNext = container.playbackController::playNext,
+                            onOpenDownloads = {
+                                libraryFilter = LibraryFilter.DOWNLOADS
+                                activeTab = SonoraTab.LIBRARY
+                            },
+                            onOpenLocal = {
+                                libraryFilter = LibraryFilter.LOCAL
+                                activeTab = SonoraTab.LIBRARY
+                            },
+                            onOpenStats = { subScreen = SubScreen.STATS },
+                            onOpenSettings = {
+                                scope.launch {
+                                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                                }
+                                subScreen = SubScreen.SETTINGS
+                            }
+                        )
+                        SonoraTab.SEARCH -> SearchScreen(
+                            query = searchQuery,
+                            localResults = localSearchResults,
+                            youtubeResults = youtubeResults,
+                            isSearchingYouTube = isSearchingYt,
+                            errorMessage = searchError,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onQueryChange = { searchQuery = it },
+                            onPlayTrack = container.playbackController::playTrack,
+                            onPlayNext = container.playbackController::playNext,
+                            onDownloadTrack = { track ->
+                                scope.launch {
+                                    container.downloadRepository.enqueue(track)
+                                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
+                                }
+                            }
+                        )
+                        SonoraTab.LIBRARY -> {
+                            val filtered = when (libraryFilter) {
+                                LibraryFilter.ALL -> allTracks
+                                LibraryFilter.DOWNLOADS -> downloadTracks
+                                LibraryFilter.LOCAL -> localTracks
+                                LibraryFilter.PLAYLISTS -> emptyList()
+                            }
+                            LibraryScreen(
+                                tracks = filtered,
+                                playlists = playlists,
+                                pinnedPlaylistIds = prefs.pinnedPlaylistIds,
+                                selectedFilter = libraryFilter,
+                                viewMode = prefs.libraryViewMode,
+                                currentTrackId = playbackState.currentTrack?.id,
+                                hasAudioPermission = hasAudioPermission,
+                                onSelectFilter = { libraryFilter = it },
+                                onToggleViewMode = {
+                                    val next = if (prefs.libraryViewMode == LibraryViewMode.LIST) {
+                                        LibraryViewMode.GRID
+                                    } else {
+                                        LibraryViewMode.LIST
+                                    }
+                                    scope.launch { container.userPreferences.setLibraryViewMode(next) }
+                                },
+                                onRequestAudioPermission = {
+                                    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        Manifest.permission.READ_MEDIA_AUDIO
+                                    } else {
+                                        Manifest.permission.READ_EXTERNAL_STORAGE
+                                    }
+                                    permissionLauncher.launch(perm)
+                                },
+                                onCreatePlaylist = { name ->
+                                    scope.launch { container.playlistRepository.create(name) }
+                                },
+                                onTogglePinPlaylist = { id ->
+                                    scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
+                                },
+                                onPlayTrack = container.playbackController::playTrack,
+                                onPlayNext = container.playbackController::playNext
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNowPlaying) {
+        NowPlayingSheet(
+            state = playbackState,
+            onDismiss = { showNowPlaying = false },
+            onTogglePlayPause = container.playbackController::togglePlayPause,
+            onSkipNext = container.playbackController::skipNext,
+            onSkipPrevious = container.playbackController::skipPrevious,
+            onSeek = container.playbackController::seekTo,
+            onToggleShuffle = container.playbackController::toggleShuffle,
+            onCycleRepeat = container.playbackController::cycleRepeatMode,
+            onDownload = { track ->
+                scope.launch {
+                    container.downloadRepository.enqueue(track)
+                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
+                }
+            },
+            onOpenQueue = { showQueue = true }
+        )
+    }
+
+    if (showQueue) {
+        QueueSheet(
+            queue = playbackState.queue,
+            currentIndex = playbackState.currentIndex,
+            onMove = container.playbackController::moveQueueItem,
+            onRemove = container.playbackController::removeFromQueue,
+            onClear = container.playbackController::clearQueue,
+            onDismiss = { showQueue = false }
+        )
     }
 }

@@ -1,0 +1,261 @@
+package com.muaraai.sonora.ui.stats
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.core.content.FileProvider
+import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.model.StatsSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+enum class ShareCardFormat(val width: Int, val height: Int, val label: String) {
+    STORY(1080, 1920, "Story 9:16"),
+    SQUARE(1080, 1080, "Square 1:1")
+}
+
+object ShareCardRenderer {
+
+    private const val COLOR_BG = 0xFF0F1115.toInt()
+    private const val COLOR_SURFACE = 0xFF171A20.toInt()
+    private const val COLOR_SURFACE_ALT = 0xFF1E232B.toInt()
+    private const val COLOR_TEXT = 0xFFF0EEE9.toInt()
+    private const val COLOR_MUTED = 0xFFA3A8B2.toInt()
+    private const val COLOR_ACCENT = 0xFF2DC49A.toInt()
+    private const val COLOR_BORDER = 0xFF3B4250.toInt()
+    private const val WATERMARK = "sonora.muaraai.com · github.com/MuaraAI/Sonora"
+
+    suspend fun renderAndShare(
+        context: Context,
+        summary: StatsSummary,
+        format: ShareCardFormat
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = renderBitmap(summary, format)
+            val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
+            val outFile = File(cacheDir, "sonora_wrapped_${format.name.lowercase()}.png")
+            FileOutputStream(outFile).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            bitmap.recycle()
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "Share Sonora Stats").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+    }
+
+    private fun renderBitmap(summary: StatsSummary, format: ShareCardFormat): Bitmap {
+        val w = format.width.toFloat()
+        val h = format.height.toFloat()
+        val bitmap = Bitmap.createBitmap(format.width, format.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Background canvas
+        canvas.drawColor(COLOR_BG)
+
+        val margin = 64f
+        val cardRect = RectF(margin, margin, w - margin, h - margin)
+        val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(cardRect, 40f, 40f, surfacePaint)
+        canvas.drawRoundRect(cardRect, 40f, 40f, borderPaint)
+
+        // Sonora brand mark (top-left)
+        val iconLeft = margin + 56f
+        val iconTop = margin + 56f
+        drawSonoraMark(canvas, iconLeft, iconTop, 72f)
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 44f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("sonora", iconLeft + 94f, iconTop + 52f, brandPaint)
+
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 28f
+            typeface = Typeface.MONOSPACE
+        }
+        val periodMeta = "${summary.period.label} · ${summary.zoneId}"
+        canvas.drawText(periodMeta, iconLeft, iconTop + 132f, metaPaint)
+
+        // Hero duration
+        val heroY = if (format == ShareCardFormat.STORY) 470f else 390f
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 30f
+            typeface = Typeface.SANS_SERIF
+        }
+        canvas.drawText("Total listening time", iconLeft, heroY - 96f, labelPaint)
+
+        val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            textSize = if (format == ShareCardFormat.STORY) 118f else 96f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        canvas.drawText(
+            StatsAggregator.formatDurationHuman(summary.totalListenedMs),
+            iconLeft,
+            heroY,
+            heroPaint
+        )
+
+        val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 32f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        canvas.drawText("${summary.streakDays}-day listening streak", iconLeft, heroY + 62f, streakPaint)
+
+        // Local vs YouTube split bar
+        val barTop = heroY + 114f
+        val barRight = w - margin - 56f
+        val barWidth = barRight - iconLeft
+        val barRect = RectF(iconLeft, barTop, barRight, barTop + 20f)
+        val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE_ALT }
+        canvas.drawRoundRect(barRect, 10f, 10f, barBgPaint)
+
+        val total = summary.totalListenedMs.coerceAtLeast(1L)
+        val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        if (ytFraction > 0f) {
+            val ytPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+            canvas.drawRoundRect(
+                RectF(iconLeft, barTop, iconLeft + barWidth * ytFraction, barTop + 20f),
+                10f,
+                10f,
+                ytPaint
+            )
+        }
+
+        val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
+            "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
+        canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
+
+        // Top tracks
+        var rowY = barTop + if (format == ShareCardFormat.STORY) 156f else 132f
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 34f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("Top tracks", iconLeft, rowY, sectionPaint)
+        rowY += 58f
+
+        val maxTracks = if (format == ShareCardFormat.STORY) 5 else 3
+        val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 32f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val rowSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 26f
+            typeface = Typeface.SANS_SERIF
+        }
+        val rowDurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            textSize = 26f
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.RIGHT
+        }
+
+        summary.topTracks.take(maxTracks).forEachIndexed { idx, stat ->
+            val title = "${idx + 1}. ${stat.title.take(28)}"
+            canvas.drawText(title, iconLeft, rowY, rowTitlePaint)
+            canvas.drawText(stat.subtitle.take(32), iconLeft + 34f, rowY + 34f, rowSubPaint)
+            canvas.drawText(
+                StatsAggregator.formatDurationHuman(stat.listenedMs),
+                barRight,
+                rowY,
+                rowDurPaint
+            )
+            rowY += if (format == ShareCardFormat.STORY) 104f else 84f
+        }
+
+        // Subtle footer watermark
+        val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 24f
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
+
+        return bitmap
+    }
+
+    private fun drawSonoraMark(canvas: Canvas, left: Float, top: Float, size: Float) {
+        val box = RectF(left, top, left + size, top + size)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        canvas.drawRoundRect(box, size * 0.22f, size * 0.22f, bgPaint)
+        canvas.drawRoundRect(box, size * 0.22f, size * 0.22f, strokePaint)
+
+        val scale = size / 64f
+        canvas.save()
+        canvas.translate(left, top)
+        canvas.scale(scale, scale)
+
+        val waveOuter = Path().apply {
+            moveTo(44f, 18f)
+            cubicTo(36f, 12f, 18f, 14f, 18f, 24f)
+            cubicTo(18f, 32f, 46f, 32f, 46f, 42f)
+            cubicTo(46f, 51f, 28f, 52f, 20f, 46f)
+        }
+        val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawPath(waveOuter, outerPaint)
+
+        val waveInner = Path().apply {
+            moveTo(39f, 23f)
+            cubicTo(33f, 19f, 24f, 20f, 24f, 25f)
+            cubicTo(24f, 30f, 40f, 31f, 40f, 39f)
+            cubicTo(40f, 44f, 31f, 45f, 25f, 41f)
+        }
+        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(140, 0x2D, 0xC4, 0x9A)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawPath(waveInner, innerPaint)
+
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TEXT }
+        canvas.drawCircle(44f, 18f, 2.2f, dotPaint)
+
+        canvas.restore()
+    }
+}

@@ -1,0 +1,307 @@
+package com.muaraai.sonora.ui.stats
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.model.StatsPeriod
+import com.muaraai.sonora.domain.model.StatsSummary
+import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.theme.SonoraTheme
+
+@Composable
+fun StatsScreen(
+    summary: StatsSummary,
+    selectedPeriod: StatsPeriod,
+    onSelectPeriod: (StatsPeriod) -> Unit,
+    onShare: (ShareCardFormat) -> Unit,
+    onOpenTimezoneSettings: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SonoraTheme.colors
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.bg),
+        contentPadding = PaddingValues(bottom = 32.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = palette.text
+                        )
+                    }
+                    Text(
+                        text = "Listening stats",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.text
+                    )
+                }
+                Text(
+                    text = summary.zoneId,
+                    style = SonoraTheme.monoStyle,
+                    color = palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onOpenTimezoneSettings)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                items(StatsPeriod.entries) { period ->
+                    FilterPill(
+                        label = period.label,
+                        selected = period == selectedPeriod,
+                        onClick = { onSelectPeriod(period) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Total listening time",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.muted
+                )
+                Text(
+                    text = StatsAggregator.formatDurationHuman(summary.totalListenedMs),
+                    style = SonoraTheme.monoStyle.copy(fontSize = 36.sp, lineHeight = 42.sp),
+                    color = palette.accent
+                )
+                Text(
+                    text = "${summary.streakDays}-day streak",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.text
+                )
+
+                val total = summary.totalListenedMs.coerceAtLeast(1L)
+                val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surfaceAlt)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(ytFraction)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.accent)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}",
+                        style = SonoraTheme.monoStyle,
+                        color = palette.muted
+                    )
+                    Text(
+                        text = "Offline/Local ${StatsAggregator.formatDurationHuman(summary.localMs)}",
+                        style = SonoraTheme.monoStyle,
+                        color = palette.muted
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ShareButton(
+                        label = "Share Story",
+                        onClick = { onShare(ShareCardFormat.STORY) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShareButton(
+                        label = "Share Square",
+                        onClick = { onShare(ShareCardFormat.SQUARE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (summary.topTracks.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Top tracks",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+            }
+            itemsIndexed(summary.topTracks, key = { _, stat -> "tr_${stat.key}" }) { idx, stat ->
+                StatRankRow(
+                    rank = idx + 1,
+                    title = stat.title,
+                    subtitle = stat.subtitle,
+                    trailing = StatsAggregator.formatDurationHuman(stat.listenedMs)
+                )
+            }
+        }
+
+        if (summary.topArtists.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Top artists",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+            }
+            itemsIndexed(summary.topArtists, key = { _, stat -> "ar_${stat.key}" }) { idx, stat ->
+                StatRankRow(
+                    rank = idx + 1,
+                    title = stat.title,
+                    subtitle = stat.subtitle,
+                    trailing = StatsAggregator.formatDurationHuman(stat.listenedMs)
+                )
+            }
+        }
+
+        item {
+            Text(
+                text = "Share cards include watermark: sonora.muaraai.com · github.com/MuaraAI/Sonora",
+                style = SonoraTheme.monoStyle,
+                color = palette.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShareButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SonoraTheme.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(palette.surfaceAlt)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = null,
+            tint = palette.accent
+        )
+        Text(
+            text = "  $label",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.text
+        )
+    }
+}
+
+@Composable
+private fun StatRankRow(
+    rank: Int,
+    title: String,
+    subtitle: String,
+    trailing: String
+) {
+    val palette = SonoraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "$rank",
+            style = SonoraTheme.monoStyle,
+            color = palette.accent
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = trailing,
+            style = SonoraTheme.monoStyle,
+            color = palette.muted
+        )
+    }
+}
