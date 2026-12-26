@@ -10,6 +10,8 @@ All notable changes to Sonora will be documented in this file.
 
 ### Fixed
 - Fixed YouTube direct streaming (`Could not load audio stream`) by sending `visitorData` + `playbackContext` with updated `ANDROID_VR 1.65.10`, `IOS 20.10.4`, and `ANDROID 20.10.38` InnerTube clients.
+- Locked app orientation to portrait (`screenOrientation="portrait"`) to prevent horizontal layout bugs.
+- Included `libraryViewMode`, `autoplayEnabled`, `pinnedPlaylistIds`, and `searchHistory` in encrypted `.sonora` backups.
 
 ## [0.0.4] - 2026-12-26
 

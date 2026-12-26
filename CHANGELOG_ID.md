@@ -10,6 +10,8 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 
 ### Diperbaiki
 - Perbaikan streaming YouTube langsung (`Could not load audio stream`) dengan menambahkan `visitorData` + `playbackContext` serta client InnerTube terbaru (`ANDROID_VR 1.65.10`, `IOS 20.10.4`, `ANDROID 20.10.38`).
+- Kunci orientasi layar ke portrait (`screenOrientation="portrait"`) supaya tidak bug saat HP miring.
+- Menambahkan `libraryViewMode`, `autoplayEnabled`, `pinnedPlaylistIds`, dan `searchHistory` ke dalam backup terenkripsi `.sonora`.
 
 ## [0.0.4] - 2026-12-26
 

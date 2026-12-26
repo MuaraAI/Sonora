@@ -9,6 +9,7 @@ import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.db.PlaylistTrackCrossRef
 import com.muaraai.sonora.data.db.SonoraDatabase
 import com.muaraai.sonora.data.db.TrackEntity
+import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.data.prefs.PinnedPlaylistRules
 import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
@@ -71,6 +72,10 @@ data class SonoraBackupPayload(
     val displayName: String = "",
     val timezoneId: String,
     val themeMode: String,
+    val libraryViewMode: String = LibraryViewMode.LIST.name,
+    val autoplayEnabled: Boolean = true,
+    val pinnedPlaylistIds: List<Long> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
     val minAudioDurationSec: Int = 60,
     val minAudioSizeKb: Int = 100,
     val tracks: List<BackupTrackDto> = emptyList(),
@@ -113,6 +118,10 @@ object BackupManager {
                 displayName = prefs.displayName,
                 timezoneId = PinnedPlaylistRules.normalizeZoneId(prefs.timezoneId),
                 themeMode = prefs.themeMode.name,
+                libraryViewMode = prefs.libraryViewMode.name,
+                autoplayEnabled = prefs.autoplayEnabled,
+                pinnedPlaylistIds = prefs.pinnedPlaylistIds,
+                searchHistory = prefs.searchHistory,
                 minAudioDurationSec = prefs.minAudioDurationSec,
                 minAudioSizeKb = prefs.minAudioSizeKb,
                 tracks = tracks.map {
@@ -254,8 +263,13 @@ object BackupManager {
             runCatching { ThemeMode.valueOf(payload.themeMode) }.getOrNull()?.let {
                 userPreferences.setThemeMode(it)
             }
+            runCatching { LibraryViewMode.valueOf(payload.libraryViewMode) }.getOrNull()?.let {
+                userPreferences.setLibraryViewMode(it)
+            }
+            userPreferences.setAutoplayEnabled(payload.autoplayEnabled)
             userPreferences.setMinAudioDurationSec(payload.minAudioDurationSec)
             userPreferences.setMinAudioSizeKb(payload.minAudioSizeKb)
+            payload.searchHistory.reversed().forEach { userPreferences.addSearchHistory(it) }
 
             payload.tracks.size + payload.listeningEvents.size
         }
