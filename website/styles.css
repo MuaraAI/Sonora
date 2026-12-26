@@ -394,6 +394,38 @@ h3 {
   font-size: 0.94rem;
 }
 
+/* Screenshots Gallery */
+.shots-row {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 4px 2px 14px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.shot {
+  flex: 0 0 220px;
+  margin: 0;
+  scroll-snap-align: start;
+  text-align: center;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.shot figcaption {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* Download */
 .download-box {
   display: grid;

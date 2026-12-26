@@ -10,6 +10,16 @@ Sonora is an open-source Android music player built by MuaraAI alongside [Medior
 
 The current version is `0.0.10` (Apache-2.0). A desktop client is planned for v2. On Android, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (InnerTube fallback chain), while `native/mediora_bridge/` (`libmediora.so`) is retained for v2 Desktop, version display, and URL/header policy. No Python or WebView runtime is bundled.
 
+## Screenshots (v0.0.10)
+
+<p align="left">
+  <img src="assets/screenshots/01_home.png" alt="Home screen" width="180" />
+  <img src="assets/screenshots/02_now_playing.png" alt="Now Playing screen" width="180" />
+  <img src="assets/screenshots/04_lyrics_view.png" alt="Synced Lyrics" width="180" />
+  <img src="assets/screenshots/08_stats.png" alt="Listening stats" width="180" />
+  <img src="assets/screenshots/09_share_card.png" alt="Wrapped Share Card preview" width="180" />
+</p>
+
 ## Highlights (0.0.10)
 
 - Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube streaming.
