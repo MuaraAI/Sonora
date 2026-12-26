@@ -19,10 +19,42 @@ Versi saat ini adalah `0.0.10` dengan lisensi Apache-2.0. Versi desktop direncan
 - Statistik durasi dengar berbasis zona waktu (`ZoneId`, mis. `Asia/Jakarta` / WIB) lengkap dengan jumlah putar, thumbnail cover, filter `All`/`YouTube`/`Local`, avatar profil 1:1, User ID offline unik (`SNR-...`), dan kartu share Wrapped PNG offline (`9:16`, `4:5`, `1:1`, Top 3 atau Top 5, 4 motif latar generatif matte, simpan ke galeri).
 - Backup & restore terenkripsi `.sonora` (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), tema Dark/Light/System, pilihan bahasa EN/ID, dan auto-update GitHub Releases berverifikasi sertifikat + `SHA256SUMS.txt`.
 
+## Unduh
+
+- **Website:** [sonora.muaraai.com/download](https://sonora.muaraai.com/download)
+- **APK Terbaru (GitHub Releases):** [github.com/MuaraAI/Sonora/releases/latest](https://github.com/MuaraAI/Sonora/releases/latest)
+  - Pilih `app-arm64-v8a-release.apk` untuk HP Android modern (`Android 8.0+ / API 26`).
+  - Pilih `app-x86_64-release.apk` untuk emulator x86_64.
+- Verifikasi integritas file dengan `SHA256SUMS.txt`:
+
+```bash
+grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -
+```
+
+## Setup Developer
+
+```bash
+git clone https://github.com/MuaraAI/Sonora.git
+cd Sonora
+
+# Opsional: kompilasi bridge Mora (libmediora.so)
+./native/mediora_bridge/build-android.sh
+
+# Jalankan unit test dan build split APK
+cd android
+gradle testDebugUnitTest assembleRelease
+
+# Install ke HP yang terhubung
+adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk
+```
+
+Lihat [docs/building_ID.md](docs/building_ID.md) untuk daftar toolchain (JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) dan variabel environment signing rilis.
+
 ## Struktur repo
 
 - `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI untuk v2 Desktop dan test CI
 - `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room v3, DataStore)
+- `website/`: Landing page statis untuk `sonora.muaraai.com` (HTML/CSS/JS murni)
 - `desktop/`: Placeholder untuk v2 Desktop
 - `assets/`: Aset brand SVG
 - `docs/`: Panduan arsitektur, fitur, dan kontributor

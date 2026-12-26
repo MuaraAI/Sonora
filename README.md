@@ -19,10 +19,42 @@ The current version is `0.0.10` (Apache-2.0). A desktop client is planned for v2
 - Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB) with play counts, artwork thumbnails, `All`/`YouTube`/`Local` filter, 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, 4 generative matte backdrops, Save to Gallery).
 - Encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), Dark/Light/System themes, EN/ID language switcher, and signed GitHub Releases auto-update with `SHA256SUMS.txt`.
 
+## Download
+
+- **Landing page:** [sonora.muaraai.com/download](https://sonora.muaraai.com/download)
+- **Latest APK (GitHub Releases):** [github.com/MuaraAI/Sonora/releases/latest](https://github.com/MuaraAI/Sonora/releases/latest)
+  - Choose `app-arm64-v8a-release.apk` for modern Android phones (`Android 8.0+ / API 26`).
+  - Choose `app-x86_64-release.apk` for x86_64 emulators.
+- Verify integrity with the published checksum file:
+
+```bash
+grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -
+```
+
+## Developer Setup
+
+```bash
+git clone https://github.com/MuaraAI/Sonora.git
+cd Sonora
+
+# Optional: compile shared Mora bridge (libmediora.so)
+./native/mediora_bridge/build-android.sh
+
+# Run unit tests and assemble split APKs
+cd android
+gradle testDebugUnitTest assembleRelease
+
+# Install onto a connected device
+adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk
+```
+
+See [docs/building.md](docs/building.md) for prerequisites (JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) and release signing environment variables.
+
 ## Repository layout
 
 - `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for v2 Desktop and CI tests
 - `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room v3, DataStore)
+- `website/`: Static landing page for `sonora.muaraai.com` (pure HTML/CSS/JS)
 - `desktop/`: Placeholder for v2 Desktop
 - `assets/`: Brand SVG assets
 - `docs/`: Architecture, features, and contributor guides
