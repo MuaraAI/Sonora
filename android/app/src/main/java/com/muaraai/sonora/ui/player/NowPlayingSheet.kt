@@ -392,24 +392,48 @@ fun NowPlayingSheet(
             var dragPositionMs by remember { mutableLongStateOf(state.positionMs) }
             val shownPositionMs = if (isDragging) dragPositionMs else state.positionMs
 
-            Slider(
-                value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
-                onValueChange = {
-                    isDragging = true
-                    dragPositionMs = it.toLong()
-                },
-                onValueChangeFinished = {
-                    isDragging = false
-                    onSeek(dragPositionMs)
-                },
-                valueRange = 0f..maxMs.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = palette.text,
-                    activeTrackColor = palette.accent,
-                    inactiveTrackColor = palette.surfaceAlt
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            val bufferedFraction = (state.bufferedPositionMs.toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(palette.surfaceAlt)
+                ) {
+                    if (bufferedFraction > 0f && !track.isOfflineAvailable) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(bufferedFraction)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(palette.text.copy(alpha = 0.30f))
+                        )
+                    }
+                }
+                Slider(
+                    value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
+                    onValueChange = {
+                        isDragging = true
+                        dragPositionMs = it.toLong()
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        onSeek(dragPositionMs)
+                    },
+                    valueRange = 0f..maxMs.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.text,
+                        activeTrackColor = palette.accent,
+                        inactiveTrackColor = Color.Transparent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

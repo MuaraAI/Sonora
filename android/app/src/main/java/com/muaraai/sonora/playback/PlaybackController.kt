@@ -38,6 +38,7 @@ data class PlaybackUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
@@ -624,7 +625,8 @@ class PlaybackController(
                 if (controller != null && controller.isPlaying) {
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.coerceAtLeast(0L)
-                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                    val buf = controller.bufferedPosition.coerceAtLeast(pos)
+                    _state.update { it.copy(positionMs = pos, bufferedPositionMs = buf, durationMs = dur) }
                     if (dur > 10_000L && pos >= (dur * 7) / 10) {
                         maybePrefetchNext()
                     }
