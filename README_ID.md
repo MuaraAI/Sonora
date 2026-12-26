@@ -28,8 +28,11 @@ Rilis awalnya ada di versi `0.0.1` dengan lisensi Apache-2.0. Versi desktop dire
 
 ## Dokumentasi
 
-- [Design System (`DESIGN.md`)](DESIGN.md)
+- [Pusat Dokumentasi (`docs/README_ID.md`)](docs/README_ID.md)
+- [Cara Build (`docs/building_ID.md`)](docs/building_ID.md)
+- [Panduan Fitur (`docs/features_ID.md`)](docs/features_ID.md)
 - [Arsitektur (`docs/architecture.md`)](docs/architecture.md)
+- [Design System (`DESIGN.md`)](DESIGN.md)
 - [Panduan Engineering (`AGENTS.md`)](AGENTS.md)
 - [Changelog (`CHANGELOG_ID.md`)](CHANGELOG_ID.md)
 

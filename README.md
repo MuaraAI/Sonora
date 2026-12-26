@@ -28,8 +28,11 @@ The current version is `0.0.1` (Apache-2.0). A desktop client is planned for v2.
 
 ## Documentation
 
-- [Design System (`DESIGN.md`)](DESIGN.md)
+- [Documentation Hub (`docs/README.md`)](docs/README.md)
+- [Building from Source (`docs/building.md`)](docs/building.md)
+- [Features Guide (`docs/features.md`)](docs/features.md)
 - [Architecture (`docs/architecture.md`)](docs/architecture.md)
+- [Design System (`DESIGN.md`)](DESIGN.md)
 - [Engineering Guide (`AGENTS.md`)](AGENTS.md)
 - [Changelog (`CHANGELOG.md`)](CHANGELOG.md)
 
