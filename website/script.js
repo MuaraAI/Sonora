@@ -136,12 +136,22 @@
       if (arm && isTrustedReleaseUrl(arm.browser_download_url)) {
         const armBtn = document.getElementById("apkArm64");
         const heroBtn = document.getElementById("heroDownloadBtn");
+        const armLabel = document.getElementById("arm64Label");
         if (armBtn) armBtn.href = arm.browser_download_url;
         if (heroBtn) heroBtn.href = arm.browser_download_url;
+        if (armLabel && typeof arm.size === "number" && arm.size > 0) {
+          const mb = (arm.size / (1024 * 1024)).toFixed(1);
+          armLabel.textContent = `${I18N[lang].dlArm64} (${mb} MB)`;
+        }
       }
       if (x86 && isTrustedReleaseUrl(x86.browser_download_url)) {
         const x86Btn = document.getElementById("apkX86");
+        const x86Label = document.getElementById("x86Label");
         if (x86Btn) x86Btn.href = x86.browser_download_url;
+        if (x86Label && typeof x86.size === "number" && x86.size > 0) {
+          const mb = (x86.size / (1024 * 1024)).toFixed(1);
+          x86Label.textContent = `x86_64 (${mb} MB)`;
+        }
       }
     } catch (_) {
       // Keep static fallback links pointing to GitHub Releases.

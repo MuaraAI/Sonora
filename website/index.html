@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sonora — Lightweight Native Android Music Player</title>
+  <title>Sonora | Lightweight Native Android Music Player</title>
   <meta name="description" content="Open-source Android music player by MuaraAI. Stream YouTube, save offline without FFmpeg, play local folders, and export offline Wrapped stats cards." />
-  <meta property="og:title" content="Sonora — Lightweight Native Android Music Player" />
+  <meta property="og:title" content="Sonora | Lightweight Native Android Music Player" />
   <meta property="og:description" content="Stream YouTube, save offline as native .m4a/.opus, and play local audio in one clean ~3.5 MB Android app." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://sonora.muaraai.com" />
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#top">Skip to content</a>
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top" aria-label="Sonora home">
@@ -122,10 +123,10 @@
           <p id="releaseSummary" class="muted" data-i18n="downloadSub">Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.</p>
           <div class="cta-row">
             <a id="apkArm64" class="btn btn-primary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span data-i18n="dlArm64">Download arm64-v8a</span>
+              <span id="arm64Label" data-i18n="dlArm64">Download arm64-v8a</span>
             </a>
             <a id="apkX86" class="btn btn-secondary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span>x86_64 (Emulator)</span>
+              <span id="x86Label">x86_64 (Emulator)</span>
             </a>
           </div>
           <p class="small muted">
@@ -142,7 +143,7 @@
           </ul>
           <div class="code-row">
             <code id="verifyCmd">grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -</code>
-            <button id="copyCmd" class="copy-btn" type="button" data-i18n="copy">Copy</button>
+            <button id="copyCmd" class="copy-btn" type="button" aria-live="polite" data-i18n="copy">Copy</button>
           </div>
         </div>
       </div>
