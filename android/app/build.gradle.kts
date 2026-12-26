@@ -24,12 +24,26 @@ android {
         }
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("SONORA_KEYSTORE_PATH")
+        val ksPass = System.getenv("SONORA_KEYSTORE_PASSWORD")
+        val kAlias = System.getenv("SONORA_KEY_ALIAS")
+        val kPass = System.getenv("SONORA_KEY_PASSWORD")
+        if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !kAlias.isNullOrBlank() && !kPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = kAlias
+                keyPassword = kPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use debug signing when no release keystore is configured so CI APKs are directly installable.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
