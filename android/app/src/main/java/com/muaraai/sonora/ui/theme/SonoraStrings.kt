@@ -100,7 +100,10 @@ data class SonoraStrings(
     val speedLabel: (Float) -> String,
     val sleepOff: String,
     val sleepMinutes: (Int) -> String,
-    val sleepEndOfSong: String
+    val sleepEndOfSong: String,
+    val whatsNewTitle: (String) -> String,
+    val whatsNewNotes: String,
+    val gotIt: String
 )
 
 val EnStrings = SonoraStrings(
@@ -194,7 +197,10 @@ val EnStrings = SonoraStrings(
     speedLabel = { "Speed: ${it}x" },
     sleepOff = "Sleep timer off",
     sleepMinutes = { "Sleep timer: ${it} min" },
-    sleepEndOfSong = "Sleep at end of song"
+    sleepEndOfSong = "Sleep at end of song",
+    whatsNewTitle = { "What's new in v$it" },
+    whatsNewNotes = "• S Equalizer logo rebrand and animated 5-bar indicator\n• Thin 4dp seek bar with buffered progress and circular thumb\n• Playlist detail hero mosaic cover and locked playlist queue\n• Track cover thumbnails, play counts, and source filter in Stats\n• Live animated download progress and Library multi-select",
+    gotIt = "Got it"
 )
 
 val IdStrings = SonoraStrings(
@@ -288,7 +294,10 @@ val IdStrings = SonoraStrings(
     speedLabel = { "Kecepatan: ${it}x" },
     sleepOff = "Sleep timer nonaktif",
     sleepMinutes = { "Sleep timer: $it menit" },
-    sleepEndOfSong = "Berhenti di akhir lagu"
+    sleepEndOfSong = "Berhenti di akhir lagu",
+    whatsNewTitle = { "Yang baru di v$it" },
+    whatsNewNotes = "• Logo baru S Equalizer dan indikator animasi 5-bar\n• Seek bar tipis 4dp dengan garis buffer dan thumb bulat\n• Cover mosaic 2x2 di detail playlist dan kunci antrean playlist\n• Thumbnail cover, jumlah putar, dan filter sumber di Stats\n• Progress download langsung dan multi-select di Library",
+    gotIt = "Oke"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

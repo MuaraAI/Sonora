@@ -42,7 +42,8 @@ data class SonoraPrefs(
     val estimatedDataBytes: Long = 0L,
     val userNumberId: String = "",
     val userHashId: String = "",
-    val profileAvatarUri: String = ""
+    val profileAvatarUri: String = "",
+    val lastSeenVersionCode: Int = 0
 )
 
 object PinnedPlaylistRules {
@@ -85,6 +86,7 @@ class UserPreferences(private val context: Context) {
         val USER_NUMBER_ID = stringPreferencesKey("user_number_id")
         val USER_HASH_ID = stringPreferencesKey("user_hash_id")
         val PROFILE_AVATAR_URI = stringPreferencesKey("profile_avatar_uri")
+        val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -134,7 +136,8 @@ class UserPreferences(private val context: Context) {
             estimatedDataBytes = (prefs[Keys.ESTIMATED_DATA_BYTES] ?: 0L).coerceAtLeast(0L),
             userNumberId = prefs[Keys.USER_NUMBER_ID].orEmpty(),
             userHashId = prefs[Keys.USER_HASH_ID].orEmpty(),
-            profileAvatarUri = prefs[Keys.PROFILE_AVATAR_URI].orEmpty()
+            profileAvatarUri = prefs[Keys.PROFILE_AVATAR_URI].orEmpty(),
+            lastSeenVersionCode = (prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0).coerceAtLeast(0)
         )
     }
 
@@ -279,6 +282,13 @@ class UserPreferences(private val context: Context) {
     suspend fun setProfileAvatarUri(uriString: String) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.PROFILE_AVATAR_URI] = uriString.trim()
+        }
+    }
+
+    suspend fun setLastSeenVersionCode(versionCode: Int) {
+        if (versionCode <= 0) return
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.LAST_SEEN_VERSION_CODE] = versionCode
         }
     }
 }

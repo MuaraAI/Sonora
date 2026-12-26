@@ -20,6 +20,17 @@ Versi saat ini adalah `0.0.10` dengan lisensi Apache-2.0. Versi desktop direncan
   <img src="assets/screenshots/09_share_card.png" alt="Preview Share Card" width="180" />
 </p>
 
+## Benchmark (`v0.0.10` di `RMX2195`)
+
+Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
+
+| Metrik | Hasil |
+|---|---|
+| Ukuran APK (`arm64-v8a`) | **3.58 MB** (`3,582,751 bytes`) |
+| Penggunaan RAM (`TOTAL PSS`) | **~78.6 MB** (`80,467 KB`: Native `17 MB`, Dalvik `19 MB`, Graphics `16 MB`) |
+| Cold startup (`am start -W`, launch pertama setelah install) | **2.94 detik** (`2940 ms`) |
+| Crash (`FATAL` / `AndroidRuntime`) | **0** |
+
 ## Fitur Utama (0.0.10)
 
 - Pemutaran terpadu dari `MediaStore`, banyak folder SAF pilihan user (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube.

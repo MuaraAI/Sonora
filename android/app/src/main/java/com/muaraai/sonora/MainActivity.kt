@@ -158,6 +158,7 @@ private fun SonoraRoot(
     var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
     var pendingBackupPassphrase by remember { mutableStateOf("") }
     var pendingGallerySave by remember { mutableStateOf<Pair<Bitmap, ShareCardFormat>?>(null) }
     var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
@@ -404,6 +405,11 @@ private fun SonoraRoot(
         }
         popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         isLoadingPopular = false
+        if (loadedPrefs.lastSeenVersionCode == 0) {
+            container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        } else if (loadedPrefs.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
+            showWhatsNewDialog = true
+        }
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
             if (update != null && update.versionTag != loadedPrefs.dismissedUpdateTag) {
                 availableUpdate = update
@@ -1207,6 +1213,38 @@ private fun SonoraRoot(
     }
 
     val pendingUpdate = availableUpdate
+    if (showWhatsNewDialog && pendingUpdate == null) {
+        AlertDialog(
+            onDismissRequest = {
+                showWhatsNewDialog = false
+                scope.launch { container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+            },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = strings.whatsNewTitle(BuildConfig.VERSION_NAME),
+                    color = palette.text
+                )
+            },
+            text = {
+                Text(
+                    text = strings.whatsNewNotes,
+                    color = palette.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showWhatsNewDialog = false
+                        scope.launch { container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+                    }
+                ) {
+                    Text(strings.gotIt, color = palette.accent)
+                }
+            }
+        )
+    }
+
     if (pendingUpdate != null) {
         AlertDialog(
             onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },

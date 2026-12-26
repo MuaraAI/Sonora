@@ -394,6 +394,32 @@ h3 {
   font-size: 0.94rem;
 }
 
+/* Benchmarks */
+.bench-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.bench-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 22px;
+}
+
+.bench-val {
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.bench-lbl {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 /* Screenshots Gallery */
 .shots-row {
   display: flex;
@@ -549,7 +575,8 @@ h3 {
 }
 
 @media (max-width: 560px) {
-  .grid {
+  .grid,
+  .bench-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .nav a {
