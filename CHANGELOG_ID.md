@@ -8,6 +8,9 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - Menjadikan client `VISIONOS 0.1` prioritas pertama di `YouTubeClient` untuk menghilangkan error HTTP 403 `googlevideo.com` saat streaming langsung di ExoPlayer.
 - Riwayat putar (history) tidak lagi dicatat sebelum lagu berhasil diputar; lagu baru masuk history setelah minimal 1 detik benar-benar didengarkan.
 
+### Ditambahkan
+- Kartu `About` di Settings berisi versi Sonora, versi engine Mediora, link Website & GitHub yang bisa diklik, serta tombol donasi (`saweria.co/MuaraAI` dan `sociabuzz.com/muaraai`).
+
 ## [0.0.5] - 2026-12-26
 
 ### Ditambahkan

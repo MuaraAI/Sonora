@@ -8,6 +8,9 @@ All notable changes to Sonora will be documented in this file.
 - Put `VISIONOS 0.1` first in `YouTubeClient` InnerTube fallback chain to eliminate `googlevideo.com` HTTP 403 errors on direct ExoPlayer streaming.
 - Stopped recording playback history before audio actually plays; tracks now enter history only after at least 1 second of real playback.
 
+### Added
+- `About` card in Settings with Sonora version, Mediora engine version, clickable Website and GitHub links, and Donate buttons (`saweria.co/MuaraAI` and `sociabuzz.com/muaraai`).
+
 ## [0.0.5] - 2026-12-26
 
 ### Added

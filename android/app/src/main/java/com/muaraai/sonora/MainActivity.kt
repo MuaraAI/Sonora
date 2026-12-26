@@ -478,6 +478,7 @@ private fun SonoraRoot(
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
                         autoplayEnabled = prefs.autoplayEnabled,
+                        appVersion = BuildConfig.VERSION_NAME,
                         medioraVersion = medioraVersion,
                         downloadedSizeLabel = String.format(Locale.US, "%.1f MB", mb),
                         localFolders = prefs.localFolderUris,

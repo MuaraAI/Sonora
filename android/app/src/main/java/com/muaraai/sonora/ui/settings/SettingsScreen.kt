@@ -1,5 +1,6 @@
 package com.muaraai.sonora.ui.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.data.backup.BackupCrypto
@@ -66,6 +68,7 @@ fun SettingsScreen(
     timezoneId: String,
     themeMode: ThemeMode,
     autoplayEnabled: Boolean,
+    appVersion: String,
     medioraVersion: String,
     downloadedSizeLabel: String,
     localFolders: Set<String>,
@@ -91,6 +94,15 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val context = LocalContext.current
+    val openExternalUrl: (String) -> Unit = { rawUrl ->
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
     var confirmClear by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showTimezoneSheet by remember { mutableStateOf(false) }
@@ -320,19 +332,42 @@ fun SettingsScreen(
             }
 
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp, horizontal = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Mediora bridge: $medioraVersion",
-                        style = SonoraTheme.monoStyle,
-                        color = palette.muted
+                SettingsCard(title = "About") {
+                    AboutInfoRow(label = "Sonora version", value = "v$appVersion")
+                    AboutInfoRow(label = "Mediora engine", value = medioraVersion)
+                    SettingsNavRow(
+                        label = "Website",
+                        value = "sonora.muaraai.com",
+                        onClick = { openExternalUrl("https://sonora.muaraai.com") }
+                    )
+                    SettingsNavRow(
+                        label = "GitHub",
+                        value = "github.com/MuaraAI/Sonora",
+                        onClick = { openExternalUrl("https://github.com/MuaraAI/Sonora") }
                     )
                     Text(
-                        text = "sonora.muaraai.com · github.com/MuaraAI/Sonora",
+                        text = "Support & donate",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SonoraPrimaryButton(
+                            label = "Saweria",
+                            onClick = { openExternalUrl("https://saweria.co/MuaraAI") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SonoraSecondaryButton(
+                            label = "SociaBuzz",
+                            onClick = { openExternalUrl("https://sociabuzz.com/muaraai") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        text = "saweria.co/MuaraAI · sociabuzz.com/muaraai",
                         style = SonoraTheme.monoStyle,
                         color = palette.muted
                     )
@@ -535,6 +570,32 @@ private fun SettingsCard(
             color = palette.text
         )
         content()
+    }
+}
+
+@Composable
+private fun AboutInfoRow(
+    label: String,
+    value: String
+) {
+    val palette = SonoraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.text
+        )
+        Text(
+            text = value,
+            style = SonoraTheme.monoStyle,
+            color = palette.accent
+        )
     }
 }
 
