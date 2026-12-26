@@ -16,6 +16,7 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
@@ -25,6 +26,7 @@ body {
   font-family: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 a {
@@ -139,9 +141,15 @@ a {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: 1.25fr 0.9fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr);
   gap: 48px;
   align-items: center;
+}
+
+.hero-grid > *,
+.download-box > *,
+.grid > * {
+  min-width: 0;
 }
 
 .pill {
@@ -240,10 +248,13 @@ h3 {
 
 /* Mockup Player Card */
 .hero-card {
+  width: 100%;
+  max-width: 360px;
+  margin-left: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 24px;
-  padding: 22px;
+  padding: 20px;
 }
 
 .player-top {
@@ -386,12 +397,14 @@ h3 {
 /* Download */
 .download-box {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 32px;
   align-items: start;
 }
 
 .verify-card {
+  width: 100%;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -413,6 +426,8 @@ h3 {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -420,6 +435,8 @@ h3 {
 }
 
 .code-row code {
+  display: block;
+  min-width: 0;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 0.78rem;
   color: var(--text);
@@ -481,22 +498,48 @@ h3 {
 @media (max-width: 860px) {
   .hero-grid,
   .download-box {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .hero-card {
+    margin: 0 auto;
+    max-width: 340px;
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hero {
+    padding: 44px 0 40px;
+  }
+  .section {
     padding: 48px 0;
   }
 }
 
 @media (max-width: 560px) {
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .nav a {
     display: none;
+  }
+  .container {
+    padding: 0 16px;
+  }
+  .cta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .lang-btn,
+  .copy-btn {
+    min-height: 36px;
+  }
+  .hero-card {
+    max-width: 100%;
   }
 }
 
