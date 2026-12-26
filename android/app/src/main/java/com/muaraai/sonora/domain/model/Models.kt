@@ -32,6 +32,13 @@ data class Track(
         }
 }
 
+private fun normalizeArtworkUri(uri: String?): String? =
+    if (uri != null && uri.startsWith("https://i.ytimg.com/vi/") && uri.endsWith("/hqdefault.jpg")) {
+        uri.removeSuffix("/hqdefault.jpg") + "/mqdefault.jpg"
+    } else {
+        uri
+    }
+
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
     source = source,
@@ -39,7 +46,7 @@ fun TrackEntity.toDomain(): Track = Track(
     artist = artist,
     album = album,
     durationMs = durationMs,
-    artworkUri = artworkUri,
+    artworkUri = normalizeArtworkUri(artworkUri),
     localUri = localUri,
     downloadedPath = downloadedPath,
     mimeType = mimeType,

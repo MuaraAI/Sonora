@@ -276,7 +276,7 @@ object YouTubeClient {
         val title = details?.get("title")?.jsonPrimitive?.content ?: videoId
         val author = details?.get("author")?.jsonPrimitive?.content ?: "YouTube"
         val durationSec = details?.get("lengthSeconds")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-        val thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        val thumb = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
 
         val adaptive = root["streamingData"]?.jsonObject?.get("adaptiveFormats")?.jsonArray
             ?: error("No adaptive formats")
@@ -387,7 +387,7 @@ object YouTubeClient {
                 title = title,
                 author = author,
                 durationSec = durationSec,
-                thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                thumbnailUrl = "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
             )
         }
         if (newAvatars.isNotEmpty()) {
