@@ -20,18 +20,18 @@ Versi saat ini adalah `0.0.11` dengan lisensi Apache-2.0. Versi desktop direncan
   <img src="assets/screenshots/09_share_card.png" alt="Preview Share Card" width="180" />
 </p>
 
-## Benchmark (`v0.0.10` di `RMX2195`)
+## Benchmark (`v0.0.11` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 | Metrik | Hasil |
 |---|---|
 | Ukuran APK (`arm64-v8a`) | **3.58 MB** (`3,582,751 bytes`) |
-| Penggunaan RAM (`TOTAL PSS`) | **~78.6 MB** (`80,467 KB`: Native `17 MB`, Dalvik `19 MB`, Graphics `16 MB`) |
-| Cold startup (`am start -W`, launch pertama setelah install) | **2.94 detik** (`2940 ms`) |
+| Penggunaan RAM (`TOTAL PSS`) | **~69.8 MB** (`71,438 KB`, turun `-8.8 MB` / `-11.2%` dari `v0.0.10`) |
+| Cold startup (`am start -W`, steady-state) | **1.75 detik** (`1,748 ms`; launch pertama setelah install `3.34 detik` saat ART dexopt awal) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Fitur Utama (0.0.10)
+## Fitur Utama (0.0.11)
 
 - Pemutaran terpadu dari `MediaStore`, banyak folder SAF pilihan user (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube.
 - Cache streaming LRU 256 MB (`SimpleCache`), prefetch lagu berikutnya di progres 70%, pilihan kualitas audio (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, dan pelacak estimasi kuota data.
