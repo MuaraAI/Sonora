@@ -34,6 +34,7 @@
       downloadSub: "Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.",
       dlArm64: "Download arm64-v8a",
       releaseNotes: "View release notes & SHA256SUMS.txt on GitHub",
+      totalDownloads: "total APK downloads",
       verifyTitle: "Security & Verification",
       sec1: "Encrypted .sonora backups (PBKDF2 210k + AES-256-GCM AAD).",
       sec2: "In-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.",
@@ -75,6 +76,7 @@
       downloadSub: "Minimal Android 8.0+ (API 26). Pilih APK sesuai arsitektur perangkatmu.",
       dlArm64: "Unduh arm64-v8a",
       releaseNotes: "Lihat catatan rilis & SHA256SUMS.txt di GitHub",
+      totalDownloads: "total unduhan APK",
       verifyTitle: "Keamanan & Verifikasi",
       sec1: "Backup .sonora terenkripsi (PBKDF2 210k + AES-256-GCM AAD).",
       sec2: "Update in-app memverifikasi host HTTPS, versionCode, dan sertifikat signing SHA-256.",
@@ -85,7 +87,16 @@
   };
 
   let lang = localStorage.getItem("sonora_lang") === "id" ? "id" : "en";
+  let totalApkDownloads = null;
   const toggleBtn = document.getElementById("langToggle");
+
+  function renderDownloadCount() {
+    const el = document.getElementById("releaseDownloads");
+    if (!el || typeof totalApkDownloads !== "number") return;
+    const formatted = totalApkDownloads.toLocaleString(lang === "id" ? "id-ID" : "en-US");
+    el.textContent = ` · ${formatted} ${I18N[lang].totalDownloads}`;
+    el.hidden = false;
+  }
 
   function applyLang(next) {
     lang = next;
@@ -96,6 +107,7 @@
       const key = el.getAttribute("data-i18n");
       if (dict[key]) el.textContent = dict[key];
     });
+    renderDownloadCount();
     if (toggleBtn) toggleBtn.textContent = lang === "en" ? "ID" : "EN";
   }
 
@@ -193,7 +205,38 @@
     }
   }
 
+  async function hydrateTotalDownloads() {
+    try {
+      const res = await fetch("https://api.github.com/repos/MuaraAI/Sonora/releases?per_page=100", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (!res.ok) return;
+      const releases = await res.json();
+      if (!Array.isArray(releases)) return;
+      let total = 0;
+      for (const rel of releases) {
+        const assets = Array.isArray(rel && rel.assets) ? rel.assets : [];
+        for (const asset of assets) {
+          if (
+            asset &&
+            typeof asset.name === "string" &&
+            asset.name.endsWith(".apk") &&
+            typeof asset.download_count === "number" &&
+            asset.download_count > 0
+          ) {
+            total += asset.download_count;
+          }
+        }
+      }
+      totalApkDownloads = total;
+      renderDownloadCount();
+    } catch (_) {
+      // Hide total download count gracefully when offline or rate-limited.
+    }
+  }
+
   applyLang(lang);
   hydrateLatestRelease();
   hydrateRepoStars();
+  hydrateTotalDownloads();
 })();
