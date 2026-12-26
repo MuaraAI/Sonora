@@ -2,6 +2,20 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.9] - 2026-12-26
+
+### Added
+- Monochrome white Sonora S-wave small icon (`ic_stat_sonora`) for the Android status bar and media notification via `DefaultMediaNotificationProvider`.
+- Persistent YouTube artist avatar cache (`filesDir/artist_avatars.json`) with lazy background backfill for history artists.
+- Live 1:1 cover preview inside the Edit info & cover dialog (`TrackActionSheet`) with instant Coil cache-busting (`?v=<timestamp>`).
+- `ArtistDetailScreen` opened from Home Artists strip showing channel avatar, track count, Play/Shuffle buttons, and merged local + YouTube track list.
+- `SmartDiscovery` personalized on-device recommendations (mixes top listened/liked/searched artists with a diverse explore pool, filters out compilations and tracks over 10 minutes) plus a Refresh button on Home.
+- Inline EN/ID status hint pill inside `NowPlayingSheet` when tapping Shuffle, Repeat, Playback speed, or Sleep timer.
+
+### Fixed
+- Single-source Share Cards (`YouTube` or `Local`) now hide the opposing source split bar and label for a cleaner card layout.
+- Eliminated remaining `1:1` Square `Top 5` Share Card row overlap with compact pixel-verified spacing (84px clear gap above footer).
+
 ## [0.0.8] - 2026-12-26
 
 ### Added

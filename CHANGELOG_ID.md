@@ -2,6 +2,20 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.9] - 2026-12-26
+
+### Ditambahkan
+- Icon kecil notifikasi monokrom putih logo S-wave Sonora (`ic_stat_sonora`) untuk status bar & notifikasi media lewat `DefaultMediaNotificationProvider`.
+- Cache persisten avatar channel YouTube (`filesDir/artist_avatars.json`) dengan backfill otomatis di background untuk artis di riwayat lama.
+- Preview cover 1:1 langsung di dalam dialog Edit info & cover (`TrackActionSheet`) dengan cache-busting Coil (`?v=<timestamp>`).
+- Halaman detail artis (`ArtistDetailScreen`) saat menekan artis di Home: foto profil channel, jumlah lagu, tombol Play/Shuffle, dan gabungan lagu lokal + YouTube.
+- `SmartDiscovery` rekomendasi personal on-device (menggabungkan artis yang sering didengar/disukai/dicari dengan pool eksplorasi beragam, filter anti-kompilasi dan lagu > 10 menit) plus tombol Refresh di Home.
+- Pill notifikasi singkat EN/ID langsung di dalam `NowPlayingSheet` saat menekan tombol Shuffle, Repeat, Speed, atau Sleep timer.
+
+### Diperbaiki
+- Share Card single-source (`YouTube` atau `Local`) sekarang menyembunyikan bar sumber lain agar tampilan lebih rapi.
+- Memperbaiki overlap teks pada Share Card `1:1` Square `Top 5` dengan spacing kompak yang terverifikasi (sisa jarak bersih 84px di atas footer).
+
 ## [0.0.8] - 2026-12-26
 
 ### Ditambahkan
