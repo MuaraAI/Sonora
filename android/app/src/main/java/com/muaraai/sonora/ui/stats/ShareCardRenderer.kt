@@ -22,6 +22,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.muaraai.sonora.domain.StatsAggregator
+import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -137,7 +138,8 @@ object ShareCardRenderer {
         topTracksCount: Int = 5,
         avatarPath: String? = null,
         userIdLabel: String? = null,
-        visualSeed: Int = 0
+        visualSeed: Int = 0,
+        sourceFilter: StatsSourceFilter = StatsSourceFilter.ALL
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -223,33 +225,50 @@ object ShareCardRenderer {
         val barTop = heroY + 114f
         val barRight = w - margin - 56f
         val barWidth = barRight - iconLeft
-        val barRect = RectF(iconLeft, barTop, barRight, barTop + 20f)
-        val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE_ALT }
-        canvas.drawRoundRect(barRect, 10f, 10f, barBgPaint)
+        var rowY: Float
+        if (sourceFilter == StatsSourceFilter.ALL) {
+            val barRect = RectF(iconLeft, barTop, barRight, barTop + 20f)
+            val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE_ALT }
+            canvas.drawRoundRect(barRect, 10f, 10f, barBgPaint)
 
-        val total = summary.totalListenedMs.coerceAtLeast(1L)
-        val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-        if (ytFraction > 0f) {
-            val ytPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
-            canvas.drawRoundRect(
-                RectF(iconLeft, barTop, iconLeft + barWidth * ytFraction, barTop + 20f),
-                10f,
-                10f,
-                ytPaint
-            )
-        }
+            val total = summary.totalListenedMs.coerceAtLeast(1L)
+            val ytFraction = (summary.youtubeMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            if (ytFraction > 0f) {
+                val ytPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+                canvas.drawRoundRect(
+                    RectF(iconLeft, barTop, iconLeft + barWidth * ytFraction, barTop + 20f),
+                    10f,
+                    10f,
+                    ytPaint
+                )
+            }
 
-        val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
-            "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
-        canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
-        if (!dataUsageLabel.isNullOrBlank()) {
-            canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
-        }
-
-        var rowY = barTop + when (format) {
-            ShareCardFormat.STORY -> 156f
-            ShareCardFormat.PORTRAIT -> 136f
-            ShareCardFormat.SQUARE -> 118f
+            val splitText = "YouTube ${StatsAggregator.formatDurationHuman(summary.youtubeMs)}  ·  " +
+                "Local/Offline ${StatsAggregator.formatDurationHuman(summary.localMs)}"
+            canvas.drawText(splitText, iconLeft, barTop + 62f, metaPaint)
+            if (!dataUsageLabel.isNullOrBlank()) {
+                canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 100f, metaPaint)
+            }
+            rowY = barTop + when (format) {
+                ShareCardFormat.STORY -> 156f
+                ShareCardFormat.PORTRAIT -> 136f
+                ShareCardFormat.SQUARE -> 118f
+            }
+        } else {
+            val singleLabel = when (sourceFilter) {
+                StatsSourceFilter.YOUTUBE -> "YouTube only"
+                StatsSourceFilter.LOCAL -> "Local/Offline only"
+                StatsSourceFilter.ALL -> ""
+            }
+            canvas.drawText(singleLabel, iconLeft, barTop + 14f, metaPaint)
+            if (!dataUsageLabel.isNullOrBlank()) {
+                canvas.drawText("Data used: $dataUsageLabel", iconLeft, barTop + 52f, metaPaint)
+            }
+            rowY = barTop + when (format) {
+                ShareCardFormat.STORY -> 112f
+                ShareCardFormat.PORTRAIT -> 96f
+                ShareCardFormat.SQUARE -> 82f
+            }
         }
         if (!dataUsageLabel.isNullOrBlank()) {
             rowY += 28f

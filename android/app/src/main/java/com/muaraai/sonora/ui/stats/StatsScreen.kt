@@ -98,7 +98,7 @@ fun StatsScreen(
     var topTracksCount by remember { mutableStateOf(5) }
     var visualSeed by remember { mutableStateOf(0) }
 
-    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId, visualSeed) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId, visualSeed, selectedSourceFilter) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
@@ -113,7 +113,8 @@ fun StatsScreen(
                     topTracksCount = topTracksCount,
                     avatarPath = avatarUri.ifBlank { null },
                     userIdLabel = cardIdLabel,
-                    visualSeed = visualSeed
+                    visualSeed = visualSeed,
+                    sourceFilter = selectedSourceFilter
                 )
             }.getOrNull()
         }
