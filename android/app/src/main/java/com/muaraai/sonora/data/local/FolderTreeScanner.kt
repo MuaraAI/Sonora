@@ -108,12 +108,27 @@ class FolderTreeScanner(private val context: Context) {
                 ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
             val artBytes = retriever.embeddedPicture
             if (artBytes != null && artBytes.isNotEmpty() && artBytes.size <= 2 * 1024 * 1024) {
-                val artDir = File(context.cacheDir, "artworks").apply { mkdirs() }
-                val artFile = File(artDir, "$trackIdHash.jpg")
-                if (!artFile.exists()) {
-                    artFile.writeBytes(artBytes)
+                runCatching {
+                    val artDir = File(context.cacheDir, "artworks")
+                    if (!artDir.exists()) artDir.mkdirs()
+                    val artFile = File(artDir, "$trackIdHash.jpg")
+                    if (!artFile.exists()) {
+                        val tmpFile = File(artDir, "$trackIdHash.jpg.tmp")
+                        try {
+                            tmpFile.writeBytes(artBytes)
+                            if (!tmpFile.renameTo(artFile)) {
+                                tmpFile.copyTo(artFile, overwrite = true)
+                                tmpFile.delete()
+                            }
+                        } catch (t: Throwable) {
+                            tmpFile.delete()
+                            throw t
+                        }
+                    }
+                    if (artFile.exists() && artFile.length() > 0L) {
+                        artworkUri = Uri.fromFile(artFile).toString()
+                    }
                 }
-                artworkUri = Uri.fromFile(artFile).toString()
             }
         }
         runCatching { retriever.release() }

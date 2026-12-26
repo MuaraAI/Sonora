@@ -7,7 +7,9 @@ import androidx.work.workDataOf
 import com.muaraai.sonora.SonoraApp
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.remote.YouTubeClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -24,12 +26,14 @@ class DownloadWorker(
             ?: return@withContext Result.failure()
         val videoId = trackId.removePrefix("yt:")
 
-        val extracted = YouTubeClient.extractAudio(videoId).getOrElse { err ->
+        val appContainer = (applicationContext as SonoraApp).container
+        val quality = runCatching { appContainer.userPreferences.prefsFlow.first().audioQuality }
+            .getOrDefault(com.muaraai.sonora.data.prefs.AudioQuality.MEDIUM)
+        val extracted = YouTubeClient.extractAudio(videoId, quality).getOrElse { err ->
             return@withContext Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Extract failed")))
         }
 
         val downloadsDir = File(applicationContext.filesDir, "downloads").apply { mkdirs() }
-        val appContainer = (applicationContext as SonoraApp).container
         val target = DownloadFileHelper.targetFile(downloadsDir, videoId, extracted.ext)
         if (!DownloadFileHelper.isInsideDirectory(target, downloadsDir)) {
             return@withContext Result.failure(workDataOf(KEY_ERROR to "Invalid download path"))
@@ -107,9 +111,11 @@ class DownloadWorker(
             }
 
             Result.success(workDataOf(KEY_OUTPUT_PATH to target.absolutePath))
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             // Keep .part file on transient IO failure so resume can continue; caller can cancel to wipe.
-            Result.failure(workDataOf(KEY_ERROR to "Download failed"))
+            Result.failure(workDataOf(KEY_ERROR to (t.message ?: "Download failed")))
         }
     }
 

@@ -162,6 +162,7 @@ class PlaybackController(
                 resolveJob?.cancel()
                 resolveJob = scope.launch {
                     delay(delayMs)
+                    if (queueManager.currentTrack?.id != current.id) return@launch
                     resolveAndPlay(current)
                 }
                 return
@@ -252,7 +253,8 @@ class PlaybackController(
                 _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = 0L) }
             } else {
                 retriedExpiryForTrackId = null
-                scope.launch { resolveAndPlay(replacement) }
+                networkRetryCount = 0
+                launchResolve(replacement)
             }
         }
         return removed
@@ -361,9 +363,11 @@ class PlaybackController(
 
     fun skipNext() {
         val next = queueManager.next() ?: return
+        queueGeneration++
         retriedExpiryForTrackId = null
+        networkRetryCount = 0
         syncQueueState()
-        scope.launch { resolveAndPlay(next) }
+        launchResolve(next)
     }
 
     fun skipPrevious() {
@@ -377,9 +381,11 @@ class PlaybackController(
             seekTo(0L)
             return
         }
+        queueGeneration++
         retriedExpiryForTrackId = null
+        networkRetryCount = 0
         syncQueueState()
-        scope.launch { resolveAndPlay(prev) }
+        launchResolve(prev)
     }
 
     fun toggleShuffle() {

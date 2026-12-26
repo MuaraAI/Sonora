@@ -185,6 +185,7 @@ object BackupManager {
             val plainBytes = BackupCrypto.decrypt(encrypted, passphrase)
             val payload = json.decodeFromString<SonoraBackupPayload>(plainBytes.toString(Charsets.UTF_8))
 
+            val mappedPinnedIds = mutableListOf<Long>()
             database.withTransaction {
                 val existingTracks = database.trackDao().observeAll().first().associateBy { it.id }
                 val trackEntities = payload.tracks.map { dto ->
@@ -275,11 +276,13 @@ object BackupManager {
                     }
                 }
 
-                payload.pinnedPlaylistIds.mapNotNull { idMap[it] }.distinct().forEach { mappedId ->
-                    val currentPinned = userPreferences.prefsFlow.first().pinnedPlaylistIds
-                    if (mappedId !in currentPinned) {
-                        userPreferences.togglePinnedPlaylist(mappedId)
-                    }
+                mappedPinnedIds.addAll(payload.pinnedPlaylistIds.mapNotNull { idMap[it] }.distinct())
+            }
+
+            mappedPinnedIds.forEach { mappedId ->
+                val currentPinned = userPreferences.prefsFlow.first().pinnedPlaylistIds
+                if (mappedId !in currentPinned) {
+                    userPreferences.togglePinnedPlaylist(mappedId)
                 }
             }
 

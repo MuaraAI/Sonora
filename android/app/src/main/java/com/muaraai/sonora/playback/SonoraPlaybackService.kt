@@ -48,7 +48,25 @@ object StreamHeaderStore {
 
 class SonoraPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
-    private var streamCache: SimpleCache? = null
+
+    companion object {
+        @Volatile
+        private var sharedCache: SimpleCache? = null
+
+        @OptIn(UnstableApi::class)
+        @Synchronized
+        private fun acquireStreamCache(context: android.content.Context): SimpleCache {
+            sharedCache?.let { return it }
+            val dir = File(context.cacheDir, "stream_cache").apply { mkdirs() }
+            val cache = SimpleCache(
+                dir,
+                LeastRecentlyUsedCacheEvictor(256L * 1024L * 1024L),
+                StandaloneDatabaseProvider(context.applicationContext)
+            )
+            sharedCache = cache
+            return cache
+        }
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -73,22 +91,21 @@ class SonoraPlaybackService : MediaSessionService() {
             }
         }
 
-        // 256 MB LRU streaming cache so replaying streamed tracks saves data & buffers instantly.
-        val cacheDir = File(cacheDir, "stream_cache").apply { mkdirs() }
-        val cache = SimpleCache(
-            cacheDir,
-            LeastRecentlyUsedCacheEvictor(256L * 1024L * 1024L),
-            StandaloneDatabaseProvider(this)
-        )
-        streamCache = cache
-
-        val cacheDataSourceFactory = CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(resolvingFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // 256 MB LRU streaming cache (singleton-safe with non-cache fallback).
+        val cache = runCatching {
+            acquireStreamCache(this)
+        }.getOrNull()
+        val dataSourceFactory = if (cache != null) {
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(resolvingFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            resolvingFactory
+        }
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -119,8 +136,6 @@ class SonoraPlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
-        runCatching { streamCache?.release() }
-        streamCache = null
         super.onDestroy()
     }
 }

@@ -411,8 +411,9 @@ fun LibraryScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = playlistName.isNotBlank(),
                     onClick = {
-                        onCreatePlaylist(playlistName)
+                        onCreatePlaylist(playlistName.trim())
                         playlistName = ""
                         showCreateDialog = false
                     }

@@ -276,9 +276,9 @@ object YouTubeClient {
             ?: error("No adaptive formats")
 
         var bestM4a: JsonObject? = null
-        var bestM4aScore = -1L
+        var bestM4aScore = Long.MIN_VALUE
         var bestOther: JsonObject? = null
-        var bestOtherScore = -1L
+        var bestOtherScore = Long.MIN_VALUE
 
         for (item in adaptive) {
             val fmt = item.jsonObject
@@ -310,7 +310,14 @@ object YouTubeClient {
             }
         }
 
-        val chosen = bestM4a ?: bestOther ?: error("No audio-only format found")
+        val chosen = if (quality == AudioQuality.HIGH) {
+            when {
+                bestOther != null && bestM4a != null -> if (bestOtherScore > bestM4aScore) bestOther else bestM4a
+                else -> bestM4a ?: bestOther
+            }
+        } else {
+            bestM4a ?: bestOther
+        } ?: error("No audio-only format found")
         val streamUrl = chosen["url"]?.jsonPrimitive?.content ?: error("Missing stream URL")
         val mimeRaw = chosen["mimeType"]?.jsonPrimitive?.content.orEmpty()
         val isWebm = mimeRaw.contains("webm") || mimeRaw.contains("opus")

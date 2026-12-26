@@ -62,7 +62,9 @@ object ShareCardRenderer {
             val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
             val outFile = File(cacheDir, "sonora_wrapped_${format.name.lowercase()}.png")
             FileOutputStream(outFile).use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "Failed to encode share card PNG"
+                }
             }
 
             val uri = FileProvider.getUriForFile(
@@ -104,7 +106,9 @@ object ShareCardRenderer {
                 ?: error("Could not create gallery entry")
             try {
                 resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        "Failed to encode gallery PNG"
+                    }
                     out.flush()
                 } ?: error("Could not write image")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

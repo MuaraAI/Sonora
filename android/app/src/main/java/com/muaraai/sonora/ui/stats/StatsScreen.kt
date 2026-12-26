@@ -86,7 +86,9 @@ fun StatsScreen(
         previewBitmap = null
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
         previewBitmap = withContext(Dispatchers.Default) {
-            ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel)
+            runCatching {
+                ShareCardRenderer.renderBitmap(summary, fmt, displayName, cardDataLabel)
+            }.getOrNull()
         }
         isRenderingPreview = false
     }

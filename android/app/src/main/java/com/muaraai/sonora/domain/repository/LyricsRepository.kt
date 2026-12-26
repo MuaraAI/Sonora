@@ -62,6 +62,7 @@ class LyricsRepository {
     }
 
     private fun fetchSearchFallback(query: String): LyricsResult? {
+        if (query.isBlank()) return null
         val encoded = URLEncoder.encode(query, "UTF-8")
         val url = "https://lrclib.net/api/search?q=$encoded"
         val body = httpGetBounded(url) ?: return null
@@ -73,17 +74,23 @@ class LyricsRepository {
     }
 
     private fun toLyricsResult(payload: LrcLibResponse): LyricsResult? {
-        val syncedRaw = payload.syncedLyrics?.takeIf { it.isNotBlank() }
-        val plainRaw = payload.plainLyrics?.takeIf { it.isNotBlank() }
+        val syncedLines = payload.syncedLyrics
+            ?.takeIf { it.isNotBlank() }
+            ?.let { LrcParser.parse(it) }
+            ?.takeIf { it.isNotEmpty() }
+        val plainLines = payload.plainLyrics
+            ?.takeIf { it.isNotBlank() }
+            ?.let { LrcParser.parse(it) }
+            ?.takeIf { it.isNotEmpty() }
         return when {
-            syncedRaw != null -> LyricsResult(
+            syncedLines != null -> LyricsResult(
                 source = "LRCLIB · Synced",
-                lines = LrcParser.parse(syncedRaw),
+                lines = syncedLines,
                 isSynced = true
             )
-            plainRaw != null -> LyricsResult(
+            plainLines != null -> LyricsResult(
                 source = "LRCLIB · Plain",
-                lines = LrcParser.parse(plainRaw),
+                lines = plainLines,
                 isSynced = false
             )
             else -> null

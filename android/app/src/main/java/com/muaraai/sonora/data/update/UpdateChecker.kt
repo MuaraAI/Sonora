@@ -230,7 +230,6 @@ object UpdateChecker {
                             if (read <= 0) break
                             totalBytes += read
                             if (totalBytes > MAX_APK_BYTES) {
-                                partFile.delete()
                                 error("APK exceeds size limit")
                             }
                             output.write(buffer, 0, read)
@@ -238,6 +237,9 @@ object UpdateChecker {
                         output.flush()
                     }
                 }
+            } catch (t: Throwable) {
+                partFile.delete()
+                throw t
             } finally {
                 activeConn.disconnect()
             }
