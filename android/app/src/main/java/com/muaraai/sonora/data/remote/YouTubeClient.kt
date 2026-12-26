@@ -24,7 +24,7 @@ import java.net.URLEncoder
 object YouTubeClient {
     private val json = Json { ignoreUnknownKeys = true }
     private const val WEB_USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private const val ANDROID_VR_USER_AGENT =
         "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US) gzip"
 
