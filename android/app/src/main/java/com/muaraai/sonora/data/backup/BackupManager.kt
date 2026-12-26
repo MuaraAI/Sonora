@@ -200,21 +200,22 @@ object BackupManager {
                         com.muaraai.sonora.data.db.TrackSource.LOCAL -> com.muaraai.sonora.data.db.TrackSource.LOCAL
                         else -> com.muaraai.sonora.data.db.TrackSource.YOUTUBE
                     }
+                    val keepLocalCustom = existing?.hasCustomMetadata == true
                     TrackEntity(
                         id = dto.id,
                         source = safeSource,
-                        title = dto.title,
-                        artist = dto.artist,
-                        album = dto.album,
+                        title = if (keepLocalCustom) existing!!.title else dto.title,
+                        artist = if (keepLocalCustom) existing!!.artist else dto.artist,
+                        album = if (keepLocalCustom) existing!!.album else dto.album,
                         durationMs = dto.durationMs.coerceAtLeast(0L),
-                        artworkUri = sanitizeArtworkUri(dto.artworkUri) ?: existing?.artworkUri,
+                        artworkUri = if (keepLocalCustom) existing!!.artworkUri else (sanitizeArtworkUri(dto.artworkUri) ?: existing?.artworkUri),
                         localUri = sanitizeLocalUri(dto.localUri) ?: existing?.localUri,
                         downloadedPath = existing?.downloadedPath,
                         mimeType = dto.mimeType ?: existing?.mimeType,
                         addedAt = existing?.addedAt ?: dto.addedAt.coerceAtLeast(0L),
                         isLiked = dto.isLiked || (existing?.isLiked == true),
                         likedAt = dto.likedAt ?: existing?.likedAt,
-                        hasCustomMetadata = dto.hasCustomMetadata || (existing?.hasCustomMetadata == true)
+                        hasCustomMetadata = dto.hasCustomMetadata || keepLocalCustom
                     )
                 }
                 if (trackEntities.isNotEmpty()) {
@@ -270,12 +271,16 @@ object BackupManager {
                 payload.listeningEvents.forEach { e ->
                     val key = "${e.trackId}|${e.startedAtEpochMs.coerceAtLeast(0L)}|${e.listenedMs.coerceAtLeast(0L)}"
                     if (existingEventKeys.add(key)) {
+                        val safeEventSource = when (e.source) {
+                            com.muaraai.sonora.data.db.TrackSource.LOCAL -> com.muaraai.sonora.data.db.TrackSource.LOCAL
+                            else -> com.muaraai.sonora.data.db.TrackSource.YOUTUBE
+                        }
                         database.listeningEventDao().insert(
                             ListeningEventEntity(
                                 trackId = e.trackId,
                                 trackTitle = e.trackTitle,
                                 artist = e.artist,
-                                source = e.source,
+                                source = safeEventSource,
                                 startedAtEpochMs = e.startedAtEpochMs.coerceAtLeast(0L),
                                 listenedMs = e.listenedMs.coerceAtLeast(0L)
                             )

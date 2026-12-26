@@ -103,7 +103,7 @@ class LyricsRepository {
             instanceFollowRedirects = false
             connectTimeout = 8_000
             readTimeout = 8_000
-            setRequestProperty("User-Agent", "Sonora-Android/0.0.7 (https://github.com/MuaraAI/Sonora)")
+            setRequestProperty("User-Agent", "Sonora-Android/${com.muaraai.sonora.BuildConfig.VERSION_NAME} (https://github.com/MuaraAI/Sonora)")
         }
         return try {
             conn.connect()

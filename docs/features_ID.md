@@ -53,4 +53,3 @@
 - Menghapus semua folder SAF tanpa mengaktifkan izin MediaStore tidak otomatis menghapus entri lokal lama (pengaman agar scan kosong tidak menghapus playlist/history).
 - Penghitung kuota data adalah estimasi berdasarkan bitrate dan durasi dengar, belum mengurangi hit dari `SimpleCache`.
 - Terjemahan EN/ID saat ini mencakup navigasi utama, tab, dan label inti Settings; beberapa panel sekunder dan share card masih berbahasa Inggris.
-- Pada Share Card `1:1` Square dengan `Top 5`, baris lagu ke-5 dapat sedikit bertumpuk dengan footer (masuk rencana perbaikan `0.0.8`).

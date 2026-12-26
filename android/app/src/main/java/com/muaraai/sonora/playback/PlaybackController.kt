@@ -69,8 +69,8 @@ class PlaybackController(
     private var preferredQuality: AudioQuality = AudioQuality.MEDIUM
     private var onEstimatedDataBytes: ((Long) -> Unit)? = null
     private var prefetchedForTrackId: String? = null
-    private val prefetchedAudio = object : LinkedHashMap<String, com.muaraai.sonora.data.native.ExtractedAudio>(4, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, com.muaraai.sonora.data.native.ExtractedAudio>?): Boolean = size > 4
+    private val prefetchedAudio = object : LinkedHashMap<String, Pair<Long, com.muaraai.sonora.data.native.ExtractedAudio>>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, com.muaraai.sonora.data.native.ExtractedAudio>>?): Boolean = size > 4
     }
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads")
@@ -362,6 +362,9 @@ class PlaybackController(
             controller.pause()
         } else {
             if (controller.playbackState == Player.STATE_ENDED) {
+                queueManager.currentTrack?.let { current ->
+                    sessionTracker.onTrackStarted(current, isPlaying = false)
+                }
                 controller.seekTo(0L)
             }
             controller.play()
@@ -505,7 +508,10 @@ class PlaybackController(
             }
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
-                val cached = synchronized(prefetchedAudio) { prefetchedAudio.remove(videoId) }
+                val prefetchKey = "$videoId|${preferredQuality.name}"
+                val cached = synchronized(prefetchedAudio) { prefetchedAudio.remove(prefetchKey) }
+                    ?.takeIf { (savedAt, _) -> System.currentTimeMillis() - savedAt < PREFETCH_TTL_MS }
+                    ?.second
                 val extracted = if (cached != null) {
                     cached
                 } else {
@@ -546,8 +552,17 @@ class PlaybackController(
             ?.takeIf { it.isNotBlank() }
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
             ?.takeIf { parsed ->
-                val scheme = parsed.scheme?.lowercase()
-                scheme == "https" || scheme == "content" || scheme == "android.resource"
+                when (parsed.scheme?.lowercase()) {
+                    "https", "content", "android.resource" -> true
+                    "file" -> {
+                        val file = parsed.path?.let { File(it) }
+                        file != null && file.exists() && (
+                            DownloadFileHelper.isInsideDirectory(file, context.filesDir) ||
+                                DownloadFileHelper.isInsideDirectory(file, context.cacheDir)
+                            )
+                    }
+                    else -> false
+                }
             }
 
         val metadata = MediaMetadata.Builder()
@@ -560,6 +575,7 @@ class PlaybackController(
         val mediaItem = MediaItem.Builder()
             .setMediaId(hydrated.id)
             .setUri(uri)
+            .setCustomCacheKey("${hydrated.id}|${preferredQuality.name}")
             .setMediaMetadata(metadata)
             .build()
 
@@ -621,14 +637,20 @@ class PlaybackController(
     private fun maybePrefetchNext() {
         val current = queueManager.currentTrack ?: return
         if (prefetchedForTrackId == current.id) return
-        val nextTrack = queueManager.items.getOrNull(queueManager.currentIndex + 1) ?: return
+        val nextTrack = queueManager.peekNext() ?: return
         if (nextTrack.source != TrackSource.YOUTUBE || nextTrack.isDownloaded) return
         val nextVid = nextTrack.id.removePrefix("yt:")
+        val quality = preferredQuality
+        val key = "$nextVid|${quality.name}"
         prefetchedForTrackId = current.id
         scope.launch(Dispatchers.IO) {
-            YouTubeClient.extractAudio(nextVid, preferredQuality).onSuccess { audio ->
-                synchronized(prefetchedAudio) { prefetchedAudio[nextVid] = audio }
+            YouTubeClient.extractAudio(nextVid, quality).onSuccess { audio ->
+                synchronized(prefetchedAudio) { prefetchedAudio[key] = System.currentTimeMillis() to audio }
             }
         }
+    }
+
+    companion object {
+        private const val PREFETCH_TTL_MS = 15L * 60L * 1000L
     }
 }

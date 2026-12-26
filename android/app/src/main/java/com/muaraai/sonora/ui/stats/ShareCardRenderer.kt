@@ -252,33 +252,41 @@ object ShareCardRenderer {
         if (!dataUsageLabel.isNullOrBlank()) {
             rowY += 28f
         }
+        val footerTop = if (!userIdLabel.isNullOrBlank()) h - margin - 118f else h - margin - 82f
+        val maxTracks = topTracksCount.coerceIn(1, 5)
+        val shownTracks = summary.topTracks.take(maxTracks)
+
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 34f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val maxTracks = topTracksCount.coerceIn(1, 5)
         canvas.drawText("Top $maxTracks tracks", iconLeft, rowY, sectionPaint)
-        rowY += if (format == ShareCardFormat.SQUARE && maxTracks >= 5) 46f else 56f
+        rowY += if (format == ShareCardFormat.SQUARE && maxTracks >= 5) 42f else 56f
 
-        val rowStep = when {
+        val baseStep = when {
             format == ShareCardFormat.STORY -> 104f
             format == ShareCardFormat.PORTRAIT -> if (maxTracks >= 5) 82f else 94f
             else -> if (maxTracks >= 5) 66f else 78f
         }
+        // Keep the last track subtitle clear of the footer across all card formats.
+        val availableForRows = (footerTop - 52f - rowY - 34f).coerceAtLeast(160f)
+        val maxStepForFooter = if (shownTracks.size > 1) availableForRows / (shownTracks.size - 1) else baseStep
+        val rowStep = minOf(baseStep, maxStepForFooter)
+        val isCompact = rowStep < 70f
         val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
-            textSize = 32f
+            textSize = if (isCompact) 28f else 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val rowSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
-            textSize = 26f
+            textSize = if (isCompact) 22f else 26f
             typeface = Typeface.SANS_SERIF
         }
         val rowDurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
-            textSize = 26f
+            textSize = if (isCompact) 22f else 26f
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.RIGHT
         }
@@ -286,12 +294,13 @@ object ShareCardRenderer {
         val titleMeasurePaint = TextPaint(rowTitlePaint)
         val subMeasurePaint = TextPaint(rowSubPaint)
         val maxTitleWidth = (barWidth - 180f).coerceAtLeast(240f)
-        summary.topTracks.take(maxTracks).forEachIndexed { idx, stat ->
+        val subOffset = if (isCompact) 28f else 34f
+        shownTracks.forEachIndexed { idx, stat ->
             val rawTitle = "${idx + 1}. ${stat.title}"
             val title = TextUtils.ellipsize(rawTitle, titleMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
             val sub = TextUtils.ellipsize(stat.subtitle, subMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
             canvas.drawText(title, iconLeft, rowY, rowTitlePaint)
-            canvas.drawText(sub, iconLeft + 34f, rowY + 34f, rowSubPaint)
+            canvas.drawText(sub, iconLeft + 34f, rowY + subOffset, rowSubPaint)
             canvas.drawText(
                 StatsAggregator.formatDurationHuman(stat.listenedMs),
                 barRight,
@@ -307,7 +316,6 @@ object ShareCardRenderer {
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.CENTER
         }
-        val footerTop = if (!userIdLabel.isNullOrBlank()) h - margin - 118f else h - margin - 82f
         if (!userIdLabel.isNullOrBlank()) {
             canvas.drawText(userIdLabel, w / 2f, footerTop, watermarkPaint)
         }

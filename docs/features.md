@@ -53,4 +53,3 @@
 - Removing all SAF folders without granting MediaStore permission does not auto-purge previously scanned local entries (empty-scan safety guard).
 - The data usage meter is an estimate based on bitrate and listening duration and does not subtract `SimpleCache` hits.
 - English/Indonesian i18n currently covers primary navigation, tabs, and core Settings labels; secondary sheets and share cards remain English.
-- On `1:1` Square Share Cards, selecting `Top 5` can slightly overlap the footer text (tracked for `0.0.8`).

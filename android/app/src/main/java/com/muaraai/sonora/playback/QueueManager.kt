@@ -104,6 +104,19 @@ class QueueManager {
         }
     }
 
+    fun peekNext(): Track? {
+        if (_items.isEmpty()) return null
+        if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
+            if (shufflePosition + 1 < _shuffleOrder.size) {
+                return _items.getOrNull(_shuffleOrder[shufflePosition + 1])
+            }
+            return if (repeatMode == RepeatMode.ALL) _items.getOrNull(_shuffleOrder[0]) else null
+        }
+        val nextIdx = currentIndex + 1
+        if (nextIdx in _items.indices) return _items[nextIdx]
+        return if (repeatMode == RepeatMode.ALL) _items.firstOrNull() else null
+    }
+
     fun next(autoAdvance: Boolean = false): Track? {
         if (_items.isEmpty()) return null
         if (autoAdvance && repeatMode == RepeatMode.ONE) return currentTrack
