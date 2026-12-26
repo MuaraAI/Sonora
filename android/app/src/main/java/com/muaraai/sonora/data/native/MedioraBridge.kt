@@ -1,0 +1,116 @@
+package com.muaraai.sonora.data.native
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class MedioraVersionPayload(
+    val ok: Boolean,
+    val bridge: String = "",
+    @SerialName("mediora_version") val medioraVersion: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class YouTubeSearchItem(
+    val id: String,
+    val title: String,
+    val author: String = "",
+    @SerialName("duration_sec") val durationSec: Long = 0,
+    @SerialName("thumbnail_url") val thumbnailUrl: String = ""
+)
+
+@Serializable
+data class YouTubeSearchPayload(
+    val ok: Boolean,
+    val items: List<YouTubeSearchItem> = emptyList(),
+    val error: String = ""
+)
+
+@Serializable
+data class ExtractedAudio(
+    val ok: Boolean,
+    val id: String = "",
+    val title: String = "",
+    val author: String = "",
+    @SerialName("duration_sec") val durationSec: Long = 0,
+    @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    @SerialName("stream_url") val streamUrl: String = "",
+    @SerialName("format_id") val formatId: String = "",
+    @SerialName("mime_type") val mimeType: String = "audio/mp4",
+    val ext: String = "m4a",
+    val bitrate: Long = 0,
+    val headers: Map<String, String> = emptyMap(),
+    val error: String = ""
+)
+
+object MedioraBridge {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private val loaded: Boolean = runCatching {
+        System.loadLibrary("sonora_jni")
+        true
+    }.getOrDefault(false)
+
+    private external fun nativeVersionJson(): String
+    private external fun nativeSearchYouTubeJson(query: String, limit: Long): String
+    private external fun nativeExtractAudioJson(urlOrId: String): String
+
+    suspend fun getVersion(): Result<String> = withContext(Dispatchers.IO) {
+        if (!loaded) {
+            return@withContext Result.failure(IllegalStateException("Native library sonora_jni not loaded"))
+        }
+        runCatching {
+            val payload = json.decodeFromString<MedioraVersionPayload>(nativeVersionJson())
+            if (!payload.ok) {
+                error(payload.error.ifBlank { "Mediora bridge unavailable" })
+            }
+            payload.medioraVersion
+        }
+    }
+
+    suspend fun searchYouTube(
+        query: String,
+        limit: Int = 15
+    ): Result<List<YouTubeSearchItem>> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            return@withContext Result.success(emptyList())
+        }
+        if (!loaded) {
+            return@withContext Result.failure(IllegalStateException("Native library sonora_jni not loaded"))
+        }
+        runCatching {
+            val payload = json.decodeFromString<YouTubeSearchPayload>(
+                nativeSearchYouTubeJson(clean, limit.toLong())
+            )
+            if (!payload.ok) {
+                error(payload.error.ifBlank { "YouTube search failed" })
+            }
+            payload.items
+        }
+    }
+
+    suspend fun extractAudio(urlOrId: String): Result<ExtractedAudio> = withContext(Dispatchers.IO) {
+        val clean = urlOrId.trim()
+        if (clean.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Empty YouTube URL or video ID"))
+        }
+        if (!loaded) {
+            return@withContext Result.failure(IllegalStateException("Native library sonora_jni not loaded"))
+        }
+        runCatching {
+            val payload = json.decodeFromString<ExtractedAudio>(nativeExtractAudioJson(clean))
+            if (!payload.ok || payload.streamUrl.isBlank()) {
+                error(payload.error.ifBlank { "No audio stream found" })
+            }
+            payload
+        }
+    }
+}

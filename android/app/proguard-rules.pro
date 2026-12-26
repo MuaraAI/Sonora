@@ -1,0 +1,3 @@
+-keepattributes *Annotation*
+-keepclassmembers class com.muaraai.sonora.data.native.** { *; }
+-keep class kotlinx.serialization.** { *; }

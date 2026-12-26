@@ -3,6 +3,7 @@ docs/superpowers/
 
 # Native & Mora build artifacts
 *.c
+!android/app/src/main/cpp/*.c
 *.o
 *.a
 *.so
