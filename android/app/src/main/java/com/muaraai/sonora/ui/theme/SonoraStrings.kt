@@ -91,7 +91,16 @@ data class SonoraStrings(
     val removeTracksMessage: String,
     val removedTracksCount: (Int) -> String,
     val addedTracksToPlaylist: (Int, String) -> String,
-    val likedTracksCount: (Int) -> String
+    val likedTracksCount: (Int) -> String,
+    val shuffleOn: String,
+    val shuffleOff: String,
+    val repeatOff: String,
+    val repeatAll: String,
+    val repeatOne: String,
+    val speedLabel: (Float) -> String,
+    val sleepOff: String,
+    val sleepMinutes: (Int) -> String,
+    val sleepEndOfSong: String
 )
 
 val EnStrings = SonoraStrings(
@@ -176,7 +185,16 @@ val EnStrings = SonoraStrings(
     removeTracksMessage = "Original audio files on your device storage will not be deleted. Offline downloads and library entries for the selected tracks will be removed.",
     removedTracksCount = { if (it == 1) "Removed 1 track" else "Removed $it tracks" },
     addedTracksToPlaylist = { count, name -> "Added $count to \"$name\"" },
-    likedTracksCount = { "Saved $it to Liked" }
+    likedTracksCount = { "Saved $it to Liked" },
+    shuffleOn = "Shuffle on",
+    shuffleOff = "Shuffle off",
+    repeatOff = "Repeat off",
+    repeatAll = "Repeat all tracks",
+    repeatOne = "Repeat current song",
+    speedLabel = { "Speed: ${it}x" },
+    sleepOff = "Sleep timer off",
+    sleepMinutes = { "Sleep timer: ${it} min" },
+    sleepEndOfSong = "Sleep at end of song"
 )
 
 val IdStrings = SonoraStrings(
@@ -261,7 +279,16 @@ val IdStrings = SonoraStrings(
     removeTracksMessage = "File audio asli di penyimpanan HP tidak akan terhapus. Hanya unduhan offline dan entri dari library yang dihapus.",
     removedTracksCount = { "$it lagu dihapus" },
     addedTracksToPlaylist = { count, name -> "$count lagu ditambahkan ke \"$name\"" },
-    likedTracksCount = { "$it lagu ditambahkan ke Disukai" }
+    likedTracksCount = { "$it lagu ditambahkan ke Disukai" },
+    shuffleOn = "Acak aktif",
+    shuffleOff = "Acak nonaktif",
+    repeatOff = "Ulangi nonaktif",
+    repeatAll = "Ulangi semua lagu",
+    repeatOne = "Ulangi lagu ini",
+    speedLabel = { "Kecepatan: ${it}x" },
+    sleepOff = "Sleep timer nonaktif",
+    sleepMinutes = { "Sleep timer: $it menit" },
+    sleepEndOfSong = "Berhenti di akhir lagu"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

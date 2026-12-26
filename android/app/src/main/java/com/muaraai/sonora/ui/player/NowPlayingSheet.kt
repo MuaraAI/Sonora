@@ -2,6 +2,7 @@ package com.muaraai.sonora.ui.player
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -129,6 +130,13 @@ fun NowPlayingSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddToPlaylist by remember { mutableStateOf(false) }
+    var controlHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(controlHint) {
+        if (controlHint != null) {
+            kotlinx.coroutines.delay(2000L)
+            controlHint = null
+        }
+    }
     val dragOffsetX = remember(track.id) { Animatable(0f) }
 
     var dominantTint by remember(track.artworkUri, palette.isDark) { mutableStateOf(palette.surfaceAlt) }
@@ -458,7 +466,12 @@ fun NowPlayingSheet(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onToggleShuffle) {
+                IconButton(
+                    onClick = {
+                        controlHint = if (!state.shuffleEnabled) strings.shuffleOn else strings.shuffleOff
+                        onToggleShuffle()
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
@@ -504,7 +517,16 @@ fun NowPlayingSheet(
                         modifier = Modifier.size(34.dp)
                     )
                 }
-                IconButton(onClick = onCycleRepeat) {
+                IconButton(
+                    onClick = {
+                        controlHint = when (state.repeatMode) {
+                            RepeatMode.OFF -> strings.repeatAll
+                            RepeatMode.ALL -> strings.repeatOne
+                            RepeatMode.ONE -> strings.repeatOff
+                        }
+                        onCycleRepeat()
+                    }
+                ) {
                     Icon(
                         imageVector = if (state.repeatMode == RepeatMode.ONE) {
                             Icons.Rounded.RepeatOne
@@ -535,7 +557,17 @@ fun NowPlayingSheet(
                     color = if (state.playbackSpeed == 1.0f) palette.muted else palette.accent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onCycleSpeed)
+                        .clickable {
+                            val nextSpeed = when (state.playbackSpeed) {
+                                0.75f -> 1.0f
+                                1.0f -> 1.25f
+                                1.25f -> 1.5f
+                                1.5f -> 2.0f
+                                else -> 0.75f
+                            }
+                            controlHint = strings.speedLabel(nextSpeed)
+                            onCycleSpeed()
+                        }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 Text(
@@ -544,7 +576,16 @@ fun NowPlayingSheet(
                     color = if (sleepActive) palette.accent else palette.muted,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onCycleSleepTimer)
+                        .clickable {
+                            controlHint = when {
+                                state.sleepAtEndOfTrack -> strings.sleepOff
+                                state.sleepTimerMinutes == null -> strings.sleepMinutes(15)
+                                state.sleepTimerMinutes == 15 -> strings.sleepMinutes(30)
+                                state.sleepTimerMinutes == 30 -> strings.sleepMinutes(60)
+                                else -> strings.sleepEndOfSong
+                            }
+                            onCycleSleepTimer()
+                        }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -562,6 +603,29 @@ fun NowPlayingSheet(
                             tint = palette.text
                         )
                     }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = controlHint != null,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(180))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = controlHint.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.surface)
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
                 }
             }
 
