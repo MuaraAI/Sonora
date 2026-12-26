@@ -78,6 +78,7 @@ object MedioraBridge {
     }
 
     private val loaded: Boolean = runCatching {
+        System.loadLibrary("mediora")
         System.loadLibrary("sonora_jni")
         true
     }.getOrDefault(false)

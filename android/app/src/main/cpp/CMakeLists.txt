@@ -11,9 +11,8 @@ target_compile_options(sonora_jni PRIVATE -Wall -Wextra -fstack-protector-strong
 target_link_options(sonora_jni PRIVATE -Wl,-z,relro,-z,now -Wl,-z,noexecstack)
 
 if(EXISTS "${MEDIORA_SO_PATH}")
-    add_library(mediora SHARED IMPORTED)
-    set_target_properties(mediora PROPERTIES IMPORTED_LOCATION "${MEDIORA_SO_PATH}")
     target_compile_definitions(sonora_jni PRIVATE SONORA_HAS_MEDIORA=1)
+    target_link_directories(sonora_jni PRIVATE "${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
     target_link_libraries(sonora_jni mediora log)
 else()
     message(WARNING "libmediora.so not found for ${ANDROID_ABI} at ${MEDIORA_SO_PATH}. Run native/mediora_bridge/build-android.sh first.")

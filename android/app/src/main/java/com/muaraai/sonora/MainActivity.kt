@@ -157,7 +157,9 @@ private fun SonoraRoot(
         if (hasAudioPermission || prefs.localFolderUris.isNotEmpty()) {
             container.trackRepository.syncLocalMediaStore(prefs.localFolderUris)
         }
-        medioraVersion = MedioraBridge.getVersion().getOrElse { "not bundled" }
+        medioraVersion = MedioraBridge.getVersion().getOrElse { err ->
+            "error: ${err.message ?: err::class.java.simpleName}"
+        }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
             if (update != null && update.versionTag != prefs.dismissedUpdateTag) {
@@ -225,7 +227,6 @@ private fun SonoraRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.bg)
-                .statusBarsPadding()
                 .padding(padding)
         ) {
             when (subScreen) {
