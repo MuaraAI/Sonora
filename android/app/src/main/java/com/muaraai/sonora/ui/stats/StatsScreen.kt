@@ -47,6 +47,7 @@ import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.StatsSummary
 import com.muaraai.sonora.ui.components.FilterPill
 import com.muaraai.sonora.ui.theme.SonoraTheme
+import java.time.ZoneId
 
 @Composable
 fun StatsScreen(
@@ -55,6 +56,7 @@ fun StatsScreen(
     selectedPeriod: StatsPeriod,
     onSelectPeriod: (StatsPeriod) -> Unit,
     onShareBitmap: (Bitmap, ShareCardFormat) -> Unit,
+    onSaveBitmapToGallery: (Bitmap, ShareCardFormat) -> Unit,
     onOpenTimezoneSettings: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -137,6 +139,14 @@ fun StatsScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val zone = remember(summary.zoneId) {
+                    runCatching { ZoneId.of(summary.zoneId) }.getOrDefault(ZoneId.systemDefault())
+                }
+                Text(
+                    text = StatsAggregator.formatDateRange(selectedPeriod, zone),
+                    style = SonoraTheme.monoStyle,
+                    color = palette.muted
+                )
                 Text(
                     text = "Total listening time",
                     style = MaterialTheme.typography.labelMedium,
@@ -290,14 +300,23 @@ fun StatsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onShareBitmap(activePreview, activeFormat)
-                        previewBitmap = null
-                        previewFormat = null
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSaveBitmapToGallery(activePreview, activeFormat)
+                        }
+                    ) {
+                        Text("Save", color = palette.text)
                     }
-                ) {
-                    Text("Share", color = palette.accent)
+                    TextButton(
+                        onClick = {
+                            onShareBitmap(activePreview, activeFormat)
+                            previewBitmap = null
+                            previewFormat = null
+                        }
+                    ) {
+                        Text("Share", color = palette.accent)
+                    }
                 }
             },
             dismissButton = {

@@ -3,6 +3,7 @@ package com.muaraai.sonora.ui.player
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +88,8 @@ fun NowPlayingSheet(
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onCycleSleepTimer: () -> Unit,
     onDownload: (Track) -> Unit,
     onAddToPlaylist: (Long, Track) -> Unit,
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
@@ -180,7 +184,18 @@ fun NowPlayingSheet(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(palette.surface),
+                    .background(palette.surface)
+                    .pointerInput(track.id) {
+                        var dragTotal = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragTotal = 0f },
+                            onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                            onDragEnd = {
+                                if (dragTotal < -120f) onSkipNext()
+                                else if (dragTotal > 120f) onSkipPrevious()
+                            }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 if (!track.artworkUri.isNullOrBlank()) {
@@ -202,7 +217,34 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${state.playbackSpeed}x",
+                    style = SonoraTheme.monoStyle,
+                    color = if (state.playbackSpeed == 1.0f) palette.muted else palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onCycleSpeed)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+                Text(
+                    text = state.sleepTimerMinutes?.let { "Sleep: ${it}m" } ?: "Sleep timer",
+                    style = SonoraTheme.monoStyle,
+                    color = if (state.sleepTimerMinutes == null) palette.muted else palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onCycleSleepTimer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -355,7 +397,34 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${state.playbackSpeed}x",
+                    style = SonoraTheme.monoStyle,
+                    color = if (state.playbackSpeed == 1.0f) palette.muted else palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onCycleSpeed)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+                Text(
+                    text = state.sleepTimerMinutes?.let { "Sleep: ${it}m" } ?: "Sleep timer",
+                    style = SonoraTheme.monoStyle,
+                    color = if (state.sleepTimerMinutes == null) palette.muted else palette.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onCycleSleepTimer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 

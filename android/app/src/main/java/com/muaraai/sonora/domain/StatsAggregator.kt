@@ -9,6 +9,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -120,5 +121,27 @@ object StatsAggregator {
         } else {
             String.format(Locale.US, "%d:%02d", minutes, seconds)
         }
+    }
+
+    fun formatDateRange(period: StatsPeriod, zoneId: ZoneId, now: Instant = Instant.now()): String {
+        val fmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+        val today = now.atZone(zoneId).toLocalDate()
+        return when (period) {
+            StatsPeriod.TODAY -> today.format(fmt)
+            StatsPeriod.THIS_WEEK -> {
+                val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                "${start.format(fmt)} - ${today.format(fmt)}"
+            }
+            StatsPeriod.THIS_MONTH -> {
+                val start = today.withDayOfMonth(1)
+                "${start.format(fmt)} - ${today.format(fmt)}"
+            }
+            StatsPeriod.ALL_TIME -> "All time through ${today.format(fmt)}"
+        }
+    }
+
+    fun formatExportTimestamp(zoneId: ZoneId, now: Instant = Instant.now()): String {
+        val fmt = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US)
+        return "${now.atZone(zoneId).format(fmt)} (${zoneId.id})"
     }
 }

@@ -1,15 +1,20 @@
 package com.muaraai.sonora.ui.settings
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -29,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muaraai.sonora.data.prefs.ThemeMode
@@ -46,6 +52,7 @@ private val COMMON_TIMEZONES = listOf(
     TimezoneOption("UTC", "UTC (UTC+0)")
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     displayName: String,
@@ -83,13 +90,15 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.bg)
+            .background(palette.bg),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                    .padding(bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
@@ -101,25 +110,14 @@ fun SettingsScreen(
                 }
                 Text(
                     text = "Settings",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.displaySmall,
                     color = palette.text
                 )
             }
         }
 
         item {
-            Text(
-                text = "Profile",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            SettingsCard(title = "Profile") {
                 OutlinedTextField(
                     value = nameDraft,
                     onValueChange = { nameDraft = it.take(40) },
@@ -137,229 +135,164 @@ fun SettingsScreen(
         }
 
         item {
-            Text(
-                text = "Appearance",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    FilterPill(
-                        label = mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                        selected = mode == themeMode,
-                        onClick = { onSelectTheme(mode) }
-                    )
+            SettingsCard(title = "Appearance") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterPill(
+                            label = mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                            selected = mode == themeMode,
+                            onClick = { onSelectTheme(mode) }
+                        )
+                    }
                 }
             }
         }
 
         item {
-            Text(
-                text = "Stats timezone",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
-            )
-        }
-
-        items(COMMON_TIMEZONES, key = { it.id }) { option ->
-            val selected = option.id == timezoneId
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectTimezone(option.id) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (selected) palette.accent else palette.text
+            SettingsCard(title = "Local music folders") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilterPill(
+                        label = "Add folder",
+                        selected = true,
+                        onClick = onAddLocalFolder
                     )
+                    FilterPill(
+                        label = "Rescan",
+                        selected = false,
+                        onClick = onRescanLocalFolders
+                    )
+                }
+                if (localFolders.isEmpty()) {
                     Text(
-                        text = option.id,
-                        style = SonoraTheme.monoStyle,
+                        text = "No custom folders selected. Sonora scans MediaStore automatically when audio permission is granted.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
-                }
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Selected",
-                        tint = palette.accent
-                    )
+                } else {
+                    localFolders.forEach { folderUri ->
+                        FolderItemRow(
+                            folderUri = folderUri,
+                            tintAccent = true,
+                            onRemove = { onRemoveLocalFolder(folderUri) }
+                        )
+                    }
                 }
             }
         }
 
         item {
-            Text(
-                text = "Local music folders",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterPill(
-                    label = "Add folder",
-                    selected = true,
-                    onClick = onAddLocalFolder
-                )
-                FilterPill(
-                    label = "Rescan",
-                    selected = false,
-                    onClick = onRescanLocalFolders
-                )
-            }
-        }
-
-        items(localFolders.toList(), key = { "folder_$it" }) { folderUri ->
-            val label = android.net.Uri.decode(folderUri).substringAfterLast(':')
-                .substringAfterLast('/').ifBlank { folderUri }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = palette.accent
-                )
+            SettingsCard(title = "Local audio filters") {
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.text,
-                    modifier = Modifier.weight(1f)
+                    text = "Skip tracks shorter than",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted
                 )
-                IconButton(onClick = { onRemoveLocalFolder(folderUri) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove folder",
-                        tint = palette.muted
-                    )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 30, 60, 90, 120).forEach { sec ->
+                        FilterPill(
+                            label = if (sec == 0) "Off" else "${sec}s",
+                            selected = sec == minAudioDurationSec,
+                            onClick = { onSelectMinDurationSec(sec) }
+                        )
+                    }
                 }
-            }
-        }
 
-        item {
-            Text(
-                text = "Local audio filters",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 6.dp)
-            )
-            Text(
-                text = "Skip tracks shorter than",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(0, 30, 60, 90, 120).forEach { sec ->
-                    FilterPill(
-                        label = if (sec == 0) "Off" else "${sec}s",
-                        selected = sec == minAudioDurationSec,
-                        onClick = { onSelectMinDurationSec(sec) }
-                    )
+                Text(
+                    text = "Skip files smaller than",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 100, 500, 1000).forEach { kb ->
+                        FilterPill(
+                            label = if (kb == 0) "Off" else "${kb} KB",
+                            selected = kb == minAudioSizeKb,
+                            onClick = { onSelectMinSizeKb(kb) }
+                        )
+                    }
                 }
-            }
-            Text(
-                text = "Skip files smaller than",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(0, 100, 500, 1000).forEach { kb ->
-                    FilterPill(
-                        label = if (kb == 0) "Off" else "${kb} KB",
-                        selected = kb == minAudioSizeKb,
-                        onClick = { onSelectMinSizeKb(kb) }
-                    )
-                }
-            }
-            Text(
-                text = "Excluded folders (WhatsApp, Ringtones, Alarms auto-skipped)",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.muted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+
+                Text(
+                    text = "Excluded folders (WhatsApp, Ringtones, Alarms skipped automatically)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
                 FilterPill(
                     label = "Exclude folder",
                     selected = false,
                     onClick = onAddExcludedFolder
                 )
-            }
-        }
-
-        items(excludedFolders.toList(), key = { "exfolder_$it" }) { folderUri ->
-            val label = android.net.Uri.decode(folderUri).substringAfterLast(':')
-                .substringAfterLast('/').ifBlank { folderUri }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = palette.muted
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.muted,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { onRemoveExcludedFolder(folderUri) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove excluded folder",
-                        tint = palette.muted
+                excludedFolders.forEach { folderUri ->
+                    FolderItemRow(
+                        folderUri = folderUri,
+                        tintAccent = false,
+                        onRemove = { onRemoveExcludedFolder(folderUri) }
                     )
                 }
             }
         }
 
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            SettingsCard(title = "Stats timezone") {
+                COMMON_TIMEZONES.forEach { option ->
+                    val selected = option.id == timezoneId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelectTimezone(option.id) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (selected) palette.accent else palette.text
+                            )
+                            Text(
+                                text = option.id,
+                                style = SonoraTheme.monoStyle,
+                                color = palette.muted
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = palette.accent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "Backup & storage") {
                 Text(
-                    text = "Offline storage: $downloadedSizeLabel",
+                    text = "Offline downloads: $downloadedSizeLabel",
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )
-                Row(
-                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FilterPill(
                         label = "Backup (encrypted)",
@@ -377,11 +310,6 @@ fun SettingsScreen(
                             backupPassphraseMode = "import"
                         }
                     )
-                }
-                Row(
-                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     FilterPill(
                         label = "Clear downloads",
                         selected = false,
@@ -393,8 +321,18 @@ fun SettingsScreen(
                         onClick = onCheckForUpdates
                     )
                 }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    text = "Mediora engine: $medioraVersion",
+                    text = "Mediora bridge: $medioraVersion",
                     style = SonoraTheme.monoStyle,
                     color = palette.muted
                 )
@@ -414,7 +352,7 @@ fun SettingsScreen(
             title = { Text("Clear offline downloads?", color = palette.text) },
             text = {
                 Text(
-                    text = "This removes downloaded YouTube audio files ($downloadedSizeLabel). Local MP3 files on your phone are not affected.",
+                    text = "This removes downloaded YouTube audio files ($downloadedSizeLabel). Local MP3 files on your phone stay untouched.",
                     color = palette.muted
                 )
             },
@@ -449,7 +387,7 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isExport) {
                             "Choose a passphrase (min 4 characters) to encrypt playlists, stats, and preferences with AES-256-GCM."
@@ -487,5 +425,63 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = SonoraTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.text
+        )
+        content()
+    }
+}
+
+@Composable
+private fun FolderItemRow(
+    folderUri: String,
+    tintAccent: Boolean,
+    onRemove: () -> Unit
+) {
+    val palette = SonoraTheme.colors
+    val label = Uri.decode(folderUri).substringAfterLast(':')
+        .substringAfterLast('/').ifBlank { folderUri }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.FolderOpen,
+            contentDescription = null,
+            tint = if (tintAccent) palette.accent else palette.muted
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (tintAccent) palette.text else palette.muted,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Remove folder",
+                tint = palette.muted
+            )
+        }
     }
 }

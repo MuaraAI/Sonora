@@ -1,6 +1,7 @@
 package com.muaraai.sonora.ui.stats
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -10,6 +11,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.StatsSummary
@@ -17,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.time.ZoneId
 
 enum class ShareCardFormat(val width: Int, val height: Int, val label: String) {
     STORY(1080, 1920, "Story 9:16"),
@@ -77,6 +82,37 @@ object ShareCardRenderer {
         }
     }
 
+    suspend fun saveToGallery(
+        context: Context,
+        bitmap: Bitmap,
+        format: ShareCardFormat
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val filename = "sonora_${format.name.lowercase()}_${System.currentTimeMillis()}.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Sonora")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Could not create gallery entry")
+            resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.flush()
+            } ?: error("Could not write image")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            filename
+        }
+    }
+
     fun renderBitmap(
         summary: StatsSummary,
         format: ShareCardFormat,
@@ -116,13 +152,17 @@ object ShareCardRenderer {
             textSize = 28f
             typeface = Typeface.MONOSPACE
         }
+        val zone = runCatching { ZoneId.of(summary.zoneId) }.getOrDefault(ZoneId.systemDefault())
+        val dateRange = StatsAggregator.formatDateRange(summary.period, zone)
+        val exportedAt = StatsAggregator.formatExportTimestamp(zone)
         val cleanName = displayName.trim()
         val periodMeta = if (cleanName.isNotEmpty()) {
-            "$cleanName · ${summary.period.label} · ${summary.zoneId}"
+            "$cleanName · ${summary.period.label}"
         } else {
-            "${summary.period.label} · ${summary.zoneId}"
+            summary.period.label
         }
-        canvas.drawText(periodMeta, iconLeft, iconTop + 132f, metaPaint)
+        canvas.drawText(periodMeta, iconLeft, iconTop + 128f, metaPaint)
+        canvas.drawText(dateRange, iconLeft, iconTop + 166f, metaPaint)
 
         val heroY = if (format == ShareCardFormat.STORY) 470f else 390f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -220,7 +260,8 @@ object ShareCardRenderer {
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
+        canvas.drawText("Exported $exportedAt", w / 2f, h - margin - 82f, watermarkPaint)
+        canvas.drawText(WATERMARK, w / 2f, h - margin - 44f, watermarkPaint)
 
         return bitmap
     }

@@ -40,6 +40,8 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val playbackSpeed: Float = 1.0f,
+    val sleepTimerMinutes: Int? = null,
     val errorMessage: String? = null
 )
 
@@ -53,6 +55,8 @@ class PlaybackController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var lastRemovedTrack: Pair<Int, Track>? = null
     private var retriedExpiryForTrackId: String? = null
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads")
@@ -145,9 +149,51 @@ class PlaybackController(
         syncQueueState()
     }
 
-    fun removeFromQueue(index: Int) {
+    fun removeFromQueue(index: Int): Track? {
+        val removed = queueManager.items.getOrNull(index) ?: return null
+        lastRemovedTrack = index to removed
         queueManager.removeAt(index)
         syncQueueState()
+        return removed
+    }
+
+    fun undoLastRemove(): Boolean {
+        val (index, track) = lastRemovedTrack ?: return false
+        lastRemovedTrack = null
+        val list = queueManager.items.toMutableList()
+        val targetIdx = index.coerceIn(0, list.size)
+        list.add(targetIdx, track)
+        val currentId = queueManager.currentTrack?.id
+        val newCurrentIdx = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        queueManager.setQueue(list, newCurrentIdx)
+        syncQueueState()
+        return true
+    }
+
+    fun cyclePlaybackSpeed() {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val cur = _state.value.playbackSpeed
+        val idx = speeds.indexOfFirst { it == cur }.let { if (it == -1) 1 else (it + 1) % speeds.size }
+        val next = speeds[idx]
+        mediaController?.setPlaybackSpeed(next)
+        _state.update { it.copy(playbackSpeed = next) }
+    }
+
+    fun cycleSleepTimer() {
+        val options = listOf(null, 15, 30, 60)
+        val cur = _state.value.sleepTimerMinutes
+        val idx = options.indexOf(cur).let { if (it == -1) 0 else (it + 1) % options.size }
+        val next = options[idx]
+        sleepTimerJob?.cancel()
+        _state.update { it.copy(sleepTimerMinutes = next) }
+        if (next != null) {
+            sleepTimerJob = scope.launch {
+                delay(next * 60_000L)
+                mediaController?.pause()
+                checkpointSession()
+                _state.update { it.copy(sleepTimerMinutes = null) }
+            }
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {

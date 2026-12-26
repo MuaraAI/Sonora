@@ -26,6 +26,7 @@ data class SonoraPrefs(
     val excludedFolderUris: Set<String> = emptySet(),
     val minAudioDurationSec: Int = 60,
     val minAudioSizeKb: Int = 100,
+    val searchHistory: List<String> = emptyList(),
     val dismissedUpdateTag: String = ""
 )
 
@@ -60,6 +61,7 @@ class UserPreferences(private val context: Context) {
         val EXCLUDED_FOLDER_URIS = stringSetPreferencesKey("excluded_folder_uris")
         val MIN_AUDIO_DURATION_SEC = intPreferencesKey("min_audio_duration_sec")
         val MIN_AUDIO_SIZE_KB = intPreferencesKey("min_audio_size_kb")
+        val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
@@ -94,6 +96,11 @@ class UserPreferences(private val context: Context) {
             excludedFolderUris = prefs[Keys.EXCLUDED_FOLDER_URIS].orEmpty(),
             minAudioDurationSec = (prefs[Keys.MIN_AUDIO_DURATION_SEC] ?: 60).coerceAtLeast(0),
             minAudioSizeKb = (prefs[Keys.MIN_AUDIO_SIZE_KB] ?: 100).coerceAtLeast(0),
+            searchHistory = prefs[Keys.SEARCH_HISTORY].orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(10),
             dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
         )
     }
@@ -167,6 +174,24 @@ class UserPreferences(private val context: Context) {
     suspend fun setMinAudioSizeKb(kb: Int) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.MIN_AUDIO_SIZE_KB] = kb.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun addSearchHistory(query: String) {
+        val clean = query.trim().replace("\n", " ")
+        if (clean.length < 2) return
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.SEARCH_HISTORY].orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            prefs[Keys.SEARCH_HISTORY] = (listOf(clean) + current).take(10).joinToString("\n")
+        }
+    }
+
+    suspend fun clearSearchHistory() {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.SEARCH_HISTORY] = ""
         }
     }
 

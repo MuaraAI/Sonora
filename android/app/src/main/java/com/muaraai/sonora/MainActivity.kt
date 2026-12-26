@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,7 +98,7 @@ private fun SonoraRoot(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activeTab by remember { mutableStateOf(SonoraTab.HOME) }
+    val pagerState = rememberPagerState(initialPage = 0) { SonoraTab.entries.size }
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
@@ -253,7 +256,10 @@ private fun SonoraRoot(
         isSearchingYt = true
         searchError = null
         container.searchRepository.searchYouTube(trimmed)
-            .onSuccess { youtubeResults = it }
+            .onSuccess {
+                youtubeResults = it
+                container.userPreferences.addSearchHistory(trimmed)
+            }
             .onFailure { searchError = it.message ?: "YouTube search failed" }
         isSearchingYt = false
     }
@@ -283,8 +289,10 @@ private fun SonoraRoot(
                         onTogglePlayPause = container.playbackController::togglePlayPause
                     )
                     SonoraBottomNavBar(
-                        selectedTab = activeTab,
-                        onSelect = { activeTab = it }
+                        selectedTab = SonoraTab.entries[pagerState.currentPage],
+                        onSelect = { tab ->
+                            scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                        }
                     )
                 }
             }
@@ -307,6 +315,13 @@ private fun SonoraRoot(
                             scope.launch {
                                 ShareCardRenderer.shareBitmap(context, bitmap, format)
                                     .onFailure { snackbarHostState.showSnackbar("Could not share card") }
+                            }
+                        },
+                        onSaveBitmapToGallery = { bitmap, format ->
+                            scope.launch {
+                                ShareCardRenderer.saveToGallery(context, bitmap, format)
+                                    .onSuccess { snackbarHostState.showSnackbar("Saved to Pictures/Sonora") }
+                                    .onFailure { snackbarHostState.showSnackbar("Could not save image") }
                             }
                         },
                         onOpenTimezoneSettings = { subScreen = SubScreen.SETTINGS },
@@ -444,104 +459,113 @@ private fun SonoraRoot(
                     )
                 }
                 SubScreen.NONE -> {
-                    when (activeTab) {
-                        SonoraTab.HOME -> HomeScreen(
-                            recentTracks = recentTracks,
-                            popularTracks = popularTracks,
-                            isLoadingPopular = isLoadingPopular,
-                            downloadsCount = downloadTracks.size,
-                            localCount = localTracks.size,
-                            currentTrackId = playbackState.currentTrack?.id,
-                            onPlayTrack = container.playbackController::playTrack,
-                            onPlayNext = container.playbackController::playNext,
-                            onDownloadTrack = { track ->
-                                scope.launch {
-                                    container.downloadRepository.enqueue(track)
-                                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
-                                }
-                            },
-                            onOpenDownloads = {
-                                libraryFilter = LibraryFilter.DOWNLOADS
-                                activeTab = SonoraTab.LIBRARY
-                            },
-                            onOpenLocal = {
-                                libraryFilter = LibraryFilter.LOCAL
-                                activeTab = SonoraTab.LIBRARY
-                            },
-                            onOpenStats = {
-                                container.playbackController.checkpointSession()
-                                subScreen = SubScreen.STATS
-                            },
-                            onOpenSettings = {
-                                scope.launch {
-                                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
-                                }
-                                subScreen = SubScreen.SETTINGS
-                            }
-                        )
-                        SonoraTab.SEARCH -> SearchScreen(
-                            query = searchQuery,
-                            localResults = localSearchResults,
-                            youtubeResults = youtubeResults,
-                            popularTracks = popularTracks,
-                            isSearchingYouTube = isSearchingYt,
-                            errorMessage = searchError,
-                            currentTrackId = playbackState.currentTrack?.id,
-                            onQueryChange = { searchQuery = it },
-                            onPlayTrack = container.playbackController::playTrack,
-                            onPlayNext = container.playbackController::playNext,
-                            onDownloadTrack = { track ->
-                                scope.launch {
-                                    container.downloadRepository.enqueue(track)
-                                    snackbarHostState.showSnackbar("Queued download: ${track.title}")
-                                }
-                            }
-                        )
-                        SonoraTab.LIBRARY -> {
-                            val filtered = when (libraryFilter) {
-                                LibraryFilter.ALL -> allTracks
-                                LibraryFilter.DOWNLOADS -> downloadTracks
-                                LibraryFilter.LOCAL -> localTracks
-                                LibraryFilter.PLAYLISTS -> emptyList()
-                            }
-                            LibraryScreen(
-                                tracks = filtered,
-                                playlists = playlists,
-                                pinnedPlaylistIds = prefs.pinnedPlaylistIds,
-                                selectedFilter = libraryFilter,
-                                viewMode = prefs.libraryViewMode,
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (SonoraTab.entries[page]) {
+                            SonoraTab.HOME -> HomeScreen(
+                                recentTracks = recentTracks,
+                                popularTracks = popularTracks,
+                                isLoadingPopular = isLoadingPopular,
+                                downloadsCount = downloadTracks.size,
+                                localCount = localTracks.size,
                                 currentTrackId = playbackState.currentTrack?.id,
-                                hasAudioPermission = hasAudioPermission,
-                                onSelectFilter = { libraryFilter = it },
-                                onToggleViewMode = {
-                                    val next = if (prefs.libraryViewMode == LibraryViewMode.LIST) {
-                                        LibraryViewMode.GRID
-                                    } else {
-                                        LibraryViewMode.LIST
+                                onPlayTrack = container.playbackController::playTrack,
+                                onPlayNext = container.playbackController::playNext,
+                                onDownloadTrack = { track ->
+                                    scope.launch {
+                                        container.downloadRepository.enqueue(track)
+                                        snackbarHostState.showSnackbar("Queued download: ${track.title}")
                                     }
-                                    scope.launch { container.userPreferences.setLibraryViewMode(next) }
                                 },
-                                onRequestAudioPermission = {
-                                    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        Manifest.permission.READ_MEDIA_AUDIO
-                                    } else {
-                                        Manifest.permission.READ_EXTERNAL_STORAGE
+                                onOpenDownloads = {
+                                    libraryFilter = LibraryFilter.DOWNLOADS
+                                    scope.launch { pagerState.animateScrollToPage(SonoraTab.LIBRARY.ordinal) }
+                                },
+                                onOpenLocal = {
+                                    libraryFilter = LibraryFilter.LOCAL
+                                    scope.launch { pagerState.animateScrollToPage(SonoraTab.LIBRARY.ordinal) }
+                                },
+                                onOpenStats = {
+                                    container.playbackController.checkpointSession()
+                                    subScreen = SubScreen.STATS
+                                },
+                                onOpenSettings = {
+                                    scope.launch {
+                                        downloadedBytes = container.downloadRepository.totalDownloadedBytes()
                                     }
-                                    permissionLauncher.launch(perm)
-                                },
-                                onCreatePlaylist = { name ->
-                                    scope.launch { container.playlistRepository.create(name) }
-                                },
-                                onOpenPlaylist = { pl ->
-                                    selectedPlaylist = pl
-                                    subScreen = SubScreen.PLAYLIST
-                                },
-                                onTogglePinPlaylist = { id ->
-                                    scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
+                                    subScreen = SubScreen.SETTINGS
+                                }
+                            )
+                            SonoraTab.SEARCH -> SearchScreen(
+                                query = searchQuery,
+                                localResults = localSearchResults,
+                                youtubeResults = youtubeResults,
+                                popularTracks = popularTracks,
+                                searchHistory = prefs.searchHistory,
+                                isSearchingYouTube = isSearchingYt,
+                                errorMessage = searchError,
+                                currentTrackId = playbackState.currentTrack?.id,
+                                onQueryChange = { searchQuery = it },
+                                onClearHistory = {
+                                    scope.launch { container.userPreferences.clearSearchHistory() }
                                 },
                                 onPlayTrack = container.playbackController::playTrack,
-                                onPlayNext = container.playbackController::playNext
+                                onPlayNext = container.playbackController::playNext,
+                                onDownloadTrack = { track ->
+                                    scope.launch {
+                                        container.downloadRepository.enqueue(track)
+                                        snackbarHostState.showSnackbar("Queued download: ${track.title}")
+                                    }
+                                }
                             )
+                            SonoraTab.LIBRARY -> {
+                                val filtered = when (libraryFilter) {
+                                    LibraryFilter.ALL -> allTracks
+                                    LibraryFilter.DOWNLOADS -> downloadTracks
+                                    LibraryFilter.LOCAL -> localTracks
+                                    LibraryFilter.PLAYLISTS -> emptyList()
+                                }
+                                LibraryScreen(
+                                    tracks = filtered,
+                                    playlists = playlists,
+                                    pinnedPlaylistIds = prefs.pinnedPlaylistIds,
+                                    selectedFilter = libraryFilter,
+                                    viewMode = prefs.libraryViewMode,
+                                    currentTrackId = playbackState.currentTrack?.id,
+                                    hasAudioPermission = hasAudioPermission,
+                                    onSelectFilter = { libraryFilter = it },
+                                    onToggleViewMode = {
+                                        val next = if (prefs.libraryViewMode == LibraryViewMode.LIST) {
+                                            LibraryViewMode.GRID
+                                        } else {
+                                            LibraryViewMode.LIST
+                                        }
+                                        scope.launch { container.userPreferences.setLibraryViewMode(next) }
+                                    },
+                                    onRequestAudioPermission = {
+                                        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            Manifest.permission.READ_MEDIA_AUDIO
+                                        } else {
+                                            Manifest.permission.READ_EXTERNAL_STORAGE
+                                        }
+                                        permissionLauncher.launch(perm)
+                                    },
+                                    onCreatePlaylist = { name ->
+                                        scope.launch { container.playlistRepository.create(name) }
+                                    },
+                                    onOpenPlaylist = { pl ->
+                                        selectedPlaylist = pl
+                                        subScreen = SubScreen.PLAYLIST
+                                    },
+                                    onTogglePinPlaylist = { id ->
+                                        scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
+                                    },
+                                    onPlayTrack = container.playbackController::playTrack,
+                                    onPlayNext = container.playbackController::playNext
+                                )
+                            }
                         }
                     }
                 }
@@ -560,6 +584,8 @@ private fun SonoraRoot(
             onSeek = container.playbackController::seekTo,
             onToggleShuffle = container.playbackController::toggleShuffle,
             onCycleRepeat = container.playbackController::cycleRepeatMode,
+            onCycleSpeed = container.playbackController::cyclePlaybackSpeed,
+            onCycleSleepTimer = container.playbackController::cycleSleepTimer,
             onDownload = { track ->
                 scope.launch {
                     container.downloadRepository.enqueue(track)
@@ -615,7 +641,21 @@ private fun SonoraRoot(
             queue = playbackState.queue,
             currentIndex = playbackState.currentIndex,
             onMove = container.playbackController::moveQueueItem,
-            onRemove = container.playbackController::removeFromQueue,
+            onRemove = { idx ->
+                val removed = container.playbackController.removeFromQueue(idx)
+                if (removed != null) {
+                    scope.launch {
+                        val res = snackbarHostState.showSnackbar(
+                            message = "Removed ${removed.title}",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Short
+                        )
+                        if (res == SnackbarResult.ActionPerformed) {
+                            container.playbackController.undoLastRemove()
+                        }
+                    }
+                }
+            },
             onClear = container.playbackController::clearQueue,
             onDismiss = { showQueue = false }
         )

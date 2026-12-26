@@ -61,7 +61,8 @@ object YouTubeClient {
 
             val clients = listOf(
                 Triple("ANDROID_VR", "1.56.21", ANDROID_VR_USER_AGENT),
-                Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)")
+                Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)"),
+                Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", WEB_USER_AGENT)
             )
 
             var lastError: Throwable? = null

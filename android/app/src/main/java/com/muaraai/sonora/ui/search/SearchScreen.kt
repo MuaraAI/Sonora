@@ -15,9 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -48,10 +48,12 @@ fun SearchScreen(
     localResults: List<Track>,
     youtubeResults: List<Track>,
     popularTracks: List<Track>,
+    searchHistory: List<String>,
     isSearchingYouTube: Boolean,
     errorMessage: String?,
     currentTrackId: String?,
     onQueryChange: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
@@ -119,6 +121,37 @@ fun SearchScreen(
             contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp)
         ) {
             if (query.isBlank()) {
+                if (searchHistory.isNotEmpty()) {
+                    item {
+                        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+                            Text(
+                                text = "Recent searches",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.text,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(searchHistory) { item ->
+                                    FilterPill(
+                                        label = item,
+                                        selected = false,
+                                        onClick = { onQueryChange(item) }
+                                    )
+                                }
+                                item {
+                                    FilterPill(
+                                        label = "Clear",
+                                        selected = false,
+                                        onClick = onClearHistory
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     Text(
                         text = "Browse YouTube",
@@ -210,20 +243,16 @@ fun SearchScreen(
 
                 if (isSearchingYouTube) {
                     item {
-                        Column(
+                        LinearProgressIndicator(
+                            color = palette.accent,
+                            trackColor = palette.surfaceAlt,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CircularProgressIndicator(
-                                color = palette.accent,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
                     }
-                } else if (!errorMessage.isNullOrBlank()) {
+                }
+                if (!errorMessage.isNullOrBlank() && youtubeResults.isEmpty()) {
                     item {
                         Text(
                             text = errorMessage,
@@ -232,16 +261,15 @@ fun SearchScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         )
                     }
-                } else {
-                    items(youtubeResults, key = { "yt_${it.id}" }) { track ->
-                        TrackRow(
-                            track = track,
-                            isPlaying = track.id == currentTrackId,
-                            onClick = { onPlayTrack(track, youtubeResults) },
-                            onPlayNext = { onPlayNext(track) },
-                            onDownloadClick = { onDownloadTrack(track) }
-                        )
-                    }
+                }
+                items(youtubeResults, key = { "yt_${it.id}" }) { track ->
+                    TrackRow(
+                        track = track,
+                        isPlaying = track.id == currentTrackId,
+                        onClick = { onPlayTrack(track, youtubeResults) },
+                        onPlayNext = { onPlayNext(track) },
+                        onDownloadClick = { onDownloadTrack(track) }
+                    )
                 }
             }
         }
