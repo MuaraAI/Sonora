@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="Sonora logo concept 2: Wave Play">
+  <rect width="64" height="64" rx="16" fill="#0F1115"/>
+  <!-- Solid rounded play mark -->
+  <path d="M16 17 C16 14.8 18.4 13.5 20.3 14.7 L40.5 28.2 C42.2 29.3 42.2 31.8 40.5 32.9 L20.3 46.4 C18.4 47.6 16 46.3 16 44.1 Z"
+        fill="#2DC49A"/>
+  <!-- Acoustic wave arcs -->
+  <path d="M44.5 22.5 C48.2 26.8 48.2 34.3 44.5 38.6"
+        fill="none" stroke="#F0EEE9" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M49.5 17 C55.6 24 55.6 37.1 49.5 44.1"
+        fill="none" stroke="#2DC49A" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round"/>
+</svg>
