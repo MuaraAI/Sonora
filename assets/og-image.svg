@@ -1,34 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Sonora — Lightweight Native Music Player">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Sonora — Lightweight native Android music player">
+  <defs>
+    <clipPath id="cardClip">
+      <rect x="40" y="40" width="1120" height="550" rx="32"/>
+    </clipPath>
+  </defs>
+
+  <!-- Canvas -->
   <rect width="1200" height="630" fill="#0F1115"/>
-  <rect x="48" y="48" width="1104" height="534" rx="24" fill="#171A20" stroke="#3B4250" stroke-width="1.5"/>
 
-  <!-- Icon mark -->
-  <g transform="translate(108 128) scale(1.75)">
-    <rect width="64" height="64" rx="14" fill="#0F1115"/>
-    <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#3B4250" stroke-width="1.2"/>
-    <path d="M44 18 C36 12, 18 14, 18 24 C18 32, 46 32, 46 42 C46 51, 28 52, 20 46"
-          fill="none" stroke="#2DC49A" stroke-width="4" stroke-linecap="round"/>
-    <path d="M39 23 C33 19, 24 20, 24 25 C24 30, 40 31, 40 39 C40 44, 31 45, 25 41"
-          fill="none" stroke="#2DC49A" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
-    <circle cx="44" cy="18" r="2.2" fill="#F0EEE9"/>
+  <!-- Main Card -->
+  <rect x="40" y="40" width="1120" height="550" rx="32" fill="#171A20" stroke="#3B4250" stroke-width="2"/>
+
+  <!-- Subtle Acoustic Motif (clipped cleanly inside card) -->
+  <g clip-path="url(#cardClip)">
+    <!-- Concentric acoustic rings on right -->
+    <circle cx="970" cy="315" r="140" fill="none" stroke="#2DC49A" stroke-opacity="0.14" stroke-width="2"/>
+    <circle cx="970" cy="315" r="220" fill="none" stroke="#3B4250" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="970" cy="315" r="300" fill="none" stroke="#2DC49A" stroke-opacity="0.09" stroke-width="2"/>
+    <circle cx="970" cy="315" r="380" fill="none" stroke="#3B4250" stroke-opacity="0.28" stroke-width="2"/>
+
+    <!-- Large subtle equalizer echo on right side -->
+    <g transform="translate(815, 165) scale(4.8)">
+      <rect x="12.25" y="21" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.18"/>
+      <rect x="20.75" y="14" width="5.5" height="22" rx="2.75" fill="#2DC49A" fill-opacity="0.28"/>
+      <rect x="29.25" y="14" width="5.5" height="36" rx="2.75" fill="#F0EEE9" fill-opacity="0.22"/>
+      <rect x="37.75" y="28" width="5.5" height="22" rx="2.75" fill="#2DC49A" fill-opacity="0.28"/>
+      <rect x="46.25" y="27" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.18"/>
+    </g>
   </g>
 
-  <!-- Title & Tagline -->
-  <text x="108" y="330" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="84" font-weight="700" letter-spacing="-0.03em" fill="#F0EEE9">sonora</text>
-  <text x="108" y="394" font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="30" fill="#A3A8B2">Lightweight native Android music player powered by Mediora.</text>
-
-  <!-- Key Specs Strip -->
-  <g transform="translate(108 456)">
-    <rect width="230" height="52" rx="26" fill="#1E232B" stroke="#3B4250" stroke-width="1"/>
-    <text x="115" y="33" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="18" fill="#2DC49A">YouTube + Local</text>
-
-    <rect x="248" width="210" height="52" rx="26" fill="#1E232B" stroke="#3B4250" stroke-width="1"/>
-    <text x="353" y="33" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="18" fill="#F0EEE9">No FFmpeg</text>
-
-    <rect x="476" width="220" height="52" rx="26" fill="#1E232B" stroke="#3B4250" stroke-width="1"/>
-    <text x="586" y="33" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="18" fill="#F0EEE9">Offline Wrapped</text>
+  <!-- Crisp S Equalizer Mark -->
+  <g transform="translate(108, 118)">
+    <rect width="92" height="92" rx="22" fill="#0F1115" stroke="#3B4250" stroke-width="2"/>
+    <g transform="scale(1.4375)">
+      <rect x="12.25" y="21" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.65"/>
+      <rect x="20.75" y="14" width="5.5" height="22" rx="2.75" fill="#2DC49A"/>
+      <rect x="29.25" y="14" width="5.5" height="36" rx="2.75" fill="#F0EEE9"/>
+      <rect x="37.75" y="28" width="5.5" height="22" rx="2.75" fill="#2DC49A"/>
+      <rect x="46.25" y="27" width="5.5" height="16" rx="2.75" fill="#2DC49A" fill-opacity="0.65"/>
+    </g>
   </g>
 
-  <!-- Footer watermark -->
-  <text x="1092" y="546" text-anchor="end" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="18" fill="#A3A8B2">sonora.muaraai.com · github.com/MuaraAI/Sonora</text>
+  <!-- Wordmark & Copy -->
+  <text x="108" y="316" fill="#F0EEE9" font-family="Plus Jakarta Sans, system-ui, -apple-system, sans-serif" font-size="96" font-weight="700" letter-spacing="-3">sonora</text>
+  <text x="108" y="376" fill="#A3A8B2" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="30" font-weight="400">Lightweight native Android music player.</text>
+  <text x="108" y="416" fill="#A3A8B2" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="24" font-weight="400">Stream YouTube · Save offline · Play local · Apache-2.0</text>
+
+  <!-- Clean Pills -->
+  <g transform="translate(108, 468)" font-family="IBM Plex Mono, monospace" font-size="18" font-weight="500">
+    <rect x="0" y="0" width="186" height="44" rx="22" fill="#1E232B" stroke="#2DC49A" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="93" y="28" fill="#2DC49A" text-anchor="middle">YouTube + Local</text>
+
+    <rect x="202" y="0" width="136" height="44" rx="22" fill="#1E232B" stroke="#3B4250" stroke-width="1.5"/>
+    <text x="270" y="28" fill="#F0EEE9" text-anchor="middle">~3.5 MB</text>
+
+    <rect x="354" y="0" width="144" height="44" rx="22" fill="#1E232B" stroke="#3B4250" stroke-width="1.5"/>
+    <text x="426" y="28" fill="#F0EEE9" text-anchor="middle">No FFmpeg</text>
+  </g>
+
+  <!-- Minimal Watermark -->
+  <text x="1092" y="500" fill="#A3A8B2" font-family="IBM Plex Mono, monospace" font-size="22" text-anchor="end">sonora.muaraai.com</text>
 </svg>
