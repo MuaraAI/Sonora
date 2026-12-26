@@ -10,6 +10,7 @@ All notable changes to Sonora will be documented in this file.
 - Per-track **play counts**, **cover artwork thumbnails**, and **`All` / `YouTube` / `Local`** source filter in `StatsScreen` and Share Cards.
 - 4 shuffleable matte generative card backdrops (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`) in `ShareCardRenderer`.
 - Re-enabled horizontal swipe between `Home`, `Search`, and `Library` tabs.
+- Added Malaysia (`Asia/Kuala_Lumpur`) and US (`America/New_York`, `America/Chicago`, `America/Los_Angeles`) timezone presets in Settings.
 
 ### Fixed
 - Fixed `ShareCardRenderer` `1:1` Square `Top 5` footer overlap using dynamic row spacing.

@@ -65,8 +65,12 @@ private val COMMON_TIMEZONES = listOf(
     TimezoneOption("Asia/Jakarta", "WIB · Jakarta (UTC+7)"),
     TimezoneOption("Asia/Makassar", "WITA · Makassar (UTC+8)"),
     TimezoneOption("Asia/Jayapura", "WIT · Jayapura (UTC+9)"),
+    TimezoneOption("Asia/Kuala_Lumpur", "MYT · Malaysia (UTC+8)"),
     TimezoneOption("Asia/Singapore", "SGT · Singapore (UTC+8)"),
     TimezoneOption("Asia/Tokyo", "JST · Tokyo (UTC+9)"),
+    TimezoneOption("America/New_York", "ET · New York (US)"),
+    TimezoneOption("America/Chicago", "CT · Chicago (US)"),
+    TimezoneOption("America/Los_Angeles", "PT · Los Angeles (US)"),
     TimezoneOption("UTC", "UTC (UTC+0)")
 )
 

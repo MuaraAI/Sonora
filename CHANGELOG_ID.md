@@ -10,6 +10,7 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - **Jumlah putar per lagu**, **thumbnail cover**, dan filter sumber **`All` / `YouTube` / `Local`** di `StatsScreen` dan Share Card.
 - 4 motif latar generatif matte yang bisa diacak (`Acoustic Rings`, `Sound Bars`, `Diagonal Contours`, `Dot Matrix`) di `ShareCardRenderer`.
 - Mengaktifkan kembali swipe kiri-kanan pindah tab `Home`, `Search`, dan `Library`.
+- Menambahkan pilihan zona waktu Malaysia (`Asia/Kuala_Lumpur`) dan Amerika Serikat (`America/New_York`, `America/Chicago`, `America/Los_Angeles`) di Settings.
 
 ### Diperbaiki
 - Memperbaiki overlap teks lagu ke-5 dengan footer pada Share Card `1:1` Square `Top 5` dengan jarak baris dinamis.
