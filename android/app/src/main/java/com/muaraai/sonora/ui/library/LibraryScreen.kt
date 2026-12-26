@@ -89,6 +89,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     var showCreateDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf(TrackSort.DEFAULT) }
@@ -114,7 +115,7 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Library",
+                text = strings.library,
                 style = MaterialTheme.typography.displaySmall,
                 color = palette.text
             )
@@ -146,8 +147,16 @@ fun LibraryScreen(
             modifier = Modifier.padding(bottom = 10.dp)
         ) {
             items(LibraryFilter.entries) { filter ->
+                val filterLabel = when (filter) {
+                    LibraryFilter.ALL -> strings.filterAll
+                    LibraryFilter.LIKED -> strings.filterLiked
+                    LibraryFilter.HISTORY -> strings.filterHistory
+                    LibraryFilter.DOWNLOADS -> strings.filterDownloads
+                    LibraryFilter.LOCAL -> strings.filterLocal
+                    LibraryFilter.PLAYLISTS -> strings.filterPlaylists
+                }
                 FilterPill(
-                    label = filter.label,
+                    label = filterLabel,
                     selected = filter == selectedFilter,
                     onClick = { onSelectFilter(filter) }
                 )

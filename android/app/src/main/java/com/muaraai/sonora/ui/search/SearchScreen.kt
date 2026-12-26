@@ -71,6 +71,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     val focusManager = LocalFocusManager.current
 
     Column(
@@ -79,7 +80,7 @@ fun SearchScreen(
             .background(palette.bg)
     ) {
         Text(
-            text = "Search",
+            text = strings.search,
             style = MaterialTheme.typography.displaySmall,
             color = palette.text,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
@@ -98,7 +99,7 @@ fun SearchScreen(
             ),
             placeholder = {
                 Text(
-                    text = "Songs, artists, or YouTube...",
+                    text = strings.searchPlaceholder,
                     color = palette.muted
                 )
             },
@@ -151,12 +152,12 @@ fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Recent searches",
+                                    text = strings.recentSearches,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = palette.text
                                 )
                                 Text(
-                                    text = "Clear",
+                                    text = strings.clear,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = palette.accent,
                                     modifier = Modifier
@@ -186,7 +187,7 @@ fun SearchScreen(
 
                 item {
                     Text(
-                        text = "Browse",
+                        text = strings.browse,
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
@@ -230,7 +231,7 @@ fun SearchScreen(
                 if (popularTracks.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Popular right now",
+                            text = strings.popularRightNow,
                             style = MaterialTheme.typography.headlineMedium,
                             color = palette.text,
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
@@ -252,7 +253,7 @@ fun SearchScreen(
                 if (localResults.isNotEmpty()) {
                     item {
                         Text(
-                            text = "On device & offline (${localResults.size})",
+                            text = strings.onDeviceOffline(localResults.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.accent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -305,7 +306,7 @@ fun SearchScreen(
                 } else if (!isSearchingYouTube && youtubeResults.isEmpty() && localResults.isEmpty()) {
                     item {
                         Text(
-                            text = "No matches for \"$query\"",
+                            text = strings.noMatchesFor(query),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.muted,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp)

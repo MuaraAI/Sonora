@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import com.muaraai.sonora.ui.theme.AppLanguage
 import java.io.IOException
 import java.time.ZoneId
 
@@ -29,7 +30,8 @@ data class SonoraPrefs(
     val minAudioSizeKb: Int = 100,
     val searchHistory: List<String> = emptyList(),
     val dismissedUpdateTag: String = "",
-    val autoplayEnabled: Boolean = true
+    val autoplayEnabled: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.EN
 )
 
 object PinnedPlaylistRules {
@@ -66,6 +68,7 @@ class UserPreferences(private val context: Context) {
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
         val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -105,7 +108,10 @@ class UserPreferences(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .take(10),
             dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty(),
-            autoplayEnabled = prefs[Keys.AUTOPLAY_ENABLED] ?: true
+            autoplayEnabled = prefs[Keys.AUTOPLAY_ENABLED] ?: true,
+            appLanguage = prefs[Keys.APP_LANGUAGE]
+                ?.let { raw -> runCatching { AppLanguage.valueOf(raw) }.getOrNull() }
+                ?: AppLanguage.EN
         )
     }
 
@@ -208,6 +214,12 @@ class UserPreferences(private val context: Context) {
     suspend fun setAutoplayEnabled(enabled: Boolean) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.AUTOPLAY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.name
         }
     }
 }

@@ -89,9 +89,24 @@ class QueueManager {
         return _items[currentIndex]
     }
 
-    fun next(): Track? {
+    fun insertAt(index: Int, track: Track) {
+        val target = index.coerceIn(0, _items.size)
+        _items.add(target, track)
+        when {
+            currentIndex == -1 -> currentIndex = 0
+            target <= currentIndex -> currentIndex += 1
+        }
+        if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
+            val shifted = _shuffleOrder.map { if (it >= target) it + 1 else it }.toMutableList()
+            shifted.add((shufflePosition + 1).coerceIn(0, shifted.size), target)
+            _shuffleOrder.clear()
+            _shuffleOrder.addAll(shifted)
+        }
+    }
+
+    fun next(autoAdvance: Boolean = false): Track? {
         if (_items.isEmpty()) return null
-        if (repeatMode == RepeatMode.ONE) return currentTrack
+        if (autoAdvance && repeatMode == RepeatMode.ONE) return currentTrack
 
         if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
             if (shufflePosition + 1 < _shuffleOrder.size) {

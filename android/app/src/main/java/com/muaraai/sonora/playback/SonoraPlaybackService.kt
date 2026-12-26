@@ -14,11 +14,16 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.muaraai.sonora.MainActivity
-import java.util.concurrent.ConcurrentHashMap
 
 object StreamHeaderStore {
-    private val headersByUri = ConcurrentHashMap<String, Map<String, String>>()
+    private const val MAX_ENTRIES = 24
+    private val headersByUri = object : LinkedHashMap<String, Map<String, String>>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?): Boolean {
+            return size > MAX_ENTRIES
+        }
+    }
 
+    @Synchronized
     fun put(uri: String, headers: Map<String, String>) {
         if (headers.isEmpty()) {
             headersByUri.remove(uri)
@@ -27,8 +32,10 @@ object StreamHeaderStore {
         }
     }
 
+    @Synchronized
     fun get(uri: String): Map<String, String> = headersByUri[uri].orEmpty()
 
+    @Synchronized
     fun clear() {
         headersByUri.clear()
     }

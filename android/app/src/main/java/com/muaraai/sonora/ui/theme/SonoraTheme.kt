@@ -83,6 +83,9 @@ object SonoraTheme {
     val colors: SonoraPalette
         @Composable get() = LocalSonoraPalette.current
 
+    val strings: SonoraStrings
+        @Composable get() = LocalSonoraStrings.current
+
     val monoStyle: TextStyle = TextStyle(
         fontFamily = SonoraMonoFont,
         fontFeatureSettings = "tnum",
@@ -144,9 +147,11 @@ private val SonoraShapes = Shapes(
 @Composable
 fun SonoraTheme(
     darkTheme: Boolean = true,
+    language: AppLanguage = AppLanguage.EN,
     content: @Composable () -> Unit
 ) {
     val palette = if (darkTheme) SonoraDarkPalette else SonoraLightPalette
+    val strings = stringsFor(language)
 
     val colorScheme = if (darkTheme) {
         darkColorScheme(
@@ -178,7 +183,10 @@ fun SonoraTheme(
         )
     }
 
-    CompositionLocalProvider(LocalSonoraPalette provides palette) {
+    CompositionLocalProvider(
+        LocalSonoraPalette provides palette,
+        LocalSonoraStrings provides strings
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = SonoraTypography,

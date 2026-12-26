@@ -14,6 +14,7 @@ import com.muaraai.sonora.data.prefs.PinnedPlaylistRules
 import com.muaraai.sonora.data.prefs.SonoraPrefs
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.data.prefs.UserPreferences
+import com.muaraai.sonora.ui.theme.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -73,6 +74,7 @@ data class SonoraBackupPayload(
     val timezoneId: String,
     val themeMode: String,
     val libraryViewMode: String = LibraryViewMode.LIST.name,
+    val appLanguage: String = AppLanguage.EN.name,
     val autoplayEnabled: Boolean = true,
     val pinnedPlaylistIds: List<Long> = emptyList(),
     val searchHistory: List<String> = emptyList(),
@@ -119,6 +121,7 @@ object BackupManager {
                 timezoneId = PinnedPlaylistRules.normalizeZoneId(prefs.timezoneId),
                 themeMode = prefs.themeMode.name,
                 libraryViewMode = prefs.libraryViewMode.name,
+                appLanguage = prefs.appLanguage.name,
                 autoplayEnabled = prefs.autoplayEnabled,
                 pinnedPlaylistIds = prefs.pinnedPlaylistIds,
                 searchHistory = prefs.searchHistory,
@@ -183,7 +186,9 @@ object BackupManager {
             val payload = json.decodeFromString<SonoraBackupPayload>(plainBytes.toString(Charsets.UTF_8))
 
             database.withTransaction {
+                val existingTracks = database.trackDao().observeAll().first().associateBy { it.id }
                 val trackEntities = payload.tracks.map { dto ->
+                    val existing = existingTracks[dto.id]
                     TrackEntity(
                         id = dto.id,
                         source = dto.source,
@@ -191,12 +196,13 @@ object BackupManager {
                         artist = dto.artist,
                         album = dto.album,
                         durationMs = dto.durationMs.coerceAtLeast(0L),
-                        artworkUri = sanitizeArtworkUri(dto.artworkUri),
-                        localUri = sanitizeLocalUri(dto.localUri),
-                        mimeType = dto.mimeType,
-                        addedAt = dto.addedAt.coerceAtLeast(0L),
-                        isLiked = dto.isLiked,
-                        likedAt = dto.likedAt
+                        artworkUri = sanitizeArtworkUri(dto.artworkUri) ?: existing?.artworkUri,
+                        localUri = sanitizeLocalUri(dto.localUri) ?: existing?.localUri,
+                        downloadedPath = existing?.downloadedPath,
+                        mimeType = dto.mimeType ?: existing?.mimeType,
+                        addedAt = existing?.addedAt ?: dto.addedAt.coerceAtLeast(0L),
+                        isLiked = dto.isLiked || (existing?.isLiked == true),
+                        likedAt = dto.likedAt ?: existing?.likedAt
                     )
                 }
                 if (trackEntities.isNotEmpty()) {
@@ -206,6 +212,7 @@ object BackupManager {
                 val existingTrackIds = database.trackDao().observeAll().first().mapTo(mutableSetOf()) { it.id }
                 val existingPlaylists = database.playlistDao().observeAll().first()
                     .associateBy { "${it.name.trim().lowercase()}|${it.createdAt}" }
+                val idMap = mutableMapOf<Long, Long>()
 
                 payload.playlists.forEach { pl ->
                     val key = "${pl.name.trim().lowercase()}|${pl.createdAt}"
@@ -217,6 +224,8 @@ object BackupManager {
                             updatedAt = pl.updatedAt
                         )
                     )
+                    idMap[pl.id] = targetPlaylistId
+                    val basePos = database.playlistDao().nextPosition(targetPlaylistId)
                     pl.trackIds
                         .filter { it in existingTrackIds }
                         .distinct()
@@ -225,7 +234,7 @@ object BackupManager {
                                 PlaylistTrackCrossRef(
                                     playlistId = targetPlaylistId,
                                     trackId = trackId,
-                                    position = idx
+                                    position = basePos + idx
                                 )
                             )
                         }
@@ -243,18 +252,30 @@ object BackupManager {
                         )
                     }
 
-                database.listeningEventDao().clearAll()
+                // Merge listening events without wiping newer local stats.
+                val existingEventKeys = database.listeningEventDao().observeAll().first()
+                    .mapTo(mutableSetOf()) { "${it.trackId}|${it.startedAtEpochMs}|${it.listenedMs}" }
                 payload.listeningEvents.forEach { e ->
-                    database.listeningEventDao().insert(
-                        ListeningEventEntity(
-                            trackId = e.trackId,
-                            trackTitle = e.trackTitle,
-                            artist = e.artist,
-                            source = e.source,
-                            startedAtEpochMs = e.startedAtEpochMs.coerceAtLeast(0L),
-                            listenedMs = e.listenedMs.coerceAtLeast(0L)
+                    val key = "${e.trackId}|${e.startedAtEpochMs.coerceAtLeast(0L)}|${e.listenedMs.coerceAtLeast(0L)}"
+                    if (existingEventKeys.add(key)) {
+                        database.listeningEventDao().insert(
+                            ListeningEventEntity(
+                                trackId = e.trackId,
+                                trackTitle = e.trackTitle,
+                                artist = e.artist,
+                                source = e.source,
+                                startedAtEpochMs = e.startedAtEpochMs.coerceAtLeast(0L),
+                                listenedMs = e.listenedMs.coerceAtLeast(0L)
+                            )
                         )
-                    )
+                    }
+                }
+
+                payload.pinnedPlaylistIds.mapNotNull { idMap[it] }.distinct().forEach { mappedId ->
+                    val currentPinned = userPreferences.prefsFlow.first().pinnedPlaylistIds
+                    if (mappedId !in currentPinned) {
+                        userPreferences.togglePinnedPlaylist(mappedId)
+                    }
                 }
             }
 
@@ -265,6 +286,9 @@ object BackupManager {
             }
             runCatching { LibraryViewMode.valueOf(payload.libraryViewMode) }.getOrNull()?.let {
                 userPreferences.setLibraryViewMode(it)
+            }
+            runCatching { AppLanguage.valueOf(payload.appLanguage) }.getOrNull()?.let {
+                userPreferences.setAppLanguage(it)
             }
             userPreferences.setAutoplayEnabled(payload.autoplayEnabled)
             userPreferences.setMinAudioDurationSec(payload.minAudioDurationSec)

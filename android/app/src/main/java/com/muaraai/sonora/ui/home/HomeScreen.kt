@@ -60,6 +60,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
 
     LazyColumn(
         modifier = modifier
@@ -107,15 +108,15 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ShortcutCard(
-                    title = "Offline",
-                    subtitle = "$downloadsCount saved",
+                    title = strings.offline,
+                    subtitle = strings.savedCount(downloadsCount),
                     icon = Icons.Rounded.DownloadDone,
                     onClick = onOpenDownloads,
                     modifier = Modifier.weight(1f)
                 )
                 ShortcutCard(
-                    title = "Local Audio",
-                    subtitle = "$localCount files",
+                    title = strings.localAudio,
+                    subtitle = strings.filesCount(localCount),
                     icon = Icons.Rounded.FolderOpen,
                     onClick = onOpenLocal,
                     modifier = Modifier.weight(1f)
@@ -132,12 +133,12 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Nothing played yet",
+                        text = strings.nothingPlayedYet,
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text
                     )
                     Text(
-                        text = "Search YouTube or open Local Audio to start listening.",
+                        text = strings.emptyHomeHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted
                     )
@@ -152,7 +153,7 @@ fun HomeScreen(
         if (continueTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "Continue listening",
+                    text = strings.continueListening,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
@@ -180,7 +181,7 @@ fun HomeScreen(
         if (knownArtists.isNotEmpty()) {
             item {
                 Text(
-                    text = "Artists",
+                    text = strings.artists,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp)
@@ -241,7 +242,7 @@ fun HomeScreen(
         if (isLoadingPopular && popularTracks.isEmpty()) {
             item {
                 Text(
-                    text = "Popular on YouTube",
+                    text = strings.popularOnYouTube,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
@@ -285,7 +286,7 @@ fun HomeScreen(
         } else if (popularTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "Popular on YouTube",
+                    text = strings.popularOnYouTube,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
@@ -307,7 +308,7 @@ fun HomeScreen(
         if (olderRecentTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "More from history",
+                    text = strings.moreFromHistory,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)

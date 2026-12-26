@@ -94,6 +94,10 @@ object YouTubeClient {
     @Volatile
     private var cachedVisitorDataAtMs: Long = 0L
 
+    @Volatile
+    private var lastVisitorFetchFailAtMs: Long = 0L
+
+    private val visitorLock = Any()
     private val visitorRegex = Regex("\"visitorData\":\"([^\"]+)\"")
 
     suspend fun search(query: String, limit: Int = 15): Result<List<YouTubeSearchItem>> =
@@ -133,19 +137,23 @@ object YouTubeClient {
             Result.failure(lastError ?: IllegalStateException("No audio stream available"))
         }
 
-    private fun ensureVisitorData(): String {
+    private fun ensureVisitorData(): String = synchronized(visitorLock) {
         val now = System.currentTimeMillis()
         val current = cachedVisitorData
         if (current.isNotEmpty() && now - cachedVisitorDataAtMs < VISITOR_DATA_TTL_MS) {
-            return current
+            return@synchronized current
+        }
+        if (lastVisitorFetchFailAtMs > 0L && now - lastVisitorFetchFailAtMs < 60_000L) {
+            return@synchronized current
         }
         runCatching {
             val html = fetchSearchHtml("https://www.youtube.com/results?search_query=music")
             captureVisitorData(html)
         }.onFailure { err ->
+            lastVisitorFetchFailAtMs = now
             runCatching { Log.w(TAG, "visitorData fetch failed: ${err.message}") }
         }
-        return cachedVisitorData
+        cachedVisitorData
     }
 
     private fun captureVisitorData(html: String) {
@@ -349,22 +357,38 @@ object YouTubeClient {
     }
 
     private fun probeStreamUrl(streamUrl: String, userAgent: String) {
-        val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = 8_000
-            readTimeout = 8_000
-            setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Range", "bytes=0-")
-        }
-        try {
-            val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                error("Stream probe HTTP $code")
+        var currentUrl = streamUrl
+        var hops = 0
+        while (hops <= 5) {
+            if (!MedioraBridge.isAllowedStreamUrl(currentUrl)) {
+                error("Blocked unexpected stream redirect")
             }
-        } finally {
-            conn.disconnect()
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Range", "bytes=0-0")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location").orEmpty()
+                    if (loc.isBlank()) error("Empty stream redirect")
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    hops++
+                    continue
+                }
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    error("Stream probe HTTP $code")
+                }
+                return
+            } finally {
+                conn.disconnect()
+            }
         }
+        error("Too many stream redirects")
     }
 
     private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {

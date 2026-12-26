@@ -53,14 +53,31 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE source = 'LOCAL'")
     suspend fun deleteAllLocal()
 
+    @Query("SELECT * FROM tracks WHERE source = 'LOCAL'")
+    suspend fun getAllLocal(): List<TrackEntity>
+
     @Transaction
     suspend fun syncLocalTracks(scanned: List<TrackEntity>) {
         if (scanned.isEmpty()) {
-            deleteAllLocal()
-        } else {
-            upsertAll(scanned)
-            deleteMissingLocalTracks(scanned.map { it.id })
+            // Never cascade-delete playlists/history on an empty scan result.
+            return
         }
+        val existingById = getAllLocal().associateBy { it.id }
+        val merged = scanned.map { incoming ->
+            val existing = existingById[incoming.id]
+            if (existing != null) {
+                incoming.copy(
+                    downloadedPath = existing.downloadedPath ?: incoming.downloadedPath,
+                    addedAt = existing.addedAt,
+                    isLiked = existing.isLiked,
+                    likedAt = existing.likedAt
+                )
+            } else {
+                incoming
+            }
+        }
+        upsertAll(merged)
+        deleteMissingLocalTracks(merged.map { it.id })
     }
 }
 

@@ -70,6 +70,7 @@ import com.muaraai.sonora.ui.stats.ShareCardRenderer
 import com.muaraai.sonora.ui.stats.StatsScreen
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
 
-            SonoraTheme(darkTheme = darkTheme) {
+            SonoraTheme(darkTheme = darkTheme, language = prefs.appLanguage) {
                 SonoraRoot(container = container, prefs = prefs)
             }
         }
@@ -236,6 +237,10 @@ private fun SonoraRoot(
                     .onSuccess { count -> snackbarHostState.showSnackbar("Encrypted backup saved ($count items)") }
                     .onFailure { snackbarHostState.showSnackbar("Backup export failed") }
             }
+        } else if (uri != null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Passphrase must be at least ${BackupCrypto.MIN_PASSPHRASE_LEN} characters")
+            }
         }
     }
 
@@ -274,8 +279,17 @@ private fun SonoraRoot(
     }
 
     LaunchedEffect(Unit) {
-        if (hasAudioPermission || prefs.localFolderUris.isNotEmpty()) {
-            container.trackRepository.syncLocalMediaStore(prefs.localFolderUris, currentScanFilter)
+        val loadedPrefs = container.userPreferences.prefsFlow.first()
+        val startupFilter = LocalScanFilter(
+            minDurationSec = loadedPrefs.minAudioDurationSec,
+            minSizeKb = loadedPrefs.minAudioSizeKb,
+            excludedFolderTokens = loadedPrefs.excludedFolderUris
+                .map { LocalScanFilter.tokenFromTreeUri(it) }
+                .filter { it.isNotBlank() }
+                .toSet()
+        )
+        if (hasAudioPermission || loadedPrefs.localFolderUris.isNotEmpty()) {
+            container.trackRepository.syncLocalMediaStore(loadedPrefs.localFolderUris, startupFilter)
         }
         medioraVersion = MedioraBridge.getVersion().getOrElse { err ->
             "error: ${err.message ?: err::class.java.simpleName}"
@@ -286,7 +300,7 @@ private fun SonoraRoot(
             .onSuccess { popularTracks = it }
         isLoadingPopular = false
         UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
-            if (update != null && update.versionTag != prefs.dismissedUpdateTag) {
+            if (update != null && update.versionTag != loadedPrefs.dismissedUpdateTag) {
                 availableUpdate = update
             }
         }
@@ -314,15 +328,14 @@ private fun SonoraRoot(
     // Debounced live YouTube search (350ms). History is saved ONLY on submit/tap.
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
+        searchError = null
         if (trimmed.isEmpty()) {
             youtubeResults = emptyList()
-            searchError = null
             isSearchingYt = false
             return@LaunchedEffect
         }
         delay(350L)
         isSearchingYt = true
-        searchError = null
         container.searchRepository.searchYouTube(trimmed)
             .onSuccess { youtubeResults = it }
             .onFailure { searchError = it.message ?: "YouTube search failed" }
@@ -341,6 +354,7 @@ private fun SonoraRoot(
     }
 
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
 
     Scaffold(
         containerColor = palette.bg,
@@ -477,6 +491,7 @@ private fun SonoraRoot(
                         displayName = prefs.displayName,
                         timezoneId = prefs.timezoneId,
                         themeMode = prefs.themeMode,
+                        appLanguage = prefs.appLanguage,
                         autoplayEnabled = prefs.autoplayEnabled,
                         appVersion = BuildConfig.VERSION_NAME,
                         medioraVersion = medioraVersion,
@@ -490,6 +505,9 @@ private fun SonoraRoot(
                                 container.userPreferences.setDisplayName(name)
                                 snackbarHostState.showSnackbar("Profile name saved")
                             }
+                        },
+                        onSelectLanguage = { lang ->
+                            scope.launch { container.userPreferences.setAppLanguage(lang) }
                         },
                         onToggleAutoplay = { enabled ->
                             scope.launch { container.userPreferences.setAutoplayEnabled(enabled) }
@@ -830,7 +848,7 @@ private fun SonoraRoot(
             containerColor = palette.surface,
             title = {
                 Text(
-                    text = "Update available (${pendingUpdate.versionTag})",
+                    text = strings.updateAvailable(pendingUpdate.versionTag),
                     color = palette.text
                 )
             },
@@ -858,7 +876,7 @@ private fun SonoraRoot(
                     }
                 ) {
                     Text(
-                        text = if (isDownloadingUpdate) "Downloading..." else "Update",
+                        text = if (isDownloadingUpdate) "Downloading..." else strings.update,
                         color = palette.accent
                     )
                 }
@@ -871,7 +889,7 @@ private fun SonoraRoot(
                         availableUpdate = null
                     }
                 ) {
-                    Text("Later", color = palette.muted)
+                    Text(strings.later, color = palette.muted)
                 }
             }
         )

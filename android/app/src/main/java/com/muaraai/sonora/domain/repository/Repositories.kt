@@ -39,8 +39,21 @@ class TrackRepository(
 
     suspend fun setLiked(track: Track, liked: Boolean) {
         val likedAt = if (liked) System.currentTimeMillis() else null
-        trackDao.upsert(track.copy(isLiked = liked, likedAt = likedAt).toEntity())
+        val merged = mergePreservingLocalState(track).copy(isLiked = liked, likedAt = likedAt)
+        trackDao.upsert(merged.toEntity())
         trackDao.setLiked(track.id, liked, likedAt)
+    }
+
+    suspend fun mergePreservingLocalState(track: Track): Track {
+        val existing = trackDao.getById(track.id) ?: return track
+        return track.copy(
+            artworkUri = track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri,
+            localUri = track.localUri?.takeIf { it.isNotBlank() } ?: existing.localUri,
+            downloadedPath = existing.downloadedPath ?: track.downloadedPath,
+            mimeType = existing.mimeType ?: track.mimeType,
+            isLiked = existing.isLiked || track.isLiked,
+            likedAt = existing.likedAt ?: track.likedAt
+        )
     }
 
     fun observeRecent(limit: Int = 15): Flow<List<Track>> =
@@ -52,7 +65,20 @@ class TrackRepository(
     suspend fun getById(id: String): Track? = trackDao.getById(id)?.toDomain()
 
     suspend fun upsert(track: Track) {
-        trackDao.upsert(track.toEntity())
+        val existing = trackDao.getById(track.id)
+        val merged = if (existing != null) {
+            track.toEntity(addedAt = existing.addedAt).copy(
+                artworkUri = track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri,
+                localUri = track.localUri?.takeIf { it.isNotBlank() } ?: existing.localUri,
+                downloadedPath = existing.downloadedPath ?: track.downloadedPath,
+                mimeType = existing.mimeType ?: track.mimeType,
+                isLiked = existing.isLiked || track.isLiked,
+                likedAt = existing.likedAt ?: track.likedAt
+            )
+        } else {
+            track.toEntity()
+        }
+        trackDao.upsert(merged)
     }
 
     suspend fun saveHistory(trackId: String, positionMs: Long) {
@@ -97,7 +123,15 @@ class TrackRepository(
         } else {
             emptyList()
         }
-        val merged = (fromFolders + fromMediaStore).distinctBy { it.localUri ?: it.id }
+        // Prefer MediaStore entries when the same track is also found via SAF.
+        val merged = (fromMediaStore + fromFolders)
+            .distinctBy { entity ->
+                if (entity.durationMs > 0L) {
+                    "${entity.title.trim().lowercase()}|${entity.artist.trim().lowercase()}|${entity.durationMs / 1000L}"
+                } else {
+                    entity.localUri ?: entity.id
+                }
+            }
         trackDao.syncLocalTracks(merged)
         return merged.size
     }

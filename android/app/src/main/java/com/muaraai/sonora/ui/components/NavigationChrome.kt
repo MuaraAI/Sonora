@@ -199,6 +199,7 @@ fun SonoraBottomNavBar(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -221,6 +222,11 @@ fun SonoraBottomNavBar(
             SonoraTab.entries.forEach { tab ->
                 val active = tab == selectedTab
                 val tint = if (active) palette.accent else palette.muted
+                val tabLabel = when (tab) {
+                    SonoraTab.HOME -> strings.tabHome
+                    SonoraTab.SEARCH -> strings.tabSearch
+                    SonoraTab.LIBRARY -> strings.tabLibrary
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -238,13 +244,13 @@ fun SonoraBottomNavBar(
                     ) {
                         Icon(
                             imageVector = if (active) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
+                            contentDescription = tabLabel,
                             tint = tint,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Text(
-                        text = tab.label,
+                        text = tabLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = tint,
                         maxLines = 1

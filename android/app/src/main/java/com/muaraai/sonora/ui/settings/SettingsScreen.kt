@@ -48,6 +48,7 @@ import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
 import com.muaraai.sonora.ui.components.SonoraSegmentedControl
+import com.muaraai.sonora.ui.theme.AppLanguage
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 data class TimezoneOption(val id: String, val label: String)
@@ -67,6 +68,7 @@ fun SettingsScreen(
     displayName: String,
     timezoneId: String,
     themeMode: ThemeMode,
+    appLanguage: AppLanguage,
     autoplayEnabled: Boolean,
     appVersion: String,
     medioraVersion: String,
@@ -76,6 +78,7 @@ fun SettingsScreen(
     minAudioDurationSec: Int,
     minAudioSizeKb: Int,
     onSaveDisplayName: (String) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onExportBackup: (String) -> Unit,
     onImportBackup: (String) -> Unit,
@@ -94,6 +97,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     val context = LocalContext.current
     val openExternalUrl: (String) -> Unit = { rawUrl ->
         runCatching {
@@ -130,12 +134,12 @@ fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = strings.back,
                     tint = palette.text
                 )
             }
             Text(
-                text = "Settings",
+                text = strings.settings,
                 style = MaterialTheme.typography.headlineMedium,
                 color = palette.text
             )
@@ -147,17 +151,17 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                SettingsCard(title = "General") {
+                SettingsCard(title = strings.sectionGeneral) {
                     SettingsNavRow(
-                        label = "Profile name",
-                        value = displayName.ifBlank { "Not set" },
+                        label = strings.profileName,
+                        value = displayName.ifBlank { strings.notSet },
                         onClick = {
                             nameDraft = displayName
                             showProfileDialog = true
                         }
                     )
                     SettingsNavRow(
-                        label = "Stats timezone",
+                        label = strings.statsTimezone,
                         value = selectedTzLabel,
                         onClick = { showTimezoneSheet = true }
                     )
@@ -170,12 +174,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Autoplay radio",
+                                text = strings.autoplayRadio,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.text
                             )
                             Text(
-                                text = "Keep playing similar tracks when queue ends",
+                                text = strings.autoplaySubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.muted
                             )
@@ -190,7 +194,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "Appearance",
+                        text = strings.appearance,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
@@ -200,22 +204,33 @@ fun SettingsScreen(
                         labelFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
                         onSelect = onSelectTheme
                     )
+                    Text(
+                        text = strings.language,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    SonoraSegmentedControl(
+                        options = AppLanguage.entries,
+                        selected = appLanguage,
+                        labelFor = { it.label },
+                        onSelect = onSelectLanguage
+                    )
                 }
             }
 
             item {
-                SettingsCard(title = "Local music folders") {
+                SettingsCard(title = strings.sectionLocalFolders) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SonoraPrimaryButton(
-                            label = "Add folder",
+                            label = strings.addFolder,
                             onClick = onAddLocalFolder,
                             modifier = Modifier.weight(1f)
                         )
                         SonoraSecondaryButton(
-                            label = "Rescan",
+                            label = strings.rescan,
                             onClick = onRescanLocalFolders,
                             modifier = Modifier.weight(1f)
                         )
@@ -239,9 +254,9 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsCard(title = "Local audio filters") {
+                SettingsCard(title = strings.sectionLocalFilters) {
                     Text(
-                        text = "Skip tracks shorter than",
+                        text = strings.skipShorterThan,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
@@ -253,7 +268,7 @@ fun SettingsScreen(
                     )
 
                     Text(
-                        text = "Skip files smaller than",
+                        text = strings.skipSmallerThan,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
@@ -270,7 +285,7 @@ fun SettingsScreen(
                         color = palette.muted
                     )
                     SonoraSecondaryButton(
-                        label = "Exclude folder",
+                        label = strings.excludeFolder,
                         onClick = onAddExcludedFolder,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -285,7 +300,7 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsCard(title = "Backup & storage") {
+                SettingsCard(title = strings.sectionBackupStorage) {
                     Text(
                         text = "Offline downloads: $downloadedSizeLabel",
                         style = SonoraTheme.monoStyle,
@@ -296,7 +311,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SonoraSecondaryButton(
-                            label = "Backup",
+                            label = strings.backup,
                             onClick = {
                                 passphraseDraft = ""
                                 backupPassphraseMode = "export"
@@ -304,7 +319,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         SonoraSecondaryButton(
-                            label = "Restore",
+                            label = strings.restore,
                             onClick = {
                                 passphraseDraft = ""
                                 backupPassphraseMode = "import"
@@ -317,12 +332,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SonoraSecondaryButton(
-                            label = "Check updates",
+                            label = strings.checkUpdates,
                             onClick = onCheckForUpdates,
                             modifier = Modifier.weight(1f)
                         )
                         SonoraSecondaryButton(
-                            label = "Clear downloads",
+                            label = strings.clearDownloads,
                             destructive = true,
                             onClick = { confirmClear = true },
                             modifier = Modifier.weight(1f)
@@ -332,11 +347,11 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsCard(title = "About") {
-                    AboutInfoRow(label = "Sonora version", value = "v$appVersion")
-                    AboutInfoRow(label = "Mediora engine", value = medioraVersion)
+                SettingsCard(title = strings.sectionAbout) {
+                    AboutInfoRow(label = strings.sonoraVersion, value = "v$appVersion")
+                    AboutInfoRow(label = strings.medioraEngine, value = medioraVersion)
                     SettingsNavRow(
-                        label = "Website",
+                        label = strings.website,
                         value = "sonora.muaraai.com",
                         onClick = { openExternalUrl("https://sonora.muaraai.com") }
                     )
@@ -346,7 +361,7 @@ fun SettingsScreen(
                         onClick = { openExternalUrl("https://github.com/MuaraAI/Sonora") }
                     )
                     Text(
-                        text = "Support & donate",
+                        text = strings.supportDonate,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted,
                         modifier = Modifier.padding(top = 4.dp)

@@ -59,11 +59,15 @@ object UpdateVersionRules {
     fun isNewerVersion(currentVersion: String, latestTag: String): Boolean {
         val current = parseSemver(currentVersion) ?: return false
         val latest = parseSemver(latestTag) ?: return false
-        return when {
-            latest.first != current.first -> latest.first > current.first
-            latest.second != current.second -> latest.second > current.second
-            else -> latest.third > current.third
+        val cmp = when {
+            latest.first != current.first -> latest.first - current.first
+            latest.second != current.second -> latest.second - current.second
+            else -> latest.third - current.third
         }
+        if (cmp != 0) return cmp > 0
+        val currentIsPre = currentVersion.contains("-")
+        val latestIsPre = latestTag.contains("-")
+        return currentIsPre && !latestIsPre
     }
 
     fun isAllowedGitHubUrl(rawUrl: String): Boolean {
@@ -85,7 +89,14 @@ object UpdateVersionRules {
         }
         if (apks.isEmpty()) return null
         for (abi in supportedAbis) {
-            val match = apks.firstOrNull { it.name.contains(abi, ignoreCase = true) }
+            val aliases = when (abi.lowercase()) {
+                "arm64-v8a" -> listOf("arm64-v8a", "arm64")
+                "armeabi-v7a" -> listOf("armeabi-v7a", "armv7", "arm32")
+                else -> listOf(abi.lowercase())
+            }
+            val match = apks.firstOrNull { asset ->
+                aliases.any { alias -> asset.name.contains(alias, ignoreCase = true) }
+            }
             if (match != null) return match
         }
         return apks.firstOrNull { it.name.contains("universal", ignoreCase = true) } ?: apks.first()
@@ -129,7 +140,7 @@ object UpdateChecker {
                 conn.connect()
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@runCatching null
+                    error("No public release found (HTTP 404)")
                 }
                 if (code != HttpURLConnection.HTTP_OK) {
                     error("HTTP $code")
@@ -204,24 +215,26 @@ object UpdateChecker {
             }
 
             var totalBytes = 0L
-            activeConn.inputStream.use { input ->
-                FileOutputStream(partFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        totalBytes += read
-                        if (totalBytes > MAX_APK_BYTES) {
-                            activeConn.disconnect()
-                            partFile.delete()
-                            error("APK exceeds size limit")
+            try {
+                activeConn.inputStream.use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            totalBytes += read
+                            if (totalBytes > MAX_APK_BYTES) {
+                                partFile.delete()
+                                error("APK exceeds size limit")
+                            }
+                            output.write(buffer, 0, read)
                         }
-                        output.write(buffer, 0, read)
+                        output.flush()
                     }
-                    output.flush()
                 }
+            } finally {
+                activeConn.disconnect()
             }
-            activeConn.disconnect()
 
             if (apkFile.exists()) apkFile.delete()
             if (!partFile.renameTo(apkFile)) {
