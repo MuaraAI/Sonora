@@ -2,6 +2,12 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.13] - 2026-12-27
+
+### Fixed
+- Centered the offline QR code badge directly above `sonora.muaraai.com` across Wrapped Share Cards (`9:16`, `4:5`, `1:1`) and Lyric Quote Cards (`4:5`), sharing a horizontal center axis with right-edge overflow protection.
+- Updated in-app **What's New** dialog strings (`EnStrings.whatsNewNotes` / `IdStrings.whatsNewNotes`) to match the latest release instead of `v0.0.11`.
+
 ## [0.0.12] - 2026-12-27
 
 ### Added
