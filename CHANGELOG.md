@@ -2,6 +2,20 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.11] - 2026-12-27
+
+### Added
+- One-time **What's New** dialog on app upgrades (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md` on GitHub.
+- Measured `RMX2195` `v0.0.10` benchmarks and 9 cropped/redacted screenshots in `README*` and `sonora.muaraai.com`.
+- Star on GitHub button with live stargazer count on `sonora.muaraai.com`.
+
+### Improved
+- Thin **4dp** Spotify-style seek bar track (buffered + active) with a crisp **12dp** circular thumb in `NowPlayingSheet`.
+- Faster cold startup and lower RAM usage: lazy-loaded `MedioraBridge.getVersion()`, deferred non-critical startup IO by `350ms`, and capped Coil 3 memory cache (`12%`) and disk cache (`32 MB`).
+
+### Fixed
+- Rendered `1200x630` PNG `og-image.png` with full OG/Twitter meta tags so Threads, WhatsApp, X, and Discord display link previews properly.
+
 ## [0.0.10] - 2026-12-27
 
 ### Added

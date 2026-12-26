@@ -199,7 +199,7 @@ val EnStrings = SonoraStrings(
     sleepMinutes = { "Sleep timer: ${it} min" },
     sleepEndOfSong = "Sleep at end of song",
     whatsNewTitle = { "What's new in v$it" },
-    whatsNewNotes = "• S Equalizer logo rebrand and animated 5-bar indicator\n• Thin 4dp seek bar with buffered progress and circular thumb\n• Playlist detail hero mosaic cover and locked playlist queue\n• Track cover thumbnails, play counts, and source filter in Stats\n• Live animated download progress and Library multi-select",
+    whatsNewNotes = "• Thin 4dp seek bar with buffered progress and circular thumb\n• One-time What's New dialog on upgrade with Changelog button\n• Faster startup (lazy MedioraBridge & deferred IO)\n• Lower RAM usage (Coil memory cache capped at 12%)",
     gotIt = "Got it"
 )
 
@@ -296,7 +296,7 @@ val IdStrings = SonoraStrings(
     sleepMinutes = { "Sleep timer: $it menit" },
     sleepEndOfSong = "Berhenti di akhir lagu",
     whatsNewTitle = { "Yang baru di v$it" },
-    whatsNewNotes = "• Logo baru S Equalizer dan indikator animasi 5-bar\n• Seek bar tipis 4dp dengan garis buffer dan thumb bulat\n• Cover mosaic 2x2 di detail playlist dan kunci antrean playlist\n• Thumbnail cover, jumlah putar, dan filter sumber di Stats\n• Progress download langsung dan multi-select di Library",
+    whatsNewNotes = "• Seek bar tipis 4dp dengan garis buffer dan thumb bulat\n• Dialog Yang Baru 1x saat update lengkap dengan tombol Changelog\n• Startup lebih cepat (lazy MedioraBridge & tunda IO awal)\n• RAM lebih hemat (cache memori Coil dibatasi 12%)",
     gotIt = "Oke"
 )
 

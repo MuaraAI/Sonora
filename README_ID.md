@@ -8,7 +8,7 @@
 
 Sonora adalah pemutar musik Android open-source buatan MuaraAI bersama [Mediora](https://github.com/MuaraAI/mediora). Lagu YouTube bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
 
-Versi saat ini adalah `0.0.10` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk v2. Di Android, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (BoringSSL InnerTube fallback chain), sementara `native/mediora_bridge/` (`libmediora.so`) dipertahankan untuk v2 Desktop, info versi, dan kebijakan URL/header. Aplikasi tidak membawa runtime Python maupun WebView.
+Versi saat ini adalah `0.0.11` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk v2. Di Android, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (BoringSSL InnerTube fallback chain), sementara `native/mediora_bridge/` (`libmediora.so`) dipertahankan untuk v2 Desktop, info versi, dan kebijakan URL/header. Aplikasi tidak membawa runtime Python maupun WebView.
 
 ## Tangkapan Layar (v0.0.10)
 

@@ -2,6 +2,20 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.11] - 2026-12-27
+
+### Ditambahkan
+- Dialog **Yang Baru (What's New)** 1x saat update versi (`last_seen_version_code` di DataStore, dilewati pada install baru) lengkap dengan tombol **Changelog** menuju `CHANGELOG_ID.md` / `CHANGELOG.md` di GitHub.
+- Benchmark asli `RMX2195` `v0.0.10` serta 9 screenshot bersih (status bar ter-crop, ID disensor) di `README*` dan `sonora.muaraai.com`.
+- Tombol **Star di GitHub** dengan counter live di `sonora.muaraai.com`.
+
+### Peningkatan
+- Seek bar tipis **4dp** ala Spotify (bar buffer + aktif) dengan thumb bulat **12dp** di `NowPlayingSheet`.
+- Startup lebih cepat dan RAM lebih hemat: `MedioraBridge.getVersion()` di-load lazy saat buka Settings, I/O startup ditunda `350ms`, dan cache Coil 3 dibatasi (`12%` RAM / `32 MB` disk).
+
+### Diperbaiki
+- Render `og-image.png` (`1200x630`) lengkap dengan tag OG/Twitter agar preview link tampil di Threads, WhatsApp, X, dan Discord.
+
 ## [0.0.10] - 2026-12-27
 
 ### Ditambahkan
