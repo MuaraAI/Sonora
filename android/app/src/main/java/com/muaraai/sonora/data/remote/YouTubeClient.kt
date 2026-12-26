@@ -7,6 +7,10 @@ import com.muaraai.sonora.data.native.YouTubeSearchItem
 import com.muaraai.sonora.data.prefs.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +37,8 @@ object YouTubeClient {
     private val json = Json { ignoreUnknownKeys = true }
     private const val MAX_SEARCH_HTML_BYTES = 4 * 1024 * 1024
     private const val MAX_INNERTUBE_JSON_BYTES = 2 * 1024 * 1024
+    private val _artistAvatars = MutableStateFlow<Map<String, String>>(emptyMap())
+    val artistAvatars: StateFlow<Map<String, String>> = _artistAvatars.asStateFlow()
     private const val VISITOR_DATA_TTL_MS = 10 * 60 * 1000L
 
     private const val WEB_USER_AGENT =
@@ -351,8 +357,10 @@ object YouTubeClient {
         val blocks = html.split("\"videoRenderer\":{\"videoId\":\"")
         val titleRegex = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
         val authorRegex = Regex("\"ownerText\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
+        val avatarRegex = Regex("\"channelThumbnailSupportedRenderers\":\\{.{0,600}?\"url\":\"(https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"\\\\]+)\"")
         val durRegex = Regex("\"lengthText\":\\{[^}]*\"simpleText\":\"([0-9:]+)\"")
         val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
+        val newAvatars = LinkedHashMap<String, String>()
 
         for (i in 1 until blocks.size) {
             if (results.size >= limit) break
@@ -365,6 +373,12 @@ object YouTubeClient {
                 ?.let(::unescapeJsonBasic) ?: vid
             val author = authorRegex.find(block)?.groupValues?.getOrNull(1)
                 ?.let(::unescapeJsonBasic) ?: "YouTube"
+            val avatarUrl = avatarRegex.find(block)?.groupValues?.getOrNull(1)
+                ?.let(::unescapeJsonBasic)
+                ?.takeIf { it.startsWith("https://yt3.ggpht.com/") || it.startsWith("https://yt3.googleusercontent.com/") }
+            if (avatarUrl != null && author.isNotBlank() && author != "YouTube") {
+                newAvatars[author.trim().lowercase()] = avatarUrl
+            }
             val durText = durRegex.find(block)?.groupValues?.getOrNull(1).orEmpty()
             val durationSec = parseDurationToSec(durText)
 
@@ -375,6 +389,17 @@ object YouTubeClient {
                 durationSec = durationSec,
                 thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
             )
+        }
+        if (newAvatars.isNotEmpty()) {
+            _artistAvatars.update { current ->
+                val merged = LinkedHashMap<String, String>(current)
+                merged.putAll(newAvatars)
+                while (merged.size > 100) {
+                    val firstKey = merged.keys.firstOrNull() ?: break
+                    merged.remove(firstKey)
+                }
+                merged
+            }
         }
         return results
     }

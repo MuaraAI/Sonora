@@ -28,6 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.components.TrackRowSkeleton
@@ -181,6 +184,7 @@ fun HomeScreen(
 
         if (knownArtists.isNotEmpty()) {
             item {
+                val ytArtistAvatars by YouTubeClient.artistAvatars.collectAsState()
                 Text(
                     text = strings.artists,
                     style = MaterialTheme.typography.headlineMedium,
@@ -193,7 +197,8 @@ fun HomeScreen(
                 ) {
                     items(knownArtists, key = { "art_$it" }) { artist ->
                         val artistTracks = (recentTracks + popularTracks).filter { it.artist == artist }
-                        val artUri = artistTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
+                        val artUri = ytArtistAvatars[artist.trim().lowercase()]
+                            ?: artistTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                         Column(
                             modifier = Modifier
                                 .width(84.dp)
