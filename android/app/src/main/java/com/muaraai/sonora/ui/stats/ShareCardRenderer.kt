@@ -42,7 +42,7 @@ object ShareCardRenderer {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val bitmap = renderBitmap(summary, format, displayName)
-            shareBitmap(context, bitmap, format)
+            shareBitmap(context, bitmap, format).getOrThrow()
         }
     }
 
