@@ -2,6 +2,20 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.10] - 2026-12-27
+
+### Added
+- Rebranded Sonora with the **S Equalizer** logo across `assets/logo.svg`, `assets/favicon.svg`, `assets/og-image.svg`, Android launcher icon, monochrome notification icon (`ic_stat_sonora`), and `ShareCardRenderer`.
+- Added animated 5-bar `SonoraEqualizerIndicator` derived from the logo in `TrackRow`, `MiniPlayer`, and `NowPlayingSheet` buffering state.
+- Polished `PlaylistDetailScreen` with 2x2 auto-mosaic hero cover, total duration readout, and scrollable header.
+- Added rounded track cover thumbnails (with rank badge fallback) on exported Share Cards.
+- Launched static landing page under `website/` (`https://sonora.muaraai.com`) with EN/ID toggle, `/download` route, live GitHub Releases APK sizes, and `vercel.json` ignoreCommand.
+- Added `paths-ignore: ["website/**"]` to Android CI workflow to save build minutes.
+
+### Fixed
+- Locked playlist playback (`lockToQueue = true`) so playlists stop cleanly at the end instead of triggering YouTube autoplay radio outside the playlist.
+- Simplified Share Card watermark to `sonora.muaraai.com`.
+
 ## [0.0.9] - 2026-12-26
 
 ### Added

@@ -2,6 +2,20 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.10] - 2026-12-27
+
+### Ditambahkan
+- Rebrand logo Sonora ke **S Equalizer** di `assets/logo.svg`, `assets/favicon.svg`, `assets/og-image.svg`, launcher icon Android, icon notifikasi monokrom (`ic_stat_sonora`), dan `ShareCardRenderer`.
+- Menambahkan indikator animasi 5-bar `SonoraEqualizerIndicator` berbasis logo di `TrackRow`, `MiniPlayer`, dan state buffering `NowPlayingSheet`.
+- Polish `PlaylistDetailScreen` dengan hero cover auto-mosaic 2x2, total durasi, dan header scrollable.
+- Menambahkan thumbnail cover lagu rounded (dengan fallback badge angka) di Share Card hasil ekspor.
+- Meluncurkan landing page statis di `website/` (`https://sonora.muaraai.com`) lengkap dengan toggle EN/ID, route `/download`, ukuran APK dinamis, dan `vercel.json` ignoreCommand.
+- Menambahkan `paths-ignore: ["website/**"]` di workflow CI Android untuk menghemat menit build.
+
+### Diperbaiki
+- Mengunci pemutaran playlist (`lockToQueue = true`) agar berhenti rapi di akhir playlist tanpa nyasar ke autoplay radio YouTube.
+- Menyederhanakan watermark Share Card menjadi `sonora.muaraai.com`.
+
 ## [0.0.9] - 2026-12-26
 
 ### Ditambahkan
