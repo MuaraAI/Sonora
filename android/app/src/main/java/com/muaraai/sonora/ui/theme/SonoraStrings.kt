@@ -199,7 +199,7 @@ val EnStrings = SonoraStrings(
     sleepMinutes = { "Sleep timer: ${it} min" },
     sleepEndOfSong = "Sleep at end of song",
     whatsNewTitle = { "What's new in v$it" },
-    whatsNewNotes = "• Thin 4dp seek bar with buffered progress and circular thumb\n• One-time What's New dialog on upgrade with Changelog button\n• Faster startup (lazy MedioraBridge & deferred IO)\n• Lower RAM usage (Coil memory cache capped at 12%)",
+    whatsNewNotes = "• Offline QR code badge centered directly above sonora.muaraai.com on Share & Lyric Quote Cards\n• Compact ISO export timestamp (YYYY-MM-DD HH:MM) in bottom-left corner\n• Updated in-app What's New notes to match the latest release",
     gotIt = "Got it"
 )
 
@@ -296,7 +296,7 @@ val IdStrings = SonoraStrings(
     sleepMinutes = { "Sleep timer: $it menit" },
     sleepEndOfSong = "Berhenti di akhir lagu",
     whatsNewTitle = { "Yang baru di v$it" },
-    whatsNewNotes = "• Seek bar tipis 4dp dengan garis buffer dan thumb bulat\n• Dialog Yang Baru 1x saat update lengkap dengan tombol Changelog\n• Startup lebih cepat (lazy MedioraBridge & tunda IO awal)\n• RAM lebih hemat (cache memori Coil dibatasi 12%)",
+    whatsNewNotes = "• Badge QR code offline tepat di tengah atas sonora.muaraai.com pada Share Card & Lyric Quote Card\n• Timestamp export ISO ringkas (YYYY-MM-DD HH:MM) di pojok kiri bawah\n• Catatan Yang Baru di dalam aplikasi kini sesuai dengan rilis terbaru",
     gotIt = "Oke"
 )
 

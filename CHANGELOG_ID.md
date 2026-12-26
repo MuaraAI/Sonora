@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.13] - 2026-12-27
+
+### Diperbaiki
+- Memposisikan badge QR code offline tepat di tengah atas `sonora.muaraai.com` pada Wrapped Share Card (`9:16`, `4:5`, `1:1`) dan Lyric Quote Card (`4:5`), berbagi titik tengah horizontal yang sama dan aman dari tepi kanan kartu.
+- Memperbarui teks dialog **Yang Baru (What's New)** di dalam aplikasi (`EnStrings.whatsNewNotes` / `IdStrings.whatsNewNotes`) agar sesuai rilis terbaru, bukan lagi `v0.0.11`.
+
 ## [0.0.12] - 2026-12-27
 
 ### Ditambahkan
