@@ -402,47 +402,59 @@ fun NowPlayingSheet(
             val shownPositionMs = if (isDragging) dragPositionMs else state.positionMs
 
             val bufferedFraction = (state.bufferedPositionMs.toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(palette.surfaceAlt)
-                ) {
-                    if (bufferedFraction > 0f && !track.isOfflineAvailable) {
+            val activeFraction = (shownPositionMs.coerceIn(0L, maxMs).toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
+            Slider(
+                value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
+                onValueChange = {
+                    isDragging = true
+                    dragPositionMs = it.toLong()
+                },
+                onValueChangeFinished = {
+                    isDragging = false
+                    onSeek(dragPositionMs)
+                },
+                valueRange = 0f..maxMs.toFloat(),
+                thumb = {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(palette.text)
+                    )
+                },
+                track = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(palette.surfaceAlt)
+                    ) {
+                        if (bufferedFraction > 0f && !track.isOfflineAvailable) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(bufferedFraction)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.text.copy(alpha = 0.30f))
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(bufferedFraction)
+                                .fillMaxWidth(activeFraction)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(palette.text.copy(alpha = 0.30f))
+                                .background(palette.accent)
                         )
                     }
-                }
-                Slider(
-                    value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
-                    onValueChange = {
-                        isDragging = true
-                        dragPositionMs = it.toLong()
-                    },
-                    onValueChangeFinished = {
-                        isDragging = false
-                        onSeek(dragPositionMs)
-                    },
-                    valueRange = 0f..maxMs.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.text,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = Color.Transparent
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.text,
+                    activeTrackColor = palette.accent,
+                    inactiveTrackColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
