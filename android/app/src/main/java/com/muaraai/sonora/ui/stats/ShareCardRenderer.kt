@@ -685,36 +685,14 @@ object ShareCardRenderer {
         canvas.translate(left, top)
         canvas.scale(scale, scale)
 
-        val waveOuter = Path().apply {
-            moveTo(44f, 18f)
-            cubicTo(36f, 12f, 18f, 14f, 18f, 24f)
-            cubicTo(18f, 32f, 46f, 32f, 46f, 42f)
-            cubicTo(46f, 51f, 28f, 52f, 20f, 46f)
-        }
-        val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_ACCENT
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawPath(waveOuter, outerPaint)
-
-        val waveInner = Path().apply {
-            moveTo(39f, 23f)
-            cubicTo(33f, 19f, 24f, 20f, 24f, 25f)
-            cubicTo(24f, 30f, 40f, 31f, 40f, 39f)
-            cubicTo(40f, 44f, 31f, 45f, 25f, 41f)
-        }
-        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(140, 0x2D, 0xC4, 0x9A)
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawPath(waveInner, innerPaint)
-
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TEXT }
-        canvas.drawCircle(44f, 18f, 2.2f, dotPaint)
+        val tealSoft = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(166, 0x2D, 0xC4, 0x9A) }
+        val tealSolid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+        val boneSolid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TEXT }
+        canvas.drawRoundRect(RectF(12.25f, 21f, 17.75f, 37f), 2.75f, 2.75f, tealSoft)
+        canvas.drawRoundRect(RectF(20.75f, 14f, 26.25f, 36f), 2.75f, 2.75f, tealSolid)
+        canvas.drawRoundRect(RectF(29.25f, 14f, 34.75f, 50f), 2.75f, 2.75f, boneSolid)
+        canvas.drawRoundRect(RectF(37.75f, 28f, 43.25f, 50f), 2.75f, 2.75f, tealSolid)
+        canvas.drawRoundRect(RectF(46.25f, 27f, 51.75f, 43f), 2.75f, 2.75f, tealSoft)
 
         canvas.restore()
     }
