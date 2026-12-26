@@ -303,8 +303,8 @@ object ShareCardRenderer {
             }
         }
         val footerStep = if (isSquare) 28f else 36f
-        val watermarkY = h - margin - if (isSquare) 32f else 44f
-        val exportedY = watermarkY - footerStep
+        val watermarkY = h - margin - if (isSquare) 24f else 32f
+        val exportedY = watermarkY - if (context != null) 0f else footerStep
         val userIdY = exportedY - footerStep
         val footerTop = if (!userIdLabel.isNullOrBlank()) userIdY else exportedY
         val maxTracks = topTracksCount.coerceIn(1, 5)
@@ -405,12 +405,20 @@ object ShareCardRenderer {
         if (!userIdLabel.isNullOrBlank()) {
             canvas.drawText(userIdLabel, footerX, userIdY, watermarkPaint)
         }
-        canvas.drawText("Exported $exportedAt", footerX, exportedY, watermarkPaint)
-        canvas.drawText(WATERMARK, footerX, watermarkY, watermarkPaint)
+        canvas.drawText(exportedAt, footerX, exportedY, watermarkPaint)
         if (context != null) {
-            val qrSize = if (isSquare) 86f else 104f
-            val qrBottom = h - margin - if (isSquare) 22f else 30f
+            val qrSize = if (isSquare) 82f else 98f
+            val qrBottom = watermarkY - if (isSquare) 26f else 30f
             drawQrBadge(canvas, context, barRight, qrBottom, qrSize)
+            val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = if (isSquare) 16f else 18f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(WATERMARK, barRight, watermarkY, qrLabelPaint)
+        } else {
+            canvas.drawText(WATERMARK, footerX, watermarkY, watermarkPaint)
         }
 
         return bitmap
@@ -668,16 +676,25 @@ object ShareCardRenderer {
         canvas.drawText(safeTitle, left, h - margin - 170f, titlePaint)
         canvas.drawText(safeArtist, left, h - margin - 124f, artistPaint)
 
-        val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_MUTED
-            textSize = 24f
-            typeface = Typeface.MONOSPACE
-            textAlign = if (context != null) Paint.Align.LEFT else Paint.Align.CENTER
-        }
-        val footerX = if (context != null) left else w / 2f
-        canvas.drawText(WATERMARK, footerX, h - margin - 46f, watermarkPaint)
         if (context != null) {
-            drawQrBadge(canvas, context, w - margin - 56f, h - margin - 26f, 100f)
+            val qrRight = w - margin - 56f
+            val qrLabelY = h - margin - 32f
+            drawQrBadge(canvas, context, qrRight, qrLabelY - 30f, 96f)
+            val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = 18f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(WATERMARK, qrRight, qrLabelY, qrLabelPaint)
+        } else {
+            val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = 24f
+                typeface = Typeface.MONOSPACE
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
         }
         return bitmap
     }

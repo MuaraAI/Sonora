@@ -153,7 +153,7 @@ object StatsAggregator {
     }
 
     fun formatExportTimestamp(zoneId: ZoneId, now: Instant = Instant.now()): String {
-        val fmt = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US)
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
         return "${now.atZone(zoneId).format(fmt)} (${zoneId.id})"
     }
 }
