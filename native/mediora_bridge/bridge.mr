@@ -1,0 +1,255 @@
+// Sonora Mediora Native Bridge (Apache-2.0)
+// Shared C-ABI layer for Android v1 (JNI) and Desktop v2.
+// Exports:
+//   mora_sonora_version_json()
+//   mora_sonora_search_youtube_json(const char *query, int64_t limit)
+//   mora_sonora_extract_audio_json(const char *url_or_id)
+
+// Import only YouTube extraction primitives (keeps libmediora.so tiny and
+// avoids pulling unused social/downloader/postprocessor modules).
+import "../../../temp/yt-dlp-mora/mediora/src/types.mr"
+import "../../../temp/yt-dlp-mora/mediora/src/http_client.mr"
+import "../../../temp/yt-dlp-mora/mediora/src/extractors/youtube.mr"
+
+fn json_escape(s: str) -> str {
+    var out = str.replace(s, "\\", "\\\\")
+    out = str.replace(out, "\"", "\\\"")
+    out = str.replace(out, "\n", "\\n")
+    out = str.replace(out, "\r", "\\r")
+    out = str.replace(out, "\t", "\\t")
+    return out
+}
+
+fn is_audio_only(f: Format) -> bool {
+    let vc = str.lower(f.vcodec)
+    let ac = str.lower(f.acodec)
+    let no_video = len(vc) == 0 || vc == "none"
+    let has_audio = len(ac) > 0 && ac != "none"
+    return no_video && has_audio && len(f.url) > 0
+}
+
+fn pick_best_audio_format(formats: list[Format]) -> Option[Format] {
+    var best_m4a: Option[Format] = None
+    var best_m4a_score: f32 = -1.0
+    var best_other: Option[Format] = None
+    var best_other_score: f32 = -1.0
+
+    for f in formats {
+        if !is_audio_only(f) {
+            continue
+        }
+        var score: f32 = f.abr
+        if score <= 0.0 {
+            score = f.tbr
+        }
+        if f.format_id == "140" {
+            score = score + 1000.0
+        }
+        let ext = str.lower(f.ext)
+        if ext == "m4a" || ext == "mp4" {
+            if score > best_m4a_score {
+                best_m4a = Some(f)
+                best_m4a_score = score
+            }
+        } else {
+            if score > best_other_score {
+                best_other = Some(f)
+                best_other_score = score
+            }
+        }
+    }
+
+    var result: Option[Format] = best_other
+    match best_m4a {
+        Some(f) => {
+            result = Some(f)
+        },
+        None => {}
+    }
+    return result
+}
+
+fn format_headers_json(headers: map[str, str]) -> str {
+    var out = "{"
+    var first = true
+    for k in headers.keys() {
+        if !first {
+            out = out + ","
+        }
+        out = out + "\"" + json_escape(k) + "\":\"" + json_escape(headers[k]) + "\""
+        first = false
+    }
+    return out + "}"
+}
+
+fn format_audio_json(info: VideoInfo, fmt: Format) -> str {
+    var ext = "m4a"
+    if len(fmt.ext) > 0 {
+        ext = fmt.ext
+    }
+    var mime = "audio/mp4"
+    if ext == "webm" || ext == "opus" {
+        mime = "audio/webm"
+    }
+    var bitrate: i64 = 0
+    if fmt.abr > 0.0 {
+        bitrate = int(fmt.abr)
+    } else if fmt.tbr > 0.0 {
+        bitrate = int(fmt.tbr)
+    }
+    let duration_sec: i64 = int(info.duration)
+    var author = info.uploader
+    if len(info.channel) > 0 {
+        author = info.channel
+    }
+
+    return "{\"ok\":true" +
+        ",\"id\":\"" + json_escape(info.id) + "\"" +
+        ",\"title\":\"" + json_escape(info.title) + "\"" +
+        ",\"author\":\"" + json_escape(author) + "\"" +
+        ",\"duration_sec\":" + str(duration_sec) +
+        ",\"thumbnail_url\":\"" + json_escape(info.thumbnail) + "\"" +
+        ",\"stream_url\":\"" + json_escape(fmt.url) + "\"" +
+        ",\"format_id\":\"" + json_escape(fmt.format_id) + "\"" +
+        ",\"mime_type\":\"" + json_escape(mime) + "\"" +
+        ",\"ext\":\"" + json_escape(ext) + "\"" +
+        ",\"bitrate\":" + str(bitrate) +
+        ",\"headers\":" + format_headers_json(fmt.http_headers) +
+        "}"
+}
+
+fn parse_duration_text_to_sec(text: str) -> i64 {
+    let clean = str.trim(text)
+    if len(clean) == 0 {
+        return 0
+    }
+    let parts = str.split(clean, ":")
+    let n = len(parts)
+    if n == 2 {
+        let m = int(str.trim(parts[0]))
+        let s = int(str.trim(parts[1]))
+        return m * 60 + s
+    }
+    if n == 3 {
+        let h = int(str.trim(parts[0]))
+        let m = int(str.trim(parts[1]))
+        let s = int(str.trim(parts[2]))
+        return h * 3600 + m * 60 + s
+    }
+    return 0
+}
+
+fn seen_video_id(ids: list[str], target: str) -> bool {
+    for id in ids {
+        if id == target {
+            return true
+        }
+    }
+    return false
+}
+
+fn extract_yt_search_results_json(html: str, limit: i64) -> str {
+    var max_items = limit
+    if max_items <= 0 {
+        max_items = 10
+    }
+    if max_items > 30 {
+        max_items = 30
+    }
+
+    var out = "["
+    var count: i64 = 0
+    var seen: list[str] = []
+    let blocks = str.split(html, "\"videoRenderer\":{\"videoId\":\"")
+    var idx = 1
+    while idx < len(blocks) && count < max_items {
+        let block = blocks[idx]
+        idx = idx + 1
+        if len(block) < 11 {
+            continue
+        }
+        let vid = str.slice(block, 0, 11)
+        if seen_video_id(seen, vid) {
+            continue
+        }
+        seen.push(vid)
+
+        let title_cap = regex.captures("\"title\":\\{\"runs\":\\[\\{\"text\":\"([^\"]+)\"", block).unwrap_or([])
+        var title = vid
+        if len(title_cap) >= 2 {
+            title = title_cap[1]
+        }
+
+        let author_cap = regex.captures("\"ownerText\":\\{\"runs\":\\[\\{\"text\":\"([^\"]+)\"", block).unwrap_or([])
+        var author = ""
+        if len(author_cap) >= 2 {
+            author = author_cap[1]
+        }
+
+        let dur_cap = regex.captures("\"lengthText\":\\{[^}]*\"simpleText\":\"([0-9:]+)\"", block).unwrap_or([])
+        var dur_sec: i64 = 0
+        if len(dur_cap) >= 2 {
+            dur_sec = parse_duration_text_to_sec(dur_cap[1])
+        }
+
+        let thumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+
+        if count > 0 {
+            out = out + ","
+        }
+        out = out + "{\"id\":\"" + json_escape(vid) + "\"" +
+            ",\"title\":\"" + json_escape(title) + "\"" +
+            ",\"author\":\"" + json_escape(author) + "\"" +
+            ",\"duration_sec\":" + str(dur_sec) +
+            ",\"thumbnail_url\":\"" + json_escape(thumb) + "\"}"
+        count = count + 1
+    }
+
+    return out + "]"
+}
+
+fn sonora_version_json() -> str {
+    return "{\"ok\":true,\"bridge\":\"sonora-mediora-bridge\",\"mediora_version\":\"0.6.1\"}"
+}
+
+fn sonora_search_youtube_json(query: str, limit: i64) -> str {
+    let trimmed = str.trim(query)
+    if len(trimmed) == 0 {
+        return "{\"ok\":true,\"items\":[]}"
+    }
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let search_url = "https://www.youtube.com/results?search_query=" + encode_search_query(trimmed)
+    let resp = http_get_text(search_url, opts, {}, cookies)
+    if !resp.ok {
+        return "{\"ok\":false,\"error\":\"HTTP " + str(resp.status) + " while searching YouTube\",\"items\":[]}"
+    }
+    let items_json = extract_yt_search_results_json(resp.body, limit)
+    return "{\"ok\":true,\"items\":" + items_json + "}"
+}
+
+fn sonora_extract_audio_json(url_or_id: str) -> str {
+    let trimmed = str.trim(url_or_id)
+    if len(trimmed) == 0 {
+        return "{\"ok\":false,\"error\":\"Empty YouTube URL or video ID\"}"
+    }
+    var target = trimmed
+    if !str.contains(target, "youtube.com/") && !str.contains(target, "youtu.be/") {
+        target = "https://www.youtube.com/watch?v=" + trimmed
+    }
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let info = extract_youtube(target, opts, cookies)
+    if len(info.formats) == 0 {
+        return "{\"ok\":false,\"error\":\"No formats found for " + json_escape(target) + "\"}"
+    }
+    let chosen = pick_best_audio_format(info.formats)
+    var out = "{\"ok\":false,\"error\":\"No audio-only format available for " + json_escape(target) + "\"}"
+    match chosen {
+        Some(fmt) => {
+            out = format_audio_json(info, fmt)
+        },
+        None => {}
+    }
+    return out
+}

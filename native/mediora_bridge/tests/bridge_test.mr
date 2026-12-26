@@ -1,0 +1,78 @@
+// Offline unit tests for Sonora Mediora Bridge (Apache-2.0)
+
+import "../bridge.mr"
+
+fn sample_format(id: str, ext: str, vcodec: str, acodec: str, abr: f32, url: str) -> Format {
+    return Format {
+        format_id: id,
+        url: url,
+        ext: ext,
+        protocol: "https",
+        vcodec: vcodec,
+        acodec: acodec,
+        width: 0,
+        height: 0,
+        fps: 0.0,
+        tbr: abr,
+        vbr: 0.0,
+        abr: abr,
+        filesize: 0,
+        filesize_approx: 0,
+        format_note: "",
+        quality: 0,
+        language: "",
+        manifest_url: "",
+        http_headers: {}
+    }
+}
+
+test "sonora_version_json returns ok payload" {
+    let json = sonora_version_json()
+    assert(str.contains(json, "\"ok\":true"))
+    assert(str.contains(json, "\"mediora_version\":"))
+}
+
+test "pick_best_audio_format prefers m4a itag 140 over opus and skips video" {
+    let f_video = sample_format("18", "mp4", "avc1", "mp4a", 500.0, "https://example.com/v.mp4")
+    let f_opus = sample_format("251", "webm", "none", "opus", 160.0, "https://example.com/a.webm")
+    let f_m4a = sample_format("140", "m4a", "none", "mp4a.40.2", 128.0, "https://example.com/a.m4a")
+
+    let chosen = pick_best_audio_format([f_video, f_opus, f_m4a])
+    match chosen {
+        Some(f) => {
+            assert_eq(f.format_id, "140")
+            assert_eq(f.ext, "m4a")
+        },
+        None => assert(false)
+    }
+}
+
+test "pick_best_audio_format falls back to opus when no m4a exists" {
+    let f_opus = sample_format("251", "webm", "none", "opus", 160.0, "https://example.com/a.webm")
+    let chosen = pick_best_audio_format([f_opus])
+    match chosen {
+        Some(f) => assert_eq(f.format_id, "251"),
+        None => assert(false)
+    }
+}
+
+test "parse_duration_text_to_sec handles mm:ss and hh:mm:ss" {
+    assert_eq(parse_duration_text_to_sec("3:45"), 225)
+    assert_eq(parse_duration_text_to_sec("1:02:03"), 3723)
+    assert_eq(parse_duration_text_to_sec(""), 0)
+}
+
+test "extract_yt_search_results_json parses multiple results and deduplicates" {
+    let sample_html = "prefix\"videoRenderer\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":{\"runs\":[{\"text\":\"Song One\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Artist A\"}]},\"lengthText\":{\"simpleText\":\"3:33\"}}" +
+        "\"videoRenderer\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":{\"runs\":[{\"text\":\"Duplicate\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Artist A\"}]},\"lengthText\":{\"simpleText\":\"3:33\"}}" +
+        "\"videoRenderer\":{\"videoId\":\"abcDEF12345\",\"title\":{\"runs\":[{\"text\":\"Song Two\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Artist B\"}]},\"lengthText\":{\"simpleText\":\"4:10\"}}"
+
+    let json = extract_yt_search_results_json(sample_html, 10)
+    assert(str.contains(json, "\"id\":\"dQw4w9WgXcQ\""))
+    assert(str.contains(json, "\"title\":\"Song One\""))
+    assert(str.contains(json, "\"duration_sec\":213"))
+    assert(str.contains(json, "\"id\":\"abcDEF12345\""))
+    assert(str.contains(json, "\"title\":\"Song Two\""))
+    assert(str.contains(json, "\"duration_sec\":250"))
+    assert(!str.contains(json, "Duplicate"))
+}
