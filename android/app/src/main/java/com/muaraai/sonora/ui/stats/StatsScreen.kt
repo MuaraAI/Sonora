@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +91,7 @@ fun StatsScreen(
     onSelectSourceFilter: (StatsSourceFilter) -> Unit = {}
 ) {
     val palette = SonoraTheme.colors
+    val context = LocalContext.current
     var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingPreview by remember { mutableStateOf(false) }
@@ -115,7 +117,8 @@ fun StatsScreen(
                     userIdLabel = cardIdLabel,
                     visualSeed = visualSeed,
                     sourceFilter = selectedSourceFilter,
-                    artworkByTrackId = artworkByTrackId
+                    artworkByTrackId = artworkByTrackId,
+                    context = context
                 )
             }.getOrNull()
         }

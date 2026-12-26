@@ -1116,7 +1116,8 @@ private fun SonoraRoot(
                             quoteText = quoteText,
                             trackTitle = active.title,
                             trackArtist = active.artist,
-                            displayName = prefs.displayName
+                            displayName = prefs.displayName,
+                            context = context
                         )
                     }
                     ShareCardRenderer.shareBitmap(context, bmp, ShareCardFormat.PORTRAIT)
