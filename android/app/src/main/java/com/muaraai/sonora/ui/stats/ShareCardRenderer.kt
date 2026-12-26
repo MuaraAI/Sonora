@@ -139,7 +139,8 @@ object ShareCardRenderer {
         avatarPath: String? = null,
         userIdLabel: String? = null,
         visualSeed: Int = 0,
-        sourceFilter: StatsSourceFilter = StatsSourceFilter.ALL
+        sourceFilter: StatsSourceFilter = StatsSourceFilter.ALL,
+        artworkByTrackId: Map<String, String?> = emptyMap()
     ): Bitmap {
         val w = format.width.toFloat()
         val h = format.height.toFloat()
@@ -346,15 +347,43 @@ object ShareCardRenderer {
 
         val titleMeasurePaint = TextPaint(rowTitlePaint)
         val subMeasurePaint = TextPaint(rowSubPaint)
-        val maxTitleWidth = (barWidth - 180f).coerceAtLeast(240f)
+        val thumbSize = if (isCompact) 44f else 56f
+        val textLeft = iconLeft + thumbSize + 20f
+        val maxTitleWidth = (barRight - textLeft - 140f).coerceAtLeast(200f)
+        val thumbBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE_ALT }
+        val thumbRankPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_ACCENT
+            textSize = if (isCompact) 22f else 26f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
         shownTracks.forEachIndexed { idx, stat ->
+            val thumbTop = rowY - (if (isCompact) 24f else 28f)
+            val thumbBmp = loadTrackThumb(artworkByTrackId[stat.key], thumbSize.toInt())
+            if (thumbBmp != null) {
+                drawRoundedBitmap(canvas, thumbBmp, iconLeft, thumbTop, thumbSize, 10f)
+                thumbBmp.recycle()
+            } else {
+                canvas.drawRoundRect(
+                    RectF(iconLeft, thumbTop, iconLeft + thumbSize, thumbTop + thumbSize),
+                    10f,
+                    10f,
+                    thumbBadgePaint
+                )
+                canvas.drawText(
+                    "${idx + 1}",
+                    iconLeft + thumbSize / 2f,
+                    thumbTop + thumbSize * 0.64f,
+                    thumbRankPaint
+                )
+            }
             val rawTitle = "${idx + 1}. ${stat.title}"
             val title = TextUtils.ellipsize(rawTitle, titleMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
             val playsLabel = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays"
             val subRaw = "${stat.subtitle} · $playsLabel"
             val sub = TextUtils.ellipsize(subRaw, subMeasurePaint, maxTitleWidth, TextUtils.TruncateAt.END).toString()
-            canvas.drawText(title, iconLeft, rowY, rowTitlePaint)
-            canvas.drawText(sub, iconLeft + 34f, rowY + subOffset, rowSubPaint)
+            canvas.drawText(title, textLeft, rowY, rowTitlePaint)
+            canvas.drawText(sub, textLeft, rowY + subOffset, rowSubPaint)
             canvas.drawText(
                 StatsAggregator.formatDurationHuman(stat.listenedMs),
                 barRight,
@@ -463,6 +492,74 @@ object ShareCardRenderer {
             }
         }
         canvas.restore()
+    }
+
+    private fun drawRoundedBitmap(canvas: Canvas, bmp: Bitmap, left: Float, top: Float, size: Float, radius: Float) {
+        val shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val matrix = Matrix().apply {
+            val scale = maxOf(size / bmp.width.toFloat(), size / bmp.height.toFloat())
+            val dx = (size - bmp.width * scale) / 2f
+            val dy = (size - bmp.height * scale) / 2f
+            setScale(scale, scale)
+            postTranslate(left + dx, top + dy)
+        }
+        shader.setLocalMatrix(matrix)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+        canvas.drawRoundRect(RectF(left, top, left + size, top + size), radius, radius, paint)
+    }
+
+    private fun loadTrackThumb(uri: String?, targetPx: Int): Bitmap? {
+        if (uri.isNullOrBlank()) return null
+        return runCatching {
+            when {
+                uri.startsWith("file://") -> {
+                    val clean = uri.removePrefix("file://").substringBefore('?')
+                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                    BitmapFactory.decodeFile(clean, opts)
+                }
+                uri.startsWith("https://i.ytimg.com/") ||
+                    uri.startsWith("https://yt3.ggpht.com/") ||
+                    uri.startsWith("https://yt3.googleusercontent.com/") -> {
+                    val conn = (java.net.URL(uri).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        instanceFollowRedirects = false
+                        connectTimeout = 2_500
+                        readTimeout = 2_500
+                    }
+                    try {
+                        if (conn.responseCode != java.net.HttpURLConnection.HTTP_OK) return@runCatching null
+                        val bytes = conn.inputStream.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > 2 * 1024 * 1024) return@runCatching null
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                else -> null
+            }?.let { raw ->
+                if (raw.width > targetPx * 3 || raw.height > targetPx * 3) {
+                    val scale = maxOf(targetPx.toFloat() / raw.width, targetPx.toFloat() / raw.height)
+                    val sw = (raw.width * scale).toInt().coerceAtLeast(1)
+                    val sh = (raw.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(raw, sw, sh, true)
+                    if (scaled !== raw) raw.recycle()
+                    scaled
+                } else {
+                    raw
+                }
+            }
+        }.getOrNull()
     }
 
     private fun drawCircularAvatar(canvas: Canvas, path: String, left: Float, top: Float, size: Float) {

@@ -98,12 +98,12 @@ fun StatsScreen(
     var topTracksCount by remember { mutableStateOf(5) }
     var visualSeed by remember { mutableStateOf(0) }
 
-    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId, visualSeed, selectedSourceFilter) {
+    LaunchedEffect(previewFormat, summary, displayName, showDataOnCard, showIdOnCard, dataUsageLabel, topTracksCount, avatarUri, userHashId, userNumberId, visualSeed, selectedSourceFilter, artworkByTrackId) {
         val fmt = previewFormat ?: return@LaunchedEffect
         isRenderingPreview = true
         val cardDataLabel = if (showDataOnCard) dataUsageLabel else null
         val cardIdLabel = if (showIdOnCard && userHashId.isNotBlank()) "$userHashId · #$userNumberId" else null
-        val rendered = withContext(Dispatchers.Default) {
+        val rendered = withContext(Dispatchers.IO) {
             runCatching {
                 ShareCardRenderer.renderBitmap(
                     summary = summary,
@@ -114,7 +114,8 @@ fun StatsScreen(
                     avatarPath = avatarUri.ifBlank { null },
                     userIdLabel = cardIdLabel,
                     visualSeed = visualSeed,
-                    sourceFilter = selectedSourceFilter
+                    sourceFilter = selectedSourceFilter,
+                    artworkByTrackId = artworkByTrackId
                 )
             }.getOrNull()
         }
