@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.15] - 2026-12-28
+
+### Diperbaiki
+- **QR Share Card & Lyric Quote Card mudah di-scan**: memperbesar badge QR offline dari `82px`/`96–98px` menjadi `136px` (Square) dan `156–164px` (Story/Portrait/Lyric Quote Card), memperlebar quiet zone putih (`max(12f, size * 0.09f)`), mengaktifkan `isFilterBitmap = true`, serta menyesuaikan `footerTop` / `titleWidth` agar teks tidak menabrak badge.
+- **Rentang tanggal tunggal di Listening Stats**: `StatsAggregator.formatDateRange()` kini menampilkan satu tanggal (`"28 Dec 2026"`) alih-alih `"28 Dec 2026 - 28 Dec 2026"` pada hari Senin / tanggal 1.
+- **Pembersihan nama artis `WEB_REMIX`**: menghapus suffix `" and X more"` pada hasil pencarian dan related tracks YouTube Music.
+
 ## [0.0.14] - 2026-12-28
 
 ### Ditambahkan

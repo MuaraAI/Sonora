@@ -1,4 +1,4 @@
-# Panduan Fitur (0.0.14)
+# Panduan Fitur (0.0.15)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
@@ -45,7 +45,7 @@
 - **Auto-Update & What's New**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`. Pengguna yang upgrade akan melihat dialog **What's New** satu kali (`last_seen_version_code` di DataStore, dilewati pada instalasi baru) lengkap dengan tombol **Changelog** menuju `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Menampilkan versi Sonora, versi bridge Mediora (lazy-loaded), link Website/GitHub, serta link Saweria dan SociaBuzz.
 
-## Batasan yang Diketahui (`0.0.14`)
+## Batasan yang Diketahui (`0.0.15`)
 
 - Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi, kebijakan URL/header, dan v2 Desktop.
 - YouTube publik tidak menyediakan audio 320 kbps (paling tinggi biasanya Opus ~160 kbps `itag 251` atau AAC ~128 kbps `itag 140`).
