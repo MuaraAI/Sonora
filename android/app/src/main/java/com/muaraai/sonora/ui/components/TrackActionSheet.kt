@@ -24,7 +24,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +70,9 @@ fun TrackActionSheet(
     onPickCustomCover: (Track) -> Unit,
     onDismiss: () -> Unit,
     onCancelDownload: ((Track) -> Unit)? = null,
+    onRemoveDownload: ((Track) -> Unit)? = null,
+    onViewArtist: ((String) -> Unit)? = null,
+    onShareLink: ((Track) -> Unit)? = null,
     onDeleteFromLibrary: ((Track) -> Unit)? = null
 ) {
     val palette = SonoraTheme.colors
@@ -75,6 +80,7 @@ fun TrackActionSheet(
     val activeDownload = LocalActiveDownloads.current[track.id]
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -177,12 +183,41 @@ fun TrackActionSheet(
                 iconTint = palette.text,
                 onClick = { showEditDialog = true }
             )
+            if (onViewArtist != null &&
+                track.artist.isNotBlank() &&
+                !track.artist.equals("Unknown Artist", ignoreCase = true) &&
+                !track.artist.equals("YouTube", ignoreCase = true)
+            ) {
+                ActionRow(
+                    icon = Icons.Rounded.Person,
+                    label = "View artist",
+                    iconTint = palette.text,
+                    onClick = {
+                        onViewArtist(track.artist.trim().removeSuffix(" - Topic").trim())
+                        onDismiss()
+                    }
+                )
+            }
+            if (onShareLink != null) {
+                ActionRow(
+                    icon = Icons.Rounded.Share,
+                    label = "Share",
+                    iconTint = palette.text,
+                    onClick = {
+                        onShareLink(track)
+                        onDismiss()
+                    }
+                )
+            }
             if (track.isDownloaded) {
                 ActionRow(
                     icon = Icons.Rounded.CheckCircle,
-                    label = "Saved offline",
+                    label = if (onRemoveDownload != null) "Remove offline download" else "Saved offline",
                     iconTint = palette.accent,
-                    onClick = onDismiss
+                    onClick = {
+                        onRemoveDownload?.invoke(track)
+                        onDismiss()
+                    }
                 )
             } else if (activeDownload?.isActive == true) {
                 val pct = activeDownload.percent
@@ -253,10 +288,7 @@ fun TrackActionSheet(
                     icon = Icons.Rounded.DeleteOutline,
                     label = strings.deleteFromLibrary,
                     iconTint = palette.warn,
-                    onClick = {
-                        onDeleteFromLibrary(track)
-                        onDismiss()
-                    }
+                    onClick = { showDeleteConfirm = true }
                 )
             }
         }
@@ -420,6 +452,31 @@ fun TrackActionSheet(
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
                     Text("Cancel", color = palette.muted)
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirm && onDeleteFromLibrary != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = palette.surface,
+            title = { Text(strings.removeTracksTitle(1), color = palette.text) },
+            text = { Text(strings.removeTracksMessage, color = palette.muted) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteFromLibrary(track)
+                        onDismiss()
+                    }
+                ) {
+                    Text(strings.delete, color = palette.warn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
         )

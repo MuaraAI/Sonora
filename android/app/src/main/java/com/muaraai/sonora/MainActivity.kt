@@ -109,12 +109,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by container.userPreferences.prefsFlow.collectAsState(initial = SonoraPrefs())
             val darkTheme = when (prefs.themeMode) {
-                ThemeMode.DARK -> true
+                ThemeMode.DARK, ThemeMode.AMOLED -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
 
-            SonoraTheme(darkTheme = darkTheme, language = prefs.appLanguage) {
+            SonoraTheme(
+                darkTheme = darkTheme,
+                amoled = prefs.themeMode == ThemeMode.AMOLED,
+                language = prefs.appLanguage
+            ) {
                 SonoraRoot(container = container, prefs = prefs)
             }
         }
@@ -1235,6 +1239,36 @@ private fun SonoraRoot(
             },
             onDownload = startDownload,
             onCancelDownload = cancelDownload,
+            onRemoveDownload = { t ->
+                scope.launch {
+                    container.downloadRepository.deleteDownload(t.id)
+                    container.playbackController.notifyDownloadRemoved(t.id)
+                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                    snackbarHostState.showSnackbar("Removed offline download")
+                }
+            },
+            onViewArtist = { artist ->
+                selectedArtistName = artist
+                previousSubScreen = SubScreen.NONE
+                subScreen = SubScreen.ARTIST
+            },
+            onShareLink = { t ->
+                val shareText = if (t.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE) {
+                    "${t.title} — ${t.artist}\nhttps://www.youtube.com/watch?v=${t.id.removePrefix("yt:")}"
+                } else {
+                    "${t.title} — ${t.artist}"
+                }
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching {
+                    context.startActivity(android.content.Intent.createChooser(intent, "Share track").apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                }
+            },
             onEditMetadata = { t, title, artist, album ->
                 scope.launch {
                     val updated = container.trackRepository.updateTrackMetadata(
@@ -1252,17 +1286,21 @@ private fun SonoraRoot(
                 pendingCoverEditTrack = t
                 trackCoverPickerLauncher.launch("image/*")
             },
-            onDeleteFromLibrary = { t ->
-                scope.launch {
-                    container.downloadRepository.cancel(t.id)
-                    if (t.isDownloaded) {
-                        container.downloadRepository.deleteDownload(t.id)
-                        container.playbackController.notifyDownloadRemoved(t.id)
+            onDeleteFromLibrary = if (allTracks.any { it.id == syncedSheetTrack.id }) {
+                { t ->
+                    scope.launch {
+                        container.downloadRepository.cancel(t.id)
+                        if (t.isDownloaded) {
+                            container.downloadRepository.deleteDownload(t.id)
+                            container.playbackController.notifyDownloadRemoved(t.id)
+                        }
+                        container.trackRepository.deleteTracksByIds(listOf(t.id))
+                        downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                        snackbarHostState.showSnackbar(strings.removedTracksCount(1))
                     }
-                    container.trackRepository.deleteTracksByIds(listOf(t.id))
-                    downloadedBytes = container.downloadRepository.totalDownloadedBytes()
-                    snackbarHostState.showSnackbar(strings.removedTracksCount(1))
                 }
+            } else {
+                null
             },
             onDismiss = { actionSheetTrack = null }
         )

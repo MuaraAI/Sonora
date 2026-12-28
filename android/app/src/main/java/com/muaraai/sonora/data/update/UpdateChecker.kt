@@ -145,13 +145,15 @@ object UpdateChecker {
             val body = try {
                 conn.connect()
                 val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    error("No public release found (HTTP 404)")
-                }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    error("HTTP $code")
+                when (code) {
+                    HttpURLConnection.HTTP_OK -> Unit
+                    HttpURLConnection.HTTP_NOT_FOUND -> error("No public release found (HTTP 404)")
+                    HttpURLConnection.HTTP_FORBIDDEN, 429 -> error("GitHub API rate limit reached. Try again later.")
+                    else -> error("Update check failed (HTTP $code)")
                 }
                 readTextBounded(conn, MAX_API_BYTES)
+            } catch (io: java.io.IOException) {
+                error("No internet connection")
             } finally {
                 conn.disconnect()
             }

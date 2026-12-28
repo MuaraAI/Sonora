@@ -48,6 +48,13 @@ val SonoraDarkPalette = SonoraPalette(
     isDark = true
 )
 
+val SonoraAmoledPalette = SonoraDarkPalette.copy(
+    bg = Color(0xFF000000),
+    surface = Color(0xFF0A0C0F),
+    surfaceAlt = Color(0xFF14181F),
+    border = Color(0xFF252A33)
+)
+
 val SonoraLightPalette = SonoraPalette(
     bg = Color(0xFFF5F3EE),
     surface = Color(0xFFFFFFFF),
@@ -147,10 +154,15 @@ private val SonoraShapes = Shapes(
 @Composable
 fun SonoraTheme(
     darkTheme: Boolean = true,
+    amoled: Boolean = false,
     language: AppLanguage = AppLanguage.EN,
     content: @Composable () -> Unit
 ) {
-    val palette = if (darkTheme) SonoraDarkPalette else SonoraLightPalette
+    val palette = when {
+        darkTheme && amoled -> SonoraAmoledPalette
+        darkTheme -> SonoraDarkPalette
+        else -> SonoraLightPalette
+    }
     val strings = stringsFor(language)
 
     val colorScheme = if (darkTheme) {

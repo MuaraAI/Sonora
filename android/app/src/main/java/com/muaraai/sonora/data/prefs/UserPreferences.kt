@@ -16,7 +16,7 @@ import com.muaraai.sonora.ui.theme.AppLanguage
 import java.io.IOException
 import java.time.ZoneId
 
-enum class ThemeMode { DARK, LIGHT, SYSTEM }
+enum class ThemeMode { DARK, AMOLED, LIGHT, SYSTEM }
 enum class LibraryViewMode { LIST, GRID }
 enum class AudioQuality(val label: String, val targetKbps: Int) {
     LOW("64 kbps", 64),
