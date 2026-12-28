@@ -8,6 +8,13 @@ class QueueManager {
     private val _items = mutableListOf<Track>()
     val items: List<Track> get() = _items.toList()
 
+    private val _repeatTargets = mutableListOf<Int>()
+    var currentPlayIteration: Int = 1
+        private set
+
+    val currentRepeatTarget: Int
+        get() = _repeatTargets.getOrNull(currentIndex) ?: 1
+
     private val _shuffleOrder = mutableListOf<Int>()
     private var shufflePosition: Int = -1
 
@@ -23,41 +30,67 @@ class QueueManager {
     val currentTrack: Track?
         get() = _items.getOrNull(currentIndex)
 
-    fun setQueue(tracks: List<Track>, startIndex: Int = 0) {
+    fun setQueue(tracks: List<Track>, startIndex: Int = 0, repeatCounts: List<Int> = emptyList()) {
         _items.clear()
         _items.addAll(tracks)
+        _repeatTargets.clear()
+        for (i in tracks.indices) {
+            _repeatTargets.add(repeatCounts.getOrElse(i) { 1 }.coerceIn(1, 20))
+        }
+        currentPlayIteration = 1
         currentIndex = if (_items.isEmpty()) -1 else startIndex.coerceIn(0, _items.lastIndex)
         rebuildShuffleOrder()
     }
 
+    fun setTrackRepeatCount(index: Int, count: Int) {
+        if (index !in _repeatTargets.indices) return
+        val clamped = count.coerceIn(1, 20)
+        _repeatTargets[index] = clamped
+        if (index == currentIndex && currentPlayIteration > clamped) {
+            currentPlayIteration = clamped
+        }
+    }
+
+    fun targetRepeatAt(index: Int): Int = _repeatTargets.getOrNull(index) ?: 1
+
     fun playNext(track: Track) {
         if (_items.isEmpty()) {
             _items.add(track)
+            _repeatTargets.add(1)
             currentIndex = 0
+            currentPlayIteration = 1
             rebuildShuffleOrder()
             return
         }
         val insertAt = (currentIndex + 1).coerceIn(0, _items.size)
         _items.add(insertAt, track)
+        _repeatTargets.add(insertAt, 1)
         rebuildShuffleOrder()
     }
 
     fun addToEnd(track: Track) {
         _items.add(track)
+        _repeatTargets.add(1)
         if (currentIndex == -1) {
             currentIndex = 0
+            currentPlayIteration = 1
         }
         rebuildShuffleOrder()
     }
 
     fun removeAt(index: Int) {
         if (index !in _items.indices) return
+        val removingCurrent = index == currentIndex
         _items.removeAt(index)
+        _repeatTargets.removeAt(index)
         currentIndex = when {
             _items.isEmpty() -> -1
             index < currentIndex -> currentIndex - 1
             index == currentIndex -> currentIndex.coerceAtMost(_items.lastIndex)
             else -> currentIndex
+        }
+        if (removingCurrent || _items.isEmpty()) {
+            currentPlayIteration = 1
         }
         rebuildShuffleOrder()
     }
@@ -65,7 +98,9 @@ class QueueManager {
     fun move(fromIndex: Int, toIndex: Int) {
         if (fromIndex !in _items.indices || toIndex !in _items.indices || fromIndex == toIndex) return
         val moved = _items.removeAt(fromIndex)
+        val movedRepeat = _repeatTargets.removeAt(fromIndex)
         _items.add(toIndex, moved)
+        _repeatTargets.add(toIndex, movedRepeat)
         currentIndex = when (currentIndex) {
             fromIndex -> toIndex
             in (fromIndex + 1)..toIndex -> currentIndex - 1
@@ -77,21 +112,25 @@ class QueueManager {
 
     fun clear() {
         _items.clear()
+        _repeatTargets.clear()
         _shuffleOrder.clear()
         shufflePosition = -1
         currentIndex = -1
+        currentPlayIteration = 1
     }
 
     fun skipToIndex(index: Int): Track? {
         if (index !in _items.indices) return null
         currentIndex = index
+        currentPlayIteration = 1
         rebuildShuffleOrder()
         return _items[currentIndex]
     }
 
-    fun insertAt(index: Int, track: Track) {
+    fun insertAt(index: Int, track: Track, repeatCount: Int = 1) {
         val target = index.coerceIn(0, _items.size)
         _items.add(target, track)
+        _repeatTargets.add(target, repeatCount.coerceIn(1, 20))
         when {
             currentIndex == -1 -> currentIndex = 0
             target <= currentIndex -> currentIndex += 1
@@ -120,6 +159,11 @@ class QueueManager {
     fun next(autoAdvance: Boolean = false): Track? {
         if (_items.isEmpty()) return null
         if (autoAdvance && repeatMode == RepeatMode.ONE) return currentTrack
+        if (autoAdvance && currentPlayIteration < currentRepeatTarget) {
+            currentPlayIteration += 1
+            return currentTrack
+        }
+        currentPlayIteration = 1
 
         if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
             if (shufflePosition + 1 < _shuffleOrder.size) {
@@ -150,6 +194,7 @@ class QueueManager {
 
     fun previous(): Track? {
         if (_items.isEmpty()) return null
+        currentPlayIteration = 1
 
         if (shuffleEnabled && _shuffleOrder.isNotEmpty()) {
             if (shufflePosition - 1 >= 0) {

@@ -174,9 +174,12 @@ object YouTubeClient {
         return country.takeIf { it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: "US"
     }
 
+    private val expireRegex = Regex("[?&]expire=(\\d+)")
+
     fun parseStreamExpiryMs(streamUrl: String): Long? {
-        val match = Regex("[?&]expire=(\\d+)").find(streamUrl) ?: return null
+        val match = expireRegex.find(streamUrl) ?: return null
         val epochSec = match.groupValues[1].toLongOrNull() ?: return null
+        if (epochSec !in 1_000_000_000L..4_000_000_000L) return null
         return epochSec * 1000L - serverClockOffsetMs
     }
 
@@ -407,8 +410,7 @@ object YouTubeClient {
                         hitRateLimitOrBlock = true
                     }
                     if (msg.contains("HTTP 403") || msg.contains("HTTP 5")) {
-                        val count = (clientFailCounts[spec.name] ?: 0) + 1
-                        clientFailCounts[spec.name] = count
+                        val count = clientFailCounts.compute(spec.name) { _, v -> (v ?: 0) + 1 } ?: 1
                         if (count >= 2) {
                             clientFailUntilMs[spec.name] = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
                         }

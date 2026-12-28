@@ -658,26 +658,45 @@ private fun SonoraRoot(
                     if (playlist == null) {
                         subScreen = SubScreen.NONE
                     } else {
-                        val playlistTracks by container.playlistRepository
-                            .observeTracks(playlist.id)
+                        val playlistEntries by container.playlistRepository
+                            .observeEntries(playlist.id)
                             .collectAsState(initial = emptyList())
+                        val playlistTracks = remember(playlistEntries) { playlistEntries.map { it.track } }
+                        val playlistRepeats = remember(playlistEntries) { playlistEntries.map { it.repeatCount } }
                         PlaylistDetailScreen(
                             playlist = playlist,
-                            tracks = playlistTracks,
+                            entries = playlistEntries,
                             currentTrackId = playbackState.currentTrack?.id,
+                            activeDownloadIds = activeDownloads.keys,
                             onPlayAll = {
                                 playlistTracks.firstOrNull()?.let { first ->
-                                    container.playbackController.playTrack(first, playlistTracks, lockToQueue = true)
+                                    container.playbackController.playTrack(
+                                        track = first,
+                                        queue = playlistTracks,
+                                        lockToQueue = true,
+                                        startIndex = 0,
+                                        repeatCounts = playlistRepeats
+                                    )
                                 }
                             },
                             onShuffleAll = {
-                                if (playlistTracks.isNotEmpty()) {
-                                    val shuffled = playlistTracks.shuffled()
-                                    container.playbackController.playTrack(shuffled.first(), shuffled, lockToQueue = true)
+                                if (playlistEntries.isNotEmpty()) {
+                                    val shuffledEntries = playlistEntries.shuffled()
+                                    val shuffledTracks = shuffledEntries.map { it.track }
+                                    val shuffledRepeats = shuffledEntries.map { it.repeatCount }
+                                    container.playbackController.playTrack(
+                                        track = shuffledTracks.first(),
+                                        queue = shuffledTracks,
+                                        lockToQueue = true,
+                                        startIndex = 0,
+                                        repeatCounts = shuffledRepeats
+                                    )
                                 }
                             },
                             onDownloadAll = {
-                                val toDownload = playlistTracks.filter { !it.isOfflineAvailable }
+                                val toDownload = playlistTracks.filter {
+                                    !it.isOfflineAvailable && it.id !in activeDownloads.keys
+                                }
                                 if (toDownload.isNotEmpty()) {
                                     scope.launch {
                                         toDownload.forEach { container.downloadRepository.enqueue(it) }
@@ -691,23 +710,51 @@ private fun SonoraRoot(
                                     selectedPlaylist = playlist.copy(name = newName)
                                 }
                             },
-                            onPlayTrack = { track, queue ->
-                                container.playbackController.playTrack(track, queue, lockToQueue = true)
+                            onPlayTrack = { track, index ->
+                                container.playbackController.playTrack(
+                                    track = track,
+                                    queue = playlistTracks,
+                                    lockToQueue = true,
+                                    startIndex = index,
+                                    repeatCounts = playlistRepeats
+                                )
                             },
                             onPlayNext = container.playbackController::playNext,
-                            onRemoveTrack = { track ->
+                            onMoveTrack = { fromIndex, toIndex ->
                                 scope.launch {
-                                    container.playlistRepository.removeTrack(playlist.id, track.id)
+                                    container.playlistRepository.moveTrack(playlist.id, fromIndex, toIndex)
+                                }
+                            },
+                            onSetTrackRepeat = { track, count ->
+                                scope.launch {
+                                    container.playlistRepository.setTrackRepeat(playlist.id, track.id, count)
+                                    val freshQueue = container.playbackController.state.value.queue
+                                    val qIdx = freshQueue.indexOfFirst { it.id == track.id }
+                                    if (qIdx >= 0) {
+                                        container.playbackController.setTrackRepeatCount(qIdx, count)
+                                    }
+                                    snackbarHostState.showSnackbar("${track.title} → ${count}×")
+                                }
+                            },
+                            onRemoveTrack = { entry ->
+                                scope.launch {
+                                    container.playlistRepository.removeTrack(playlist.id, entry.track.id)
                                     val res = snackbarHostState.showSnackbar(
-                                        message = "Removed ${track.title}",
+                                        message = "Removed ${entry.track.title}",
                                         actionLabel = "Undo",
                                         duration = SnackbarDuration.Short
                                     )
                                     if (res == SnackbarResult.ActionPerformed) {
-                                        container.playlistRepository.addTrack(playlist.id, track.id)
+                                        container.playlistRepository.addTrackAt(
+                                            playlistId = playlist.id,
+                                            trackId = entry.track.id,
+                                            position = entry.position,
+                                            repeatCount = entry.repeatCount
+                                        )
                                     }
                                 }
                             },
+                            onOpenTrackActions = { track -> actionSheetTrack = track },
                             onDeletePlaylist = {
                                 scope.launch {
                                     container.playlistRepository.delete(playlist.id)
@@ -1253,8 +1300,10 @@ private fun SonoraRoot(
                 subScreen = SubScreen.ARTIST
             },
             onShareLink = { t ->
-                val shareText = if (t.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE) {
-                    "${t.title} — ${t.artist}\nhttps://www.youtube.com/watch?v=${t.id.removePrefix("yt:")}"
+                val vid = t.id.removePrefix("yt:")
+                val isValidVid = Regex("^[A-Za-z0-9_-]{11}$").matches(vid)
+                val shareText = if (t.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE && isValidVid) {
+                    "${t.title} — ${t.artist}\nhttps://www.youtube.com/watch?v=$vid"
                 } else {
                     "${t.title} — ${t.artist}"
                 }

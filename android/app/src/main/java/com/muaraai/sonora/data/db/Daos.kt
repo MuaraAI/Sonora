@@ -1,12 +1,19 @@
 package com.muaraai.sonora.data.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+
+data class PlaylistTrackWithMeta(
+    @Embedded val track: TrackEntity,
+    val position: Int,
+    val repeatCount: Int
+)
 
 @Dao
 interface TrackDao {
@@ -133,6 +140,36 @@ interface PlaylistDao {
     fun observeTracksForPlaylist(playlistId: Long): Flow<List<TrackEntity>>
 
     @Query(
+        "SELECT t.*, pt.position AS position, pt.repeatCount AS repeatCount FROM tracks t " +
+            "INNER JOIN playlist_tracks pt ON pt.trackId = t.id " +
+            "WHERE pt.playlistId = :playlistId " +
+            "ORDER BY pt.position ASC"
+    )
+    fun observeEntriesForPlaylist(playlistId: Long): Flow<List<PlaylistTrackWithMeta>>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getRefsForPlaylist(playlistId: Long): List<PlaylistTrackCrossRef>
+
+    @Query("UPDATE playlist_tracks SET position = :position WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun updateTrackPosition(playlistId: Long, trackId: String, position: Int)
+
+    @Query("UPDATE playlist_tracks SET repeatCount = :repeatCount WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun updateTrackRepeat(playlistId: Long, trackId: String, repeatCount: Int)
+
+    @Transaction
+    suspend fun moveTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
+        val refs = getRefsForPlaylist(playlistId).toMutableList()
+        if (fromIndex !in refs.indices || toIndex !in refs.indices || fromIndex == toIndex) return
+        val moved = refs.removeAt(fromIndex)
+        refs.add(toIndex, moved)
+        refs.forEachIndexed { idx, ref ->
+            if (ref.position != idx) {
+                updateTrackPosition(playlistId, ref.trackId, idx)
+            }
+        }
+    }
+
+    @Query(
         "SELECT DISTINCT t.artworkUri FROM tracks t " +
             "INNER JOIN playlist_tracks pt ON pt.trackId = t.id " +
             "WHERE pt.playlistId = :playlistId AND t.artworkUri IS NOT NULL AND t.artworkUri != '' " +
@@ -149,13 +186,27 @@ interface PlaylistDao {
     @Transaction
     suspend fun addTrack(playlistId: Long, trackId: String): Boolean {
         val pos = nextPosition(playlistId)
-        val rowId = addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos))
+        val rowId = addTrackRef(
+            PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos, repeatCount = 1)
+        )
         return rowId != -1L
     }
 
+    @Query("UPDATE playlist_tracks SET position = position + 1 WHERE playlistId = :playlistId AND position >= :position")
+    suspend fun shiftPositionsFrom(playlistId: Long, position: Int)
+
     @Transaction
-    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int) {
-        addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = position))
+    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int, repeatCount: Int = 1) {
+        val safePos = position.coerceAtLeast(0)
+        shiftPositionsFrom(playlistId, safePos)
+        addTrackRef(
+            PlaylistTrackCrossRef(
+                playlistId = playlistId,
+                trackId = trackId,
+                position = safePos,
+                repeatCount = repeatCount.coerceIn(1, 20)
+            )
+        )
     }
 
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
@@ -182,6 +233,18 @@ interface HistoryDao {
 
     @Query("DELETE FROM playback_history WHERE trackId IN (:trackIds)")
     suspend fun deleteByTrackIds(trackIds: List<String>)
+}
+
+@Dao
+interface LyricsDao {
+    @Query("SELECT * FROM cached_lyrics WHERE trackId = :trackId LIMIT 1")
+    suspend fun getByTrackId(trackId: String): CachedLyricsEntity?
+
+    @Upsert
+    suspend fun upsert(entity: CachedLyricsEntity)
+
+    @Query("DELETE FROM cached_lyrics WHERE trackId = :trackId")
+    suspend fun deleteByTrackId(trackId: String)
 }
 
 @Dao

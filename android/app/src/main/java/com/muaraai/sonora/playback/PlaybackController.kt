@@ -47,6 +47,8 @@ data class PlaybackUiState(
     val sleepTimerRemainingSec: Int? = null,
     val sleepAtEndOfTrack: Boolean = false,
     val autoplayEnabled: Boolean = true,
+    val currentRepeatIteration: Int = 1,
+    val currentRepeatTarget: Int = 1,
     val errorMessage: String? = null
 )
 
@@ -71,8 +73,10 @@ class PlaybackController(
     private var networkRetryCount: Int = 0
     private var playWhenResolved: Boolean = true
     private var isResolving: Boolean = false
+    private var resolveGen: Long = 0L
     private var lastWatchdogPosMs: Long = -1L
     private var stallSinceMs: Long = 0L
+    private var bufferingSinceMs: Long = 0L
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
     private var isPlaylistQueue = false
@@ -135,6 +139,7 @@ class PlaybackController(
                     }
                     return
                 }
+                val prevCurrent = queueManager.currentTrack
                 val next = queueManager.next(autoAdvance = true)
                 if (next == null) {
                     val current = queueManager.currentTrack
@@ -151,9 +156,20 @@ class PlaybackController(
                         flushSession()
                         _state.update { it.copy(isPlaying = false, positionMs = 0L) }
                     }
+                } else if (prevCurrent != null &&
+                    next.id == prevCurrent.id &&
+                    mediaController?.currentMediaItem?.mediaId == next.id
+                ) {
+                    // Instant replay for RepeatMode.ONE or per-track repeat (e.g. 2/5).
+                    flushSession()
+                    syncQueueState()
+                    sessionTracker.onTrackStarted(next, isPlaying = true)
+                    mediaController?.seekTo(0L)
+                    mediaController?.play()
                 } else {
                     retriedExpiryForTrackId = null
                     networkRetryCount = 0
+                    playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
                 }
@@ -209,6 +225,7 @@ class PlaybackController(
                     retriedExpiryForTrackId = null
                     networkRetryCount = 0
                     recoveryRefreshCount = 0
+                    playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
                     return
@@ -288,7 +305,8 @@ class PlaybackController(
         track: Track,
         queue: List<Track> = listOf(track),
         lockToQueue: Boolean = false,
-        startIndex: Int? = null
+        startIndex: Int? = null,
+        repeatCounts: List<Int> = emptyList()
     ) {
         val resolvedIndex = if (startIndex != null && startIndex in queue.indices) {
             startIndex
@@ -298,11 +316,16 @@ class PlaybackController(
         queueGeneration++
         isPlaylistQueue = lockToQueue
         lastRemovedTrack = null
-        queueManager.setQueue(queue, resolvedIndex)
+        queueManager.setQueue(queue, resolvedIndex, repeatCounts)
         resetRecoveryCounters()
         playWhenResolved = true
         syncQueueState()
         launchResolve(track)
+    }
+
+    fun setTrackRepeatCount(index: Int, count: Int) {
+        queueManager.setTrackRepeatCount(index, count)
+        syncQueueState()
     }
 
     fun skipToQueueIndex(index: Int) {
@@ -330,8 +353,9 @@ class PlaybackController(
     fun removeFromQueue(index: Int): Track? {
         val removed = queueManager.items.getOrNull(index) ?: return null
         val prevCurrentIdx = queueManager.currentIndex
+        val removedRepeat = queueManager.targetRepeatAt(index)
         val removingCurrent = index == prevCurrentIdx
-        lastRemovedTrack = Triple(index, removed, prevCurrentIdx)
+        lastRemovedTrack = Triple(index, removed, removedRepeat)
         queueManager.removeAt(index)
         syncQueueState()
         if (removingCurrent) {
@@ -361,9 +385,9 @@ class PlaybackController(
     }
 
     fun undoLastRemove(): Boolean {
-        val (index, track, _) = lastRemovedTrack ?: return false
+        val (index, track, repeatCount) = lastRemovedTrack ?: return false
         lastRemovedTrack = null
-        queueManager.insertAt(index, track)
+        queueManager.insertAt(index, track, repeatCount)
         syncQueueState()
         return true
     }
@@ -612,6 +636,7 @@ class PlaybackController(
     }
 
     private suspend fun resolveAndPlay(track: Track, resumePositionMs: Long = 0L) {
+        val myGen = ++resolveGen
         isResolving = true
         try {
         flushSession()
@@ -734,7 +759,9 @@ class PlaybackController(
             }
         }
         } finally {
-            isResolving = false
+            if (resolveGen == myGen) {
+                isResolving = false
+            }
         }
     }
 
@@ -761,7 +788,9 @@ class PlaybackController(
             it.copy(
                 currentTrack = queueManager.currentTrack,
                 queue = queueManager.items,
-                currentIndex = queueManager.currentIndex
+                currentIndex = queueManager.currentIndex,
+                currentRepeatIteration = queueManager.currentPlayIteration,
+                currentRepeatTarget = queueManager.currentRepeatTarget
             )
         }
     }
@@ -813,6 +842,27 @@ class PlaybackController(
                             }
                         }
                     }
+                    bufferingSinceMs = 0L
+                } else if (controller != null &&
+                    controller.playbackState == Player.STATE_BUFFERING &&
+                    controller.playWhenReady &&
+                    !isResolving
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (bufferingSinceMs == 0L) {
+                        bufferingSinceMs = now
+                    } else if (now - bufferingSinceMs >= STALL_WATCHDOG_MS) {
+                        bufferingSinceMs = 0L
+                        val pos = controller.currentPosition.coerceAtLeast(0L)
+                        queueManager.currentTrack?.let { current ->
+                            if (recoveryRefreshCount < MAX_RECOVERY_REFRESHES) {
+                                recoveryRefreshCount += 1
+                                launchResolve(current, resumePositionMs = pos)
+                            }
+                        }
+                    }
+                } else {
+                    bufferingSinceMs = 0L
                 }
                 delay(500L)
             }

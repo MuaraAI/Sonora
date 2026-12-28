@@ -1,5 +1,7 @@
 package com.muaraai.sonora.domain.repository
 
+import com.muaraai.sonora.data.db.CachedLyricsEntity
+import com.muaraai.sonora.data.db.LyricsDao
 import com.muaraai.sonora.domain.LrcParser
 import com.muaraai.sonora.domain.LyricLine
 import com.muaraai.sonora.domain.model.Track
@@ -10,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -29,7 +32,15 @@ data class LyricsResult(
     val isSynced: Boolean
 )
 
-class LyricsRepository {
+@Serializable
+private data class CachedLyricLineDto(
+    val t: Long? = null,
+    val x: String
+)
+
+class LyricsRepository(
+    private val lyricsDao: LyricsDao? = null
+) {
     private val json = Json { ignoreUnknownKeys = true }
     private val cache = ConcurrentHashMap<String, LyricsResult>()
     private val noiseRegex = Regex(
@@ -41,6 +52,30 @@ class LyricsRepository {
     suspend fun fetchLyrics(track: Track): Result<LyricsResult?> = withContext(Dispatchers.IO) {
         cache[track.id]?.let { return@withContext Result.success(it) }
 
+        lyricsDao?.let { dao ->
+            runCatching { dao.getByTrackId(track.id) }.getOrNull()?.let { entity ->
+                val restored = if (entity.linesJson.length <= MAX_LYRICS_CACHE_CHARS) {
+                    runCatching {
+                        json.decodeFromString<List<CachedLyricLineDto>>(entity.linesJson)
+                            .map { LyricLine(timestampMs = it.t, text = it.x) }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                if (!restored.isNullOrEmpty()) {
+                    val cached = LyricsResult(
+                        source = entity.source,
+                        lines = restored,
+                        isSynced = entity.isSynced
+                    )
+                    cache[track.id] = cached
+                    return@withContext Result.success(cached)
+                } else {
+                    runCatching { dao.deleteByTrackId(track.id) }
+                }
+            }
+        }
+
         try {
             val cleanTitle = track.title.replace(noiseRegex, "").trim().ifBlank { track.title.trim() }
             val cleanArtist = track.artist.replace(" - Topic", "", ignoreCase = true).trim()
@@ -51,6 +86,23 @@ class LyricsRepository {
             val result = exact ?: fetchSearchFallback("$cleanTitle $cleanArtist".trim())
             if (result != null) {
                 cache[track.id] = result
+                lyricsDao?.let { dao ->
+                    runCatching {
+                        val payload = json.encodeToString(
+                            result.lines.map { CachedLyricLineDto(t = it.timestampMs, x = it.text) }
+                        )
+                        if (payload.length <= MAX_LYRICS_CACHE_CHARS) {
+                            dao.upsert(
+                                CachedLyricsEntity(
+                                    trackId = track.id,
+                                    source = result.source,
+                                    isSynced = result.isSynced,
+                                    linesJson = payload
+                                )
+                            )
+                        }
+                    }
+                }
             }
             Result.success(result)
         } catch (ce: CancellationException) {
@@ -135,5 +187,9 @@ class LyricsRepository {
         } finally {
             conn.disconnect()
         }
+    }
+
+    companion object {
+        private const val MAX_LYRICS_CACHE_CHARS = 512 * 1024
     }
 }
