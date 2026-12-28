@@ -2,6 +2,23 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.14] - 2026-12-28
+
+### Added
+- **YouTube Music `WEB_REMIX` integration** in `YouTubeClient.kt`: song-first search (`music.youtube.com/youtubei/v1/search`), topic suffix stripping, `LIVE`-only filtering, square HD (`=w544-h544-l90-rj`) covers, and Up-Next related tracks (`/next` `RDAMVM`) powering smarter autoplay (with transparent fallback to HTML search).
+- **Playlist reorder & per-track repeat count (`Room v4`, `MIGRATION_3_4`)**: toggleable `↑`/`↓` reorder persisted to `playlist_tracks.position`, per-track repeat picker (`1×/2×/3×/5×/10×` or custom `1–20×`) with instant `seekTo(0)` replay and `Repeat X/Y` indicator in `NowPlayingSheet`.
+- **Offline Room lyrics cache (`cached_lyrics`)**: `RAM → Room → LRCLIB → Room` lookup with 512 KB size cap and automatic eviction of corrupt entries.
+- **AMOLED Pure Black theme** (`ThemeMode.AMOLED`, `#000000` background) and **Reduced Motion** support (`ANIMATOR_DURATION_SCALE == 0f`) in `SonoraEqualizer` and `SonoraSkeleton`.
+- **Crash & DB downgrade safety**: redacted `UncaughtExceptionHandler` in `SonoraApp.attachBaseContext()` (`files/crashes/`) and `PRAGMA user_version` downgrade backup guard in `SonoraDatabase.kt` (moving `-wal`/`-shm` alongside backup).
+- Full `TrackActionSheet` access inside playlists (plus **View artist**, **Share**, **Remove offline download**, and single-delete confirmation), **Retry** buttons across Search/Home/Artist/Lyrics, `"Jump to current"` pill in `LyricsSheet`, confirmation dialog for `QueueSheet` **Clear**, and EN/ID localization for `PlaylistDetailScreen` + singular `"1 track"` grammar.
+
+### Fixed
+- **Data safety & downloads**: `DownloadRepository.enqueue()` preserves custom metadata/likes/addedAt and uses `ExistingWorkPolicy.KEEP` to protect active `.part` progress; `DownloadWorker` checks `downloaded == totalExpected`, validates `.part.meta` (`quality|totalExpected|etag`), and retries transient HTTP 429/5xx/IO errors; cancelling active downloads before `deleteDownload()` / `clearAllDownloads()` / bulk delete.
+- **YouTube streaming resilience**: rethrow `CancellationException` outside `runCatching`, `ExtractionCooldown` (30s → 60s for 429/automated-query 403 block), atomic per-client health tracking (`clientFailCounts.compute`), device-locale `hl`/`gl`, URL `expire=` parsing (adjusted with HTTP `Date` header), and removed unconditional `bytes=0-0` probe.
+- **Playback & queue reliability**: fixed ghost `showNowPlaying`/`showLyrics`/`showQueue` sheets after queue clear, synced download status to open `NowPlayingSheet`, `resolveGen` guard for `isResolving`, `playWhenResolved` intent + reset on auto-advance/auto-skip, immediate stop when removing active track, `flushSession()` before instant replay, `bufferingSinceMs` + 12s stall watchdog, corrupt-download fallback to streaming, `playbackSpeed` restore on reconnect, `startIndex` for duplicate `videoId`, detached `flushSession()` in `release()`, and `repeatCount` preserved on `undoLastRemove()`.
+- **Library, Search, Home, Stats & Share Card**: `observeLocal()` sorts by `addedAt DESC`, `History` expanded from 15 to 150, `searchLocal()` skips blank queries / escapes `%`/`_`/`\` / excludes non-offline YouTube duplicates, pinned playlist ghost ID cleanup + 5th-pin notice + `GRID` Pin/Like/`MoreVert` buttons, contextual bulk-delete confirmation dialogs, `HorizontalPager` gesture isolation + `BackHandler`, `StatsAggregator` `streakDays` respects `sourceFilter` + `<1m` formatting, `ShareCardRenderer` dynamic `"Top N tracks"` / empty state / dynamic quote bar height + disabled Save/Share while rendering, `BackupCrypto` trimmed passphrase length check, and distinct `UpdateChecker` offline/rate-limit/404 errors.
+- **Security & Code Review hardening**: atomic `addTrackAt()` position shifting for Undo, `onShareLink` 11-char ID validation, stronger crash-log redaction regex, and fresh queue reads in `onSetTrackRepeat`.
+
 ## [0.0.13] - 2026-12-27
 
 ### Fixed

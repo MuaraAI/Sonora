@@ -8,7 +8,7 @@
 
 Sonora is an open-source Android music player built by MuaraAI alongside [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
 
-The current version is `0.0.13` (Apache-2.0). A desktop client is planned for v2. On Android, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (InnerTube fallback chain), while `native/mediora_bridge/` (`libmediora.so`) is retained for v2 Desktop, version display, and URL/header policy. No Python or WebView runtime is bundled.
+The current version is `0.0.14` (Apache-2.0). A desktop client is planned for v2. On Android, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (YouTube Music `WEB_REMIX` song search/related tracks + InnerTube fallback chain), while `native/mediora_bridge/` (`libmediora.so`) is retained for v2 Desktop, version display, and URL/header policy. No Python or WebView runtime is bundled.
 
 ## Screenshots (v0.0.10)
 
@@ -31,14 +31,14 @@ Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 | Cold startup (`am start -W`, steady-state) | **1.75 s** (`1,748 ms`; first post-install launch `3.34 s` during initial ART dexopt) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Highlights (0.0.13)
+## Highlights (0.0.14)
 
-- Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube streaming.
-- 256 MB LRU `SimpleCache` for streaming, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, and estimated data usage tracker.
-- Three-tab navigation with horizontal swipe (`Home`, `Search`, `Library` with `All`, `Liked`, `History`, `Downloads`, `Local`, `Playlists`), long-press multi-select (bulk playlist/like/delete), sticky mini-player, live animated download progress, `TrackActionSheet` (incl. non-destructive metadata & 1:1 custom cover editor), and auto-mosaic 2x2 playlist covers.
-- Synced and plain lyrics via LRCLIB (with `/api/search` fallback) and shareable Lyric Quote Cards.
-- Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB) with play counts, artwork thumbnails, `All`/`YouTube`/`Local` filter, 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, 4 generative matte backdrops, Save to Gallery).
-- Encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), Dark/Light/System themes, EN/ID language switcher, and signed GitHub Releases auto-update with `SHA256SUMS.txt`.
+- Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube Music `WEB_REMIX` streaming (song search, square HD covers, and Up-Next related autoplay).
+- 256 MB LRU `SimpleCache` for streaming, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, playback stall watchdog, `ExtractionCooldown` (429/403), and estimated data usage tracker.
+- Three-tab navigation (`Home`, `Search`, `Library` with `All`, `Liked`, `History`, `Downloads`, `Local`, `Playlists`), playlist reorder (`↑`/`↓`), per-track repeat count (`1–20×`), long-press multi-select with contextual bulk actions, `TrackActionSheet` (View artist, Share, Edit info & cover, Remove offline download), and auto-mosaic 2x2 playlist covers.
+- Synced and plain lyrics via LRCLIB with **offline Room cache (`cached_lyrics`)**, smart auto-scroll (**"Jump to current"** pill), and shareable Lyric Quote Cards.
+- Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB) with source-filtered streak, play counts, artwork thumbnails, `All`/`YouTube`/`Local` filter, 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, 4 generative matte backdrops, Save to Gallery, offline QR badge).
+- Encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), **Dark / AMOLED / Light / System** themes, reduced-motion support, EN/ID language switcher, redacted crash logs, DB downgrade guard, and signed GitHub Releases auto-update with `SHA256SUMS.txt`.
 
 ## Download
 

@@ -54,9 +54,10 @@ flowchart TB
 
 ## Data Layer & Storage
 
-- **Room DB (`sonora.db`, version `3`, `exportSchema = false`)**:
-  - Tables: `tracks` (`isLiked`, `likedAt`, `hasCustomMetadata`), `playlists`, `playlist_tracks` (CASCADE FKs), `playback_history`, `listening_events`.
-  - Migrations: `MIGRATION_1_2` (`isLiked`, `likedAt`) and `MIGRATION_2_3` (`hasCustomMetadata`).
+- **Room DB (`sonora.db`, version `4`, `exportSchema = false`)**:
+  - Tables: `tracks` (`isLiked`, `likedAt`, `hasCustomMetadata`), `playlists`, `playlist_tracks` (CASCADE FKs, `position`, `repeatCount`), `playback_history`, `listening_events`, `cached_lyrics` (offline LRCLIB cache, 512 KB cap).
+  - Migrations: `MIGRATION_1_2` (`isLiked`, `likedAt`), `MIGRATION_2_3` (`hasCustomMetadata`), and `MIGRATION_3_4` (`playlist_tracks.repeatCount` + `cached_lyrics`).
+  - Pre-open downgrade guard (`PRAGMA user_version`) backs up `sonora.db` alongside `-wal`/`-shm` if a newer schema version is detected.
   - `TrackDao.syncLocalTracks()` skips deletes on empty scan and chunks deletions in batches of `500` (safe under SQLite's 999 bind-parameter limit on API 26-29).
 - **DataStore (`sonora_prefs`)**: display name, `ZoneId`, theme (`DARK`/`LIGHT`/`SYSTEM`), `libraryViewMode`, `pinnedPlaylistIds` (max 4), SAF/excluded folder URIs, scan filters (`60s` / `100 KB`), `searchHistory` (max 10), `autoplayEnabled`, `appLanguage` (`EN`/`ID`), `audioQuality` (`LOW`/`MEDIUM`/`HIGH`), `estimatedDataBytes`, offline `userNumberId` / `userHashId`, and `profileAvatarUri`.
 - **Storage Paths**:
