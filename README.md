@@ -20,15 +20,15 @@ The current version is `0.0.15` (Apache-2.0). A desktop client is planned for v2
   <img src="assets/screenshots/09_share_card.png" alt="Wrapped Share Card preview" width="180" />
 </p>
 
-## Benchmarks (`v0.0.11` on `RMX2195`)
+## Benchmarks (`v0.0.15` on `RMX2195`)
 
 Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
 | Metric | Result |
 |---|---|
-| APK size (`arm64-v8a`) | **3.58 MB** (`3,582,751 bytes`) |
-| RAM usage (`TOTAL PSS`) | **~69.8 MB** (`71,438 KB`, down `-8.8 MB` / `-11.2%` from `v0.0.10`) |
-| Cold startup (`am start -W`, steady-state) | **1.75 s** (`1,748 ms`; first post-install launch `3.34 s` during initial ART dexopt) |
+| APK size (`arm64-v8a`) | **3.63 MB** (`3,634,855 bytes`) |
+| RAM usage (`TOTAL PSS`) | **~77.1 MB** (`78,954 KB`) |
+| Cold startup (`am start -W`, steady-state) | **1.11 s** (`1,108 ms`; first post-install launch `1.84 s` during initial ART dexopt) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Highlights (0.0.15)
@@ -74,7 +74,7 @@ See [docs/building.md](docs/building.md) for prerequisites (JDK 17, Android SDK 
 ## Repository layout
 
 - `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for v2 Desktop and CI tests
-- `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room v3, DataStore)
+- `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room v4, DataStore)
 - `website/`: Static landing page for `sonora.muaraai.com` (pure HTML/CSS/JS)
 - `desktop/`: Placeholder for v2 Desktop
 - `assets/`: Brand SVG assets

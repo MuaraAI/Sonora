@@ -20,15 +20,15 @@ Versi saat ini adalah `0.0.15` dengan lisensi Apache-2.0. Versi desktop direncan
   <img src="assets/screenshots/09_share_card.png" alt="Preview Share Card" width="180" />
 </p>
 
-## Benchmark (`v0.0.11` di `RMX2195`)
+## Benchmark (`v0.0.15` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 | Metrik | Hasil |
 |---|---|
-| Ukuran APK (`arm64-v8a`) | **3.58 MB** (`3,582,751 bytes`) |
-| Penggunaan RAM (`TOTAL PSS`) | **~69.8 MB** (`71,438 KB`, turun `-8.8 MB` / `-11.2%` dari `v0.0.10`) |
-| Cold startup (`am start -W`, steady-state) | **1.75 detik** (`1,748 ms`; launch pertama setelah install `3.34 detik` saat ART dexopt awal) |
+| Ukuran APK (`arm64-v8a`) | **3.63 MB** (`3,634,855 bytes`) |
+| Penggunaan RAM (`TOTAL PSS`) | **~77.1 MB** (`78,954 KB`) |
+| Cold startup (`am start -W`, steady-state) | **1.11 detik** (`1,108 ms`; launch pertama setelah install `1.84 detik` saat ART dexopt awal) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Fitur Utama (0.0.15)
@@ -74,7 +74,7 @@ Lihat [docs/building_ID.md](docs/building_ID.md) untuk daftar toolchain (JDK 17,
 ## Struktur repo
 
 - `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI untuk v2 Desktop dan test CI
-- `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room v3, DataStore)
+- `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room v4, DataStore)
 - `website/`: Landing page statis untuk `sonora.muaraai.com` (HTML/CSS/JS murni)
 - `desktop/`: Placeholder untuk v2 Desktop
 - `assets/`: Aset brand SVG
