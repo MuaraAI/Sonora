@@ -13,7 +13,7 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY addedAt DESC")
     fun observeAll(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE source = 'LOCAL' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM tracks WHERE source = 'LOCAL' ORDER BY addedAt DESC")
     fun observeLocal(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE downloadedPath IS NOT NULL AND downloadedPath != '' ORDER BY addedAt DESC")
@@ -41,9 +41,10 @@ interface TrackDao {
     suspend fun getById(id: String): TrackEntity?
 
     @Query(
-        "SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' " +
-            "ORDER BY (CASE WHEN downloadedPath IS NOT NULL AND downloadedPath != '' THEN 0 " +
-            "WHEN source = 'LOCAL' THEN 1 ELSE 2 END), title ASC"
+        "SELECT * FROM tracks WHERE " +
+            "(source = 'LOCAL' OR (downloadedPath IS NOT NULL AND downloadedPath != '')) AND " +
+            "(title LIKE '%' || :query || '%' ESCAPE '\\' OR artist LIKE '%' || :query || '%' ESCAPE '\\') " +
+            "ORDER BY (CASE WHEN downloadedPath IS NOT NULL AND downloadedPath != '' THEN 0 ELSE 1 END), title ASC"
     )
     fun search(query: String): Flow<List<TrackEntity>>
 
@@ -132,7 +133,7 @@ interface PlaylistDao {
     fun observeTracksForPlaylist(playlistId: Long): Flow<List<TrackEntity>>
 
     @Query(
-        "SELECT t.artworkUri FROM tracks t " +
+        "SELECT DISTINCT t.artworkUri FROM tracks t " +
             "INNER JOIN playlist_tracks pt ON pt.trackId = t.id " +
             "WHERE pt.playlistId = :playlistId AND t.artworkUri IS NOT NULL AND t.artworkUri != '' " +
             "ORDER BY pt.position ASC LIMIT 4"
@@ -142,13 +143,19 @@ interface PlaylistDao {
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun nextPosition(playlistId: Long): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun addTrackRef(ref: PlaylistTrackCrossRef)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addTrackRef(ref: PlaylistTrackCrossRef): Long
 
     @Transaction
-    suspend fun addTrack(playlistId: Long, trackId: String) {
+    suspend fun addTrack(playlistId: Long, trackId: String): Boolean {
         val pos = nextPosition(playlistId)
-        addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos))
+        val rowId = addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos))
+        return rowId != -1L
+    }
+
+    @Transaction
+    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int) {
+        addTrackRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = position))
     }
 
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")

@@ -37,8 +37,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -75,6 +77,10 @@ import com.muaraai.sonora.ui.theme.SonoraTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.runtime.collectAsState
+import java.text.Collator
+import java.util.Locale
+
+private const val MAX_PLAYLIST_NAME_LEN = 50
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -128,15 +134,32 @@ fun LibraryScreen(
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
     val displayedTracks = remember(tracks, sortMode) {
+        val collator = Collator.getInstance(Locale.getDefault()).apply {
+            strength = Collator.SECONDARY
+        }
         when (sortMode) {
             TrackSort.DEFAULT -> tracks
-            TrackSort.TITLE -> tracks.sortedBy { it.title.lowercase() }
-            TrackSort.ARTIST -> tracks.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+            TrackSort.TITLE -> tracks.sortedWith { a, b ->
+                collator.compare(a.title.trim(), b.title.trim())
+            }
+            TrackSort.ARTIST -> tracks.sortedWith { a, b ->
+                val aBlank = a.artist.isBlank() || a.artist.equals("Unknown Artist", ignoreCase = true)
+                val bBlank = b.artist.isBlank() || b.artist.equals("Unknown Artist", ignoreCase = true)
+                when {
+                    aBlank && !bBlank -> 1
+                    !aBlank && bBlank -> -1
+                    else -> {
+                        val cmp = collator.compare(a.artist.trim(), b.artist.trim())
+                        if (cmp != 0) cmp else collator.compare(a.title.trim(), b.title.trim())
+                    }
+                }
+            }
         }
     }
 
     LaunchedEffect(selectedFilter) {
         selectedIds = emptySet()
+        sortMode = TrackSort.DEFAULT
     }
     LaunchedEffect(displayedTracks) {
         if (selectedIds.isNotEmpty()) {
@@ -296,6 +319,29 @@ fun LibraryScreen(
             }
         }
 
+        if (selectedFilter == LibraryFilter.LOCAL && !hasAudioPermission && displayedTracks.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.allowAudioAccess,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onRequestAudioPermission) {
+                    Text(strings.grantPermission, color = palette.accent)
+                }
+            }
+        }
+
         if (selectedFilter == LibraryFilter.LOCAL && !hasAudioPermission && displayedTracks.isEmpty()) {
             Column(
                 modifier = Modifier
@@ -319,7 +365,12 @@ fun LibraryScreen(
                 )
             }
         } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
-            val sortedPlaylists = playlists.sortedByDescending { pinnedPlaylistIds.contains(it.id) }
+            val sortedPlaylists = playlists.sortedWith(
+                compareBy(
+                    { val idx = pinnedPlaylistIds.indexOf(it.id); if (idx == -1) Int.MAX_VALUE else idx },
+                    { -it.updatedAt }
+                )
+            )
             if (sortedPlaylists.isEmpty()) {
                 LibraryEmptyState(
                     title = "No playlists yet",
@@ -328,7 +379,7 @@ fun LibraryScreen(
             } else if (viewMode == LibraryViewMode.GRID) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 156.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -345,19 +396,38 @@ fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PlaylistMosaicCover(artworkUris = covers, size = 128.dp, modifier = Modifier.fillMaxWidth())
-                            Text(
-                                text = playlist.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.text,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (pinned) {
-                                Text(
-                                    text = "Pinned",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.accent
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.text,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (pinned) {
+                                        Text(
+                                            text = "Pinned",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.accent
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onTogglePinPlaylist(playlist.id) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = "Pin playlist",
+                                        tint = if (pinned) palette.accent else palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -422,7 +492,7 @@ fun LibraryScreen(
         } else if (viewMode == LibraryViewMode.GRID) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.weight(1f)
@@ -488,20 +558,58 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (track.id == currentTrackId) palette.accent else palette.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${track.artist} · ${track.sourceLabel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (track.id == currentTrackId) palette.accent else palette.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist} · ${track.sourceLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!isSelectionMode) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (onToggleLike != null) {
+                                        IconButton(
+                                            onClick = { onToggleLike(track) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                contentDescription = strings.like,
+                                                tint = if (track.isLiked) palette.accent else palette.muted,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    if (onOpenTrackActions != null) {
+                                        IconButton(
+                                            onClick = { onOpenTrackActions(track) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = "Track actions",
+                                                tint = palette.muted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -659,13 +767,36 @@ fun LibraryScreen(
     }
 
     if (showBulkDeleteConfirm) {
+        val count = selectedTracks.size
+        val (dialogTitle, dialogBody, confirmLabel) = when (selectedFilter) {
+            LibraryFilter.HISTORY -> Triple(
+                "Remove $count from history?",
+                "Selected tracks will be removed from your playback history. Your library and downloads stay intact.",
+                "Remove"
+            )
+            LibraryFilter.LIKED -> Triple(
+                "Unlike $count tracks?",
+                "Selected tracks will be removed from your Liked list.",
+                "Unlike"
+            )
+            LibraryFilter.DOWNLOADS -> Triple(
+                "Delete $count offline downloads?",
+                "Downloaded files will be removed to free storage. Tracks remain in your library and playlists.",
+                strings.delete
+            )
+            else -> Triple(
+                strings.removeTracksTitle(count),
+                strings.removeTracksMessage,
+                strings.delete
+            )
+        }
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
             containerColor = palette.surface,
-            title = { Text(strings.removeTracksTitle(selectedTracks.size), color = palette.text) },
+            title = { Text(dialogTitle, color = palette.text) },
             text = {
                 Text(
-                    text = strings.removeTracksMessage,
+                    text = dialogBody,
                     color = palette.muted
                 )
             },
@@ -677,7 +808,7 @@ fun LibraryScreen(
                         showBulkDeleteConfirm = false
                     }
                 ) {
-                    Text(strings.delete, color = palette.warn)
+                    Text(confirmLabel, color = palette.warn)
                 }
             },
             dismissButton = {
@@ -690,13 +821,16 @@ fun LibraryScreen(
 
     if (showCreateDialog) {
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = {
+                showCreateDialog = false
+                playlistName = ""
+            },
             containerColor = palette.surface,
             title = { Text("New playlist", color = palette.text) },
             text = {
                 OutlinedTextField(
                     value = playlistName,
-                    onValueChange = { playlistName = it },
+                    onValueChange = { playlistName = it.take(MAX_PLAYLIST_NAME_LEN) },
                     placeholder = { Text("Playlist name") },
                     singleLine = true
                 )

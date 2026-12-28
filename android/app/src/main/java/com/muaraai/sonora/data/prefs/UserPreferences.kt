@@ -158,14 +158,32 @@ class UserPreferences(private val context: Context) {
         context.sonoraDataStore.edit { it[Keys.LIBRARY_VIEW_MODE] = mode.name }
     }
 
-    suspend fun togglePinnedPlaylist(playlistId: Long) {
+    suspend fun togglePinnedPlaylist(playlistId: Long): Long? {
+        var evictedId: Long? = null
         context.sonoraDataStore.edit { prefs ->
             val current = prefs[Keys.PINNED_PLAYLIST_IDS]
                 .orEmpty()
                 .split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
+                .distinct()
+            if (!current.contains(playlistId) && current.size >= PinnedPlaylistRules.MAX_PINNED) {
+                evictedId = current.lastOrNull()
+            }
             val updated = PinnedPlaylistRules.togglePin(current, playlistId)
             prefs[Keys.PINNED_PLAYLIST_IDS] = updated.joinToString(",")
+        }
+        return evictedId
+    }
+
+    suspend fun removePinnedPlaylist(playlistId: Long) {
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_PLAYLIST_IDS]
+                .orEmpty()
+                .split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+            if (current.contains(playlistId)) {
+                prefs[Keys.PINNED_PLAYLIST_IDS] = current.filterNot { it == playlistId }.joinToString(",")
+            }
         }
     }
 
@@ -222,6 +240,18 @@ class UserPreferences(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
             prefs[Keys.SEARCH_HISTORY] = (listOf(clean) + current).take(10).joinToString("\n")
+        }
+    }
+
+    suspend fun removeSearchHistoryItem(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        context.sonoraDataStore.edit { prefs ->
+            val current = prefs[Keys.SEARCH_HISTORY].orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            prefs[Keys.SEARCH_HISTORY] = current.joinToString("\n")
         }
     }
 

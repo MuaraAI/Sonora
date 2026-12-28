@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,9 @@ fun ArtistDetailScreen(
     onOpenTrackActions: (Track) -> Unit,
     onPlayAll: (List<Track>) -> Unit,
     onShufflePlay: (List<Track>) -> Unit,
+    errorMessage: String? = null,
+    onRetry: (() -> Unit)? = null,
+    onDownloadTrack: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -156,12 +160,21 @@ fun ArtistDetailScreen(
             items(6) { TrackRowSkeleton() }
         } else if (tracks.isEmpty()) {
             item {
-                Text(
-                    text = "No tracks found for $artistName.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.muted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = errorMessage ?: "No tracks found for $artistName.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
+                    if (errorMessage != null && onRetry != null) {
+                        TextButton(onClick = onRetry) {
+                            Text("Retry", color = palette.accent)
+                        }
+                    }
+                }
             }
         } else {
             items(tracks, key = { it.id }) { track ->
@@ -170,6 +183,7 @@ fun ArtistDetailScreen(
                     isPlaying = track.id == currentTrackId,
                     onClick = { onPlayTrack(track, tracks) },
                     onPlayNext = { onPlayNext(track) },
+                    onDownloadClick = onDownloadTrack?.let { fn -> { fn(track) } },
                     onToggleLike = { onToggleLike(track) },
                     onLongClick = { onOpenTrackActions(track) }
                 )
