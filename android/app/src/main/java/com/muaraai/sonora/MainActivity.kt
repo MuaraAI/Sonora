@@ -506,6 +506,14 @@ private fun SonoraRoot(
     val palette = SonoraTheme.colors
     val strings = SonoraTheme.strings
 
+    LaunchedEffect(playbackState.currentTrack) {
+        if (playbackState.currentTrack == null) {
+            showNowPlaying = false
+            showLyrics = false
+            showQueue = false
+        }
+    }
+
     LaunchedEffect(allDownloadStates) {
         val currentActive = allDownloadStates.filterValues { it.isActive }.keys
         val finishedIds = previousActiveDownloadIds - currentActive
@@ -517,6 +525,9 @@ private fun SonoraRoot(
             when (done.state) {
                 WorkInfo.State.SUCCEEDED -> {
                     downloadedBytes = container.downloadRepository.totalDownloadedBytes()
+                    container.trackRepository.getById(id)?.let { updated ->
+                        container.playbackController.notifyTrackUpdated(updated)
+                    }
                     snackbarHostState.showSnackbar(strings.downloadComplete(title))
                 }
                 WorkInfo.State.FAILED -> {
@@ -811,6 +822,7 @@ private fun SonoraRoot(
                         onClearDownloads = {
                             scope.launch {
                                 container.downloadRepository.clearAllDownloads()
+                                container.playbackController.notifyDownloadsCleared()
                                 downloadedBytes = container.downloadRepository.totalDownloadedBytes()
                                 snackbarHostState.showSnackbar("Cleared offline downloads")
                             }
@@ -1030,7 +1042,10 @@ private fun SonoraRoot(
                                             val ids = items.map { it.id }
                                             when (filter) {
                                                 LibraryFilter.DOWNLOADS -> {
-                                                    ids.forEach { container.downloadRepository.deleteDownload(it) }
+                                                    ids.forEach {
+                                                        container.downloadRepository.deleteDownload(it)
+                                                        container.playbackController.notifyDownloadRemoved(it)
+                                                    }
                                                 }
                                                 LibraryFilter.HISTORY -> {
                                                     container.trackRepository.removeFromHistory(ids)
@@ -1042,8 +1057,12 @@ private fun SonoraRoot(
                                                     }
                                                 }
                                                 else -> {
-                                                    items.filter { it.isDownloaded }.forEach {
-                                                        container.downloadRepository.deleteDownload(it.id)
+                                                    items.forEach {
+                                                        container.downloadRepository.cancel(it.id)
+                                                        if (it.isDownloaded) {
+                                                            container.downloadRepository.deleteDownload(it.id)
+                                                            container.playbackController.notifyDownloadRemoved(it.id)
+                                                        }
                                                     }
                                                     container.trackRepository.deleteTracksByIds(ids)
                                                 }
@@ -1205,8 +1224,10 @@ private fun SonoraRoot(
             },
             onDeleteFromLibrary = { t ->
                 scope.launch {
+                    container.downloadRepository.cancel(t.id)
                     if (t.isDownloaded) {
                         container.downloadRepository.deleteDownload(t.id)
+                        container.playbackController.notifyDownloadRemoved(t.id)
                     }
                     container.trackRepository.deleteTracksByIds(listOf(t.id))
                     downloadedBytes = container.downloadRepository.totalDownloadedBytes()

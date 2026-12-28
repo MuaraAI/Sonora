@@ -30,7 +30,16 @@ class DownloadWorker(
         val quality = runCatching { appContainer.userPreferences.prefsFlow.first().audioQuality }
             .getOrDefault(com.muaraai.sonora.data.prefs.AudioQuality.MEDIUM)
         val extracted = YouTubeClient.extractAudio(videoId, quality).getOrElse { err ->
-            return@withContext Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Extract failed")))
+            if (err is CancellationException) throw err
+            val msg = err.message.orEmpty()
+            val transient = msg.contains("HTTP 429") || msg.contains("HTTP 5") ||
+                msg.contains("timed out", ignoreCase = true) ||
+                msg.contains("cooldown", ignoreCase = true)
+            return@withContext if (transient && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                Result.retry()
+            } else {
+                Result.failure(workDataOf(KEY_ERROR to msg.ifBlank { "Extract failed" }))
+            }
         }
 
         val downloadsDir = File(applicationContext.filesDir, "downloads").apply { mkdirs() }
@@ -39,10 +48,18 @@ class DownloadWorker(
             return@withContext Result.failure(workDataOf(KEY_ERROR to "Invalid download path"))
         }
         val part = DownloadFileHelper.partFile(target)
+        val partMeta = File(part.parentFile, "${part.name}.meta")
+        val savedMeta = if (partMeta.exists()) runCatching { partMeta.readText() }.getOrNull().orEmpty() else ""
+        val savedQuality = savedMeta.substringBefore('|', "")
+        if (part.exists() && savedQuality.isNotEmpty() && savedQuality != quality.name) {
+            DownloadFileHelper.cleanupPart(part)
+            partMeta.delete()
+        }
 
+        var conn: HttpURLConnection? = null
         try {
             val existingBytes = if (part.exists()) part.length() else 0L
-            val conn = openValidatedConnection(
+            conn = openValidatedConnection(
                 initialUrl = extracted.streamUrl,
                 headers = MedioraBridge.sanitizeHeaders(extracted.headers),
                 rangeStart = existingBytes
@@ -51,22 +68,39 @@ class DownloadWorker(
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 conn.disconnect()
-                return@withContext Result.failure(workDataOf(KEY_ERROR to "HTTP $code"))
+                val transient = code == 429 || code in 500..599
+                return@withContext if (transient && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                    Result.retry()
+                } else {
+                    Result.failure(workDataOf(KEY_ERROR to "HTTP $code"))
+                }
             }
 
             val contentRange = conn.getHeaderField("Content-Range").orEmpty()
+            val etag = conn.getHeaderField("ETag").orEmpty()
+            val savedEtag = savedMeta.split('|').getOrNull(2).orEmpty()
+            val etagCompatible = savedEtag.isEmpty() || etag.isEmpty() || savedEtag == etag
             val validResume = code == HttpURLConnection.HTTP_PARTIAL &&
                 existingBytes > 0L &&
-                contentRange.startsWith("bytes $existingBytes-")
+                contentRange.startsWith("bytes $existingBytes-") &&
+                etagCompatible
             val contentLength = conn.contentLengthLong.coerceAtLeast(0L)
             val totalExpected = if (validResume) existingBytes + contentLength else contentLength
             var downloaded = if (validResume) existingBytes else 0L
 
+            if (!validResume && part.exists()) {
+                DownloadFileHelper.cleanupPart(part)
+                partMeta.delete()
+            }
+
             if (totalExpected > MAX_DOWNLOAD_BYTES) {
                 conn.disconnect()
                 DownloadFileHelper.cleanupPart(part)
+                partMeta.delete()
                 return@withContext Result.failure(workDataOf(KEY_ERROR to "Audio file exceeds size limit"))
             }
+
+            runCatching { partMeta.writeText("${quality.name}|$totalExpected|$etag") }
 
             conn.inputStream.use { input ->
                 FileOutputStream(part, validResume).use { output ->
@@ -76,6 +110,7 @@ class DownloadWorker(
                         if (isStopped) {
                             conn.disconnect()
                             DownloadFileHelper.cleanupPart(part)
+                            partMeta.delete()
                             return@withContext Result.failure(workDataOf(KEY_ERROR to "Cancelled"))
                         }
                         val read = input.read(buffer)
@@ -84,6 +119,7 @@ class DownloadWorker(
                         if (downloaded > MAX_DOWNLOAD_BYTES) {
                             conn.disconnect()
                             DownloadFileHelper.cleanupPart(part)
+                            partMeta.delete()
                             return@withContext Result.failure(workDataOf(KEY_ERROR to "Audio file exceeds size limit"))
                         }
                         output.write(buffer, 0, read)
@@ -98,11 +134,22 @@ class DownloadWorker(
                     output.flush()
                 }
             }
-            conn.disconnect()
+
+            if (totalExpected > 0L && downloaded != totalExpected) {
+                return@withContext if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                    Result.retry()
+                } else {
+                    DownloadFileHelper.cleanupPart(part)
+                    partMeta.delete()
+                    Result.failure(workDataOf(KEY_ERROR to "Incomplete download ($downloaded/$totalExpected)"))
+                }
+            }
 
             if (!DownloadFileHelper.finalizeAtomic(part, target)) {
+                partMeta.delete()
                 return@withContext Result.failure(workDataOf(KEY_ERROR to "Empty downloaded file"))
             }
+            partMeta.delete()
 
             val db = appContainer.database
             db.trackDao().updateDownloadPath(
@@ -119,7 +166,13 @@ class DownloadWorker(
             throw ce
         } catch (t: Throwable) {
             // Keep .part file on transient IO failure so resume can continue; caller can cancel to wipe.
-            Result.failure(workDataOf(KEY_ERROR to (t.message ?: "Download failed")))
+            if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                Result.retry()
+            } else {
+                Result.failure(workDataOf(KEY_ERROR to (t.message ?: "Download failed")))
+            }
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -161,6 +214,7 @@ class DownloadWorker(
 
     companion object {
         private const val MAX_DOWNLOAD_BYTES = 200L * 1024L * 1024L
+        private const val MAX_RETRY_ATTEMPTS = 3
         const val KEY_TRACK_ID = "track_id"
         const val KEY_PROGRESS = "progress"
         const val KEY_OUTPUT_PATH = "output_path"

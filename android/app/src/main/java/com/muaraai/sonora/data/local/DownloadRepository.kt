@@ -63,7 +63,26 @@ class DownloadRepository(
     }
 
     suspend fun enqueue(track: Track) = withContext(Dispatchers.IO) {
-        trackDao.upsert(track.toEntity())
+        val existing = trackDao.getById(track.id)
+        val merged = if (existing != null) {
+            track.toEntity(addedAt = existing.addedAt).copy(
+                title = if (existing.hasCustomMetadata) existing.title else track.title,
+                artist = if (existing.hasCustomMetadata) existing.artist else track.artist,
+                album = if (existing.hasCustomMetadata) existing.album else (track.album ?: existing.album),
+                artworkUri = if (existing.hasCustomMetadata) existing.artworkUri else (
+                    track.artworkUri?.takeIf { it.isNotBlank() } ?: existing.artworkUri
+                ),
+                localUri = track.localUri?.takeIf { it.isNotBlank() } ?: existing.localUri,
+                downloadedPath = existing.downloadedPath ?: track.downloadedPath,
+                mimeType = existing.mimeType ?: track.mimeType,
+                isLiked = existing.isLiked || track.isLiked,
+                likedAt = existing.likedAt ?: track.likedAt,
+                hasCustomMetadata = existing.hasCustomMetadata
+            )
+        } else {
+            track.toEntity()
+        }
+        trackDao.upsert(merged)
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.KEY_TRACK_ID to track.id))
             .setConstraints(
@@ -77,7 +96,7 @@ class DownloadRepository(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             uniqueNameFor(track.id),
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.REPLACE,
             request
         )
     }
@@ -86,14 +105,21 @@ class DownloadRepository(
         WorkManager.getInstance(context).cancelUniqueWork(uniqueNameFor(trackId))
     }
 
+    fun cancelAll() {
+        WorkManager.getInstance(context).cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
+    }
+
     suspend fun deleteDownload(trackId: String) = withContext(Dispatchers.IO) {
+        cancel(trackId)
         val existing = trackDao.getById(trackId)
         val path = existing?.downloadedPath
         if (!path.isNullOrBlank()) {
             val file = File(path)
             if (DownloadFileHelper.isInsideDirectory(file, downloadsDir)) {
                 if (file.exists()) file.delete()
-                DownloadFileHelper.cleanupPart(DownloadFileHelper.partFile(file))
+                val part = DownloadFileHelper.partFile(file)
+                DownloadFileHelper.cleanupPart(part)
+                File(part.parentFile, "${part.name}.meta").delete()
             }
         }
         trackDao.updateDownloadPath(trackId, null, null)
@@ -104,6 +130,7 @@ class DownloadRepository(
     }
 
     suspend fun clearAllDownloads() = withContext(Dispatchers.IO) {
+        cancelAll()
         if (downloadsDir.exists()) {
             downloadsDir.listFiles()?.forEach { file ->
                 if (DownloadFileHelper.isInsideDirectory(file, downloadsDir)) {

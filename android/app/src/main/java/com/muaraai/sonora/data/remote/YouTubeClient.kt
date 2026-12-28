@@ -5,6 +5,7 @@ import com.muaraai.sonora.data.native.ExtractedAudio
 import com.muaraai.sonora.data.native.MedioraBridge
 import com.muaraai.sonora.data.native.YouTubeSearchItem
 import com.muaraai.sonora.data.prefs.AudioQuality
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,8 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -145,21 +148,54 @@ object YouTubeClient {
     @Volatile
     private var lastVisitorFetchFailAtMs: Long = 0L
 
+    @Volatile
+    private var extractionCooldownUntilMs: Long = 0L
+
+    @Volatile
+    private var extractionCooldownCount: Int = 0
+
+    @Volatile
+    private var serverClockOffsetMs: Long = 0L
+
+    private val clientFailUntilMs = ConcurrentHashMap<String, Long>()
+    private val clientFailCounts = ConcurrentHashMap<String, Int>()
+    private const val CLIENT_COOLDOWN_MS = 5 * 60 * 1000L
+
     private val visitorLock = Any()
     private val visitorRegex = Regex("\"visitorData\":\"([^\"]+)\"")
+
+    private fun currentLocaleHl(): String {
+        val lang = Locale.getDefault().language
+        return lang.takeIf { it.length in 2..3 && it.all(Char::isLetter) }?.lowercase() ?: "en"
+    }
+
+    private fun currentLocaleGl(): String {
+        val country = Locale.getDefault().country
+        return country.takeIf { it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: "US"
+    }
+
+    fun parseStreamExpiryMs(streamUrl: String): Long? {
+        val match = Regex("[?&]expire=(\\d+)").find(streamUrl) ?: return null
+        val epochSec = match.groupValues[1].toLongOrNull() ?: return null
+        return epochSec * 1000L - serverClockOffsetMs
+    }
 
     suspend fun search(query: String, limit: Int = 15): Result<List<YouTubeSearchItem>> =
         withContext(Dispatchers.IO) {
             val clean = query.trim()
             if (clean.isEmpty()) return@withContext Result.success(emptyList())
             coroutineContext.ensureActive()
-            runCatching {
+            try {
                 val encoded = URLEncoder.encode(clean, "UTF-8")
                 val url = "https://www.youtube.com/results?search_query=$encoded"
                 val html = fetchSearchHtml(url)
                 captureVisitorData(html)
                 coroutineContext.ensureActive()
-                parseSearchResultsFromHtml(html, limit.coerceIn(1, 30))
+                Result.success(parseSearchResultsFromHtml(html, limit.coerceIn(1, 30)))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
         }
 
@@ -171,19 +207,56 @@ object YouTubeClient {
             val videoId = extractVideoId(videoIdOrUrl)
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid YouTube ID or URL"))
 
+            val now = System.currentTimeMillis()
+            val cooldownRemaining = extractionCooldownUntilMs - now
+            if (cooldownRemaining > 0L) {
+                val sec = ((cooldownRemaining + 999L) / 1000L).coerceAtLeast(1L)
+                return@withContext Result.failure(
+                    IllegalStateException("YouTube cooldown active (${sec}s remaining)")
+                )
+            }
+
             val visitorData = ensureVisitorData()
+            val orderedClients = PLAYER_CLIENTS.sortedBy { spec ->
+                val failUntil = clientFailUntilMs[spec.name] ?: 0L
+                if (failUntil > now) 1 else 0
+            }
             var lastError: Throwable? = null
-            for (spec in PLAYER_CLIENTS) {
+            var hitRateLimitOrBlock = false
+            for (spec in orderedClients) {
                 coroutineContext.ensureActive()
-                val attempt = runCatching {
-                    fetchInnerTubeAudio(videoId, spec, visitorData, quality)
-                }
-                attempt.onSuccess { audio ->
+                try {
+                    val audio = fetchInnerTubeAudio(videoId, spec, visitorData, quality)
+                    clientFailCounts.remove(spec.name)
+                    clientFailUntilMs.remove(spec.name)
+                    extractionCooldownCount = 0
+                    extractionCooldownUntilMs = 0L
                     return@withContext Result.success(audio)
-                }.onFailure { err ->
-                    runCatching { Log.w(TAG, "${spec.name} failed for $videoId: ${err.message}") }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (err: Throwable) {
+                    val msg = err.message.orEmpty()
+                    val isRateOrBlock = msg.contains("HTTP 429") ||
+                        (msg.contains("HTTP 403") && msg.contains("automated", ignoreCase = true))
+                    if (isRateOrBlock) {
+                        hitRateLimitOrBlock = true
+                    }
+                    if (msg.contains("HTTP 403") || msg.contains("HTTP 5")) {
+                        val count = (clientFailCounts[spec.name] ?: 0) + 1
+                        clientFailCounts[spec.name] = count
+                        if (count >= 2) {
+                            clientFailUntilMs[spec.name] = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
+                        }
+                    }
+                    runCatching { Log.w(TAG, "${spec.name} failed for $videoId: $msg") }
                     lastError = err
                 }
+            }
+            if (hitRateLimitOrBlock) {
+                val nextCount = (extractionCooldownCount + 1).coerceAtMost(2)
+                extractionCooldownCount = nextCount
+                val cooldownMs = if (nextCount == 1) 30_000L else 60_000L
+                extractionCooldownUntilMs = System.currentTimeMillis() + cooldownMs
             }
             Result.failure(lastError ?: IllegalStateException("No audio stream available"))
         }
@@ -228,6 +301,10 @@ object YouTubeClient {
         return try {
             conn.connect()
             val code = conn.responseCode
+            val serverDateMs = conn.date
+            if (serverDateMs > 0L) {
+                serverClockOffsetMs = serverDateMs - System.currentTimeMillis()
+            }
             if (code != HttpURLConnection.HTTP_OK) {
                 error("YouTube search failed (HTTP $code)")
             }
@@ -249,8 +326,8 @@ object YouTubeClient {
                 putJsonObject("client") {
                     put("clientName", spec.name)
                     put("clientVersion", spec.version)
-                    put("hl", "en")
-                    put("gl", "US")
+                    put("hl", currentLocaleHl())
+                    put("gl", currentLocaleGl())
                     if (visitorData.isNotEmpty()) {
                         put("visitorData", visitorData)
                     }
@@ -290,6 +367,10 @@ object YouTubeClient {
                 writer.flush()
             }
             val code = conn.responseCode
+            val serverDateMs = conn.date
+            if (serverDateMs > 0L) {
+                serverClockOffsetMs = serverDateMs - System.currentTimeMillis()
+            }
             if (code != HttpURLConnection.HTTP_OK) {
                 val errBody = runCatching {
                     conn.errorStream?.use { stream ->
@@ -373,7 +454,6 @@ object YouTubeClient {
         val bitrate = chosen["averageBitrate"]?.jsonPrimitive?.longOrNull
             ?: chosen["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L
         val formatId = chosen["itag"]?.jsonPrimitive?.content.orEmpty()
-        probeStreamUrl(streamUrl, spec.userAgent)
         runCatching { Log.i(TAG, "Stream OK via ${spec.name} for $videoId (itag=$formatId)") }
 
         return ExtractedAudio(
@@ -446,41 +526,6 @@ object YouTubeClient {
             snapshot?.let(::saveAvatarCache)
         }
         return results
-    }
-
-    private fun probeStreamUrl(streamUrl: String, userAgent: String) {
-        var currentUrl = streamUrl
-        var hops = 0
-        while (hops <= 5) {
-            if (!MedioraBridge.isAllowedStreamUrl(currentUrl)) {
-                error("Blocked unexpected stream redirect")
-            }
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                connectTimeout = 8_000
-                readTimeout = 8_000
-                setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("Range", "bytes=0-0")
-            }
-            try {
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location").orEmpty()
-                    if (loc.isBlank()) error("Empty stream redirect")
-                    currentUrl = URL(URL(currentUrl), loc).toString()
-                    hops++
-                    continue
-                }
-                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                    error("Stream probe HTTP $code")
-                }
-                return
-            } finally {
-                conn.disconnect()
-            }
-        }
-        error("Too many stream redirects")
     }
 
     private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {
