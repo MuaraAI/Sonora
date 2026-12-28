@@ -133,18 +133,27 @@ fun SonoraSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
-    destructive: Boolean = false
+    destructive: Boolean = false,
+    enabled: Boolean = true
 ) {
     val palette = SonoraTheme.colors
-    val fg = if (destructive) palette.warn else palette.text
-    val borderColor = if (destructive) palette.warn.copy(alpha = 0.6f) else palette.borderStrong
+    val fg = when {
+        !enabled -> palette.muted
+        destructive -> palette.warn
+        else -> palette.text
+    }
+    val borderColor = when {
+        !enabled -> palette.border
+        destructive -> palette.warn.copy(alpha = 0.6f)
+        else -> palette.borderStrong
+    }
     Row(
         modifier = modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(palette.surfaceAlt)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)

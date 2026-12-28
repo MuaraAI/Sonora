@@ -315,8 +315,21 @@ object ShareCardRenderer {
             textSize = if (isSquare) 28f else 34f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("Top $maxTracks tracks", iconLeft, rowY, sectionPaint)
+        val sectionLabel = when (shownTracks.size) {
+            0 -> "Listening summary"
+            1 -> "Top track"
+            else -> "Top ${shownTracks.size} tracks"
+        }
+        canvas.drawText(sectionLabel, iconLeft, rowY, sectionPaint)
         rowY += if (isSquare) 42f else 56f
+        if (shownTracks.isEmpty()) {
+            val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_MUTED
+                textSize = if (isSquare) 24f else 28f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            canvas.drawText("No listening history yet for this period.", iconLeft, rowY + 12f, emptyPaint)
+        }
 
         val isCompact = isSquare && maxTracks >= 5
         val subOffset = if (isCompact) 26f else 34f
@@ -636,10 +649,7 @@ object ShareCardRenderer {
         }
         canvas.drawText("sonora", left + 84f, top + 46f, brandPaint)
 
-        // Subtle accent quote bar
-        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
-        canvas.drawRoundRect(RectF(left, 360f, left + 8f, 640f), 4f, 4f, barPaint)
-
+        val cleanQuote = quoteText.trim()
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 54f
@@ -647,10 +657,14 @@ object ShareCardRenderer {
         }
         val maxWidth = (w - margin * 2 - 164f).toInt().coerceAtLeast(400)
         val layout = android.text.StaticLayout.Builder
-            .obtain(quoteText.trim().take(240), 0, quoteText.trim().take(240).length, quotePaint, maxWidth)
+            .obtain(cleanQuote, 0, cleanQuote.length, quotePaint, maxWidth)
             .setMaxLines(6)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
+        // Subtle accent quote bar sized dynamically to the rendered quote height
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
+        val barBottom = 368f + layout.height.toFloat().coerceAtLeast(80f)
+        canvas.drawRoundRect(RectF(left, 360f, left + 8f, barBottom), 4f, 4f, barPaint)
         canvas.save()
         canvas.translate(left + 34f, 368f)
         layout.draw(canvas)

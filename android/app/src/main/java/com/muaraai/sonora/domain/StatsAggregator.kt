@@ -69,12 +69,18 @@ object StatsAggregator {
             .take(topLimit)
 
         val topArtists = filtered
-            .groupBy { it.artist.ifBlank { "Unknown Artist" } }
-            .map { (artist, items) ->
+            .groupBy { it.artist.trim().ifBlank { "Unknown Artist" }.lowercase(Locale.ROOT) }
+            .map { (_, items) ->
+                val displayArtist = items
+                    .map { it.artist.trim().ifBlank { "Unknown Artist" } }
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key ?: "Unknown Artist"
                 RankedStat(
-                    key = artist,
-                    title = artist,
-                    subtitle = "${items.size} plays",
+                    key = displayArtist,
+                    title = displayArtist,
+                    subtitle = if (items.size == 1) "1 play" else "${items.size} plays",
                     listenedMs = items.sumOf { it.listenedMs },
                     playCount = items.size
                 )
@@ -83,7 +89,13 @@ object StatsAggregator {
             .take(topLimit)
 
         val activeDates = events
-            .filter { it.listenedMs > 0L }
+            .filter { event ->
+                event.listenedMs > 0L && when (sourceFilter) {
+                    StatsSourceFilter.LOCAL -> event.source == TrackSource.LOCAL
+                    StatsSourceFilter.YOUTUBE -> event.source == TrackSource.YOUTUBE
+                    StatsSourceFilter.ALL -> true
+                }
+            }
             .map { Instant.ofEpochMilli(it.startedAtEpochMs).atZone(zoneId).toLocalDate() }
             .toSet()
 
@@ -117,6 +129,7 @@ object StatsAggregator {
     }
 
     fun formatDurationHuman(durationMs: Long): String {
+        if (durationMs in 1L..59_999L) return "<1m"
         val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
         val hours = totalMinutes / 60L
         val minutes = totalMinutes % 60L

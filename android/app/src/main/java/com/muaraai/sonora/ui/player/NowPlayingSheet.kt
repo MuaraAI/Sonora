@@ -403,7 +403,9 @@ fun NowPlayingSheet(
 
             val bufferedFraction = (state.bufferedPositionMs.toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
             val activeFraction = (shownPositionMs.coerceIn(0L, maxMs).toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
+            val hasDuration = state.durationMs > 0L
             Slider(
+                enabled = hasDuration,
                 value = shownPositionMs.coerceIn(0L, maxMs).toFloat(),
                 onValueChange = {
                     isDragging = true
@@ -415,12 +417,14 @@ fun NowPlayingSheet(
                 },
                 valueRange = 0f..maxMs.toFloat(),
                 thumb = {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(palette.text)
-                    )
+                    if (hasDuration) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(palette.text)
+                        )
+                    }
                 },
                 track = {
                     Box(

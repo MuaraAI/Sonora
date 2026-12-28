@@ -28,7 +28,8 @@ object BackupCrypto {
     const val MIN_PASSPHRASE_LEN = 6
 
     fun encrypt(plaintext: ByteArray, passphrase: String): ByteArray {
-        require(passphrase.isNotBlank() && passphrase.length >= MIN_PASSPHRASE_LEN) {
+        val clean = passphrase.trim()
+        require(clean.length >= MIN_PASSPHRASE_LEN) {
             "Passphrase must be at least $MIN_PASSPHRASE_LEN non-blank characters"
         }
         val rng = SecureRandom()

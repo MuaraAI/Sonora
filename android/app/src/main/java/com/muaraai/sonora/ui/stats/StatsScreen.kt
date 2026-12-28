@@ -525,6 +525,7 @@ fun StatsScreen(
                 ) {
                     SonoraSecondaryButton(
                         label = "Save",
+                        enabled = previewBitmap != null && !isRenderingPreview,
                         onClick = {
                             val ready = previewBitmap ?: return@SonoraSecondaryButton
                             onSaveBitmapToGallery(ready, activeFormat)
@@ -533,7 +534,7 @@ fun StatsScreen(
                     )
                     SonoraPrimaryButton(
                         label = "Share",
-                        enabled = previewBitmap != null,
+                        enabled = previewBitmap != null && !isRenderingPreview,
                         onClick = {
                             val ready = previewBitmap ?: return@SonoraPrimaryButton
                             onShareBitmap(ready, activeFormat)
