@@ -8,21 +8,21 @@
 - **Tab Library & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, dan `Playlists`. Tahan lama lagu (list atau grid) untuk masuk mode pilih banyak: tambah massal ke **Playlist**, **Suka**, atau **Hapus** aman (hanya menghapus unduhan offline, riwayat, suka, atau entri DB tanpa menyentuh file audio asli di HP).
 - **Progress download langsung**: Indikator `CircularProgressIndicator` beranimasi lengkap dengan persentase di `TrackRow`, `NowPlayingSheet`, dan `TrackActionSheet` (ketuk untuk membatalkan saat mengunduh), serta snackbar status selesai/gagal.
 - **Urutan & tampilan**: Urutkan berdasarkan `Recent`, `A-Z`, atau `Artist`, serta pilih mode `LIST` atau `GRID` (tersimpan di DataStore).
-- **Playlist**: Buat playlist lokal, sematkan hingga 4 di atas, cover auto-mosaic 2x2 otomatis dari 4 artwork lagu pertama, serta halaman detail dengan Putar (`lockToQueue` agar tidak melompat ke autoplay YouTube), Shuffle, Download all, Rename, dan Undo hapus lagu.
-- **Track action sheet**: Tahan lama atau ketuk `⋮` di baris lagu mana pun untuk Like, tambah ke playlist / buat playlist baru, Play next, Add to queue, Download offline, dan **Edit info & cover** (non-destruktif via Room v3 `hasCustomMetadata` + preview custom cover 1:1 dari `SquareImageHelper`).
-- **Animasi & skeleton**: Indikator `SonoraEqualizerIndicator` 5-bar beranimasi pada lagu aktif, skeleton pulse tenang (`SonoraSkeletonBox`, `TrackRowSkeleton`), orientasi terkunci portrait, dan warna latar Now Playing adaptif (`Palette`).
+- **Playlist**: Buat playlist lokal, sematkan hingga 4 di atas, cover auto-mosaic 2x2 dari 4 artwork unik pertama, mode atur urutan (`↑`/`↓`) tersimpan di Room v4, **ulang per lagu (`1–20×`)** dengan instant replay sebelum lanjut, serta halaman detail dengan Putar (`lockToQueue`), Shuffle, Download all, Rename, `TrackActionSheet` lengkap, dan Undo ke posisi asal.
+- **Track action sheet**: Tahan lama atau ketuk `⋮` di baris lagu mana pun untuk Like, tambah ke playlist / buat playlist baru, Play next, Add to queue, **View artist**, **Share**, Download offline / **Hapus unduhan offline**, **Edit info & cover** (non-destruktif via `hasCustomMetadata` + preview custom cover 1:1 dari `SquareImageHelper`), dan konfirmasi hapus aman (hanya tampil untuk lagu yang ada di library).
+- **Animasi & skeleton**: Indikator `SonoraEqualizerIndicator` 5-bar beranimasi pada lagu aktif, skeleton pulse tenang (`SonoraSkeletonBox`, `TrackRowSkeleton`), dukungan reduced motion (`ANIMATOR_DURATION_SCALE == 0f`), orientasi terkunci portrait, dan warna latar Now Playing adaptif (`Palette`).
 
 ## Pemutaran, Cache, dan Lirik
 
 - **Media3 ExoPlayer `MediaSessionService`** dengan pemutaran latar belakang, ikon notifikasi Sonora monokrom (`ic_stat_sonora`), audio focus, becoming-noisy handling, seek bar tipis `4dp` dengan thumb bulat `12dp`, status hint pill EN/ID di `NowPlayingSheet` (Shuffle/Repeat/Speed/Sleep), dan sleep timer (15m / 30m / 60m / Akhir lagu).
-- **Streaming YouTube**: Diambil langsung lewat `YouTubeClient.kt` (BoringSSL, rantai fallback InnerTube `VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID`).
+- **Streaming YouTube**: Pencarian lagu YouTube Music `WEB_REMIX` (cover kotak HD `=w544-h544`, filter `LIVE`, pembersihan `" - Topic"` / `" and X more"`, fallback HTML) dan related tracks Up-Next untuk autoplay; stream diambil langsung lewat `YouTubeClient.kt` (BoringSSL, rantai fallback InnerTube `VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID`) dengan `ExtractionCooldown` (429/403) dan per-client health tracking.
 - **Pilihan kualitas audio**: Pilih `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), atau `Best` (`HIGH`) di Settings.
 - **Cache streaming LRU 256 MB**: `SimpleCache` + `CacheDataSource` di `cacheDir/stream_cache` dengan garis progres buffer di `NowPlayingSheet` dan fallback aman jika gagal inisialisasi. Cache artwork Coil 3 dibatasi `12%` RAM / `32 MB` disk.
 - **Prefetch lagu berikutnya**: Menyiapkan stream lagu YouTube berikutnya di background saat progres mencapai 70%.
 - **Autoplay radio**: Toggle opsional di Settings untuk otomatis menambahkan lagu YouTube serupa saat antrean habis.
 - **Riwayat putar**: Lagu baru masuk `History` setelah minimal 1 detik benar-benar diputar.
 - **Panel Queue**: Ubah urutan, ketuk untuk lompat, hapus dengan Undo, atau kosongkan antrean; geser kanan di baris lagu untuk Play next.
-- **Lirik & Lyric Quote Card**: Lirik sinkron atau teks biasa dari LRCLIB (dengan fallback `/api/search` dan pembersihan tag noise). Ketuk baris sinkron untuk lompat ke waktu tersebut; tahan baris lirik atau ketuk Share untuk ekspor Lyric Quote Card `1080×1350`.
+- **Lirik & Lyric Quote Card**: Lirik sinkron atau teks biasa dari LRCLIB (dengan fallback `/api/search`, pembersihan tag noise, dan **cache offline di Room `cached_lyrics`**). Auto-scroll pintar berhenti saat di-drag manual dengan pill **"Jump to current"**; ketuk baris sinkron untuk lompat ke waktu tersebut; tahan baris lirik atau ketuk Share untuk ekspor Lyric Quote Card `1080×1350` lengkap dengan badge QR offline yang lebih besar & mudah di-scan.
 
 ## Audio Lokal dan Download Offline
 
@@ -39,7 +39,7 @@
 
 ## Settings, Backup, Update, dan Bahasa
 
-- **Bahasa & tema**: Pilihan bahasa English (`EN`) / Indonesia (`ID`), serta tema `Dark` (default), `Light`, dan `System`.
+- **Bahasa & tema**: Pilihan bahasa English (`EN`) / Indonesia (`ID`), serta tema `Dark` (default), **`AMOLED` (`#000000`)**, `Light`, dan `System`.
 - **Estimasi penggunaan kuota**: Mencatat estimasi kuota streaming dan unduhan dengan tombol Reset di Settings.
 - **Backup & Restore terenkripsi (`.sonora`)**: `BackupCrypto` v2 memakai PBKDF2-HMAC-SHA256 (`210.000` iterasi) + AES-256-GCM dengan header AAD 33-byte dan penghapusan key di memori (kompatibel decrypt v1 lama). Mencakup lagu, playlist, history, event dengar, preferensi, dan User ID.
 - **Auto-Update & What's New**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`. Pengguna yang upgrade akan melihat dialog **What's New** satu kali (`last_seen_version_code` di DataStore, dilewati pada instalasi baru) lengkap dengan tombol **Changelog** menuju `CHANGELOG.md` / `CHANGELOG_ID.md`.

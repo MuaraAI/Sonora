@@ -8,21 +8,21 @@
 - **Library tabs & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, and `Playlists`. Long-press any track row or grid card to enter multi-select mode for bulk **Add to playlist**, **Like**, or safe **Delete** (removes offline downloads, history, likes, or DB entries without deleting original device audio files).
 - **Live download progress**: Animated `CircularProgressIndicator` with percentage readout across `TrackRow`, `NowPlayingSheet`, and `TrackActionSheet` (tap to cancel while downloading), plus completion/failure snackbars.
 - **Sorting & views**: Sort by `Recent`, `A-Z`, or `Artist`, and switch between `LIST` and `GRID` views (persisted in DataStore).
-- **Playlists**: Create local playlists, pin up to 4 at the top, view auto-mosaic 2x2 playlist covers built from the first 4 track artworks, and open playlist detail for Play (with `lockToQueue` to prevent autoplay spillover), Shuffle, Download all, Rename, and Undo removal.
-- **Track action sheet**: Long-press or tap `⋮` on any track row for Like, Add to playlist / Create playlist & add, Play next, Add to queue, Download offline, and **Edit info & cover** (non-destructive Room v3 `hasCustomMetadata` + 1:1 custom cover preview via `SquareImageHelper`).
-- **Motion & skeletons**: Animated 5-bar `SonoraEqualizerIndicator` on active tracks, calm pulse skeletons (`SonoraSkeletonBox`, `TrackRowSkeleton`), portrait-locked layout, and `Palette`-tinted Now Playing background.
+- **Playlists**: Create local playlists, pin up to 4 at the top, view auto-mosaic 2x2 playlist covers built from the first 4 unique track artworks, toggle reorder mode (`↑`/`↓`) persisted to Room v4, set **per-track repeat counts (`1–20×`)** with instant replay before advancing, and open playlist detail for Play (`lockToQueue`), Shuffle, Download all, Rename, full `TrackActionSheet`, and exact-position Undo removal.
+- **Track action sheet**: Long-press or tap `⋮` on any track row for Like, Add to playlist / Create playlist & add, Play next, Add to queue, **View artist**, **Share**, Download offline / **Remove offline download**, **Edit info & cover** (non-destructive Room `hasCustomMetadata` + 1:1 custom cover preview via `SquareImageHelper`), and confirmed safe delete (only shown for saved library entries).
+- **Motion & skeletons**: Animated 5-bar `SonoraEqualizerIndicator` on active tracks, calm pulse skeletons (`SonoraSkeletonBox`, `TrackRowSkeleton`), reduced-motion support (`ANIMATOR_DURATION_SCALE == 0f`), portrait-locked layout, and `Palette`-tinted Now Playing background.
 
 ## Playback, Cache, and Lyrics
 
 - **Media3 ExoPlayer `MediaSessionService`** with background playback, monochrome Sonora notification icon (`ic_stat_sonora`), audio focus, becoming-noisy handling, thin `4dp` seek bar with `12dp` circular thumb, inline EN/ID status hint pill (Shuffle/Repeat/Speed/Sleep), and sleep timer (15m / 30m / 60m / End of song).
-- **YouTube streaming**: Resolved in-process via native BoringSSL `YouTubeClient.kt` (`VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID` InnerTube fallback chain).
+- **YouTube streaming**: Song-first YouTube Music `WEB_REMIX` search (square HD `=w544-h544` covers, `LIVE` filter, `" - Topic"` / `" and X more"` cleanup, HTML fallback) and Up-Next related tracks for autoplay; streams resolved in-process via native BoringSSL `YouTubeClient.kt` (`VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID` InnerTube fallback chain) with `ExtractionCooldown` (429/403) and per-client health tracking.
 - **Audio quality selector**: Choose `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), or `Best` (`HIGH`) in Settings.
 - **256 MB LRU streaming cache**: `SimpleCache` + `CacheDataSource` in `cacheDir/stream_cache` with buffered progress bar on `NowPlayingSheet` and safe fallback when unavailable. Coil 3 artwork caches are capped at `12%` RAM / `32 MB` disk.
 - **Background next-track prefetch**: Pre-resolves the next YouTube track at 70% playback progress for faster transitions.
 - **Autoplay radio**: Optional toggle in Settings to queue similar YouTube tracks when the queue ends.
 - **Playback history**: Tracks enter History only after at least 1 second of real playback.
 - **Queue sheet**: Reorder, tap-to-jump, remove with Undo, or clear the queue; swipe right on any row for Play next.
-- **Lyrics & Lyric Quote Card**: Synced or plain lyrics from LRCLIB (with `/api/search` fallback and noise-tag stripping). Tap any synced line to seek; long-press a line or tap Share to export a `1080×1350` Lyric Quote Card.
+- **Lyrics & Lyric Quote Card**: Synced or plain lyrics from LRCLIB (with `/api/search` fallback, noise-tag stripping, and **offline Room cache `cached_lyrics`**). Smart auto-scroll pauses during manual drag with a **"Jump to current"** pill; tap any synced line to seek; long-press a line or tap Share to export a `1080×1350` Lyric Quote Card with a larger scannable offline QR badge.
 
 ## Local Audio and Offline Downloads
 
@@ -39,7 +39,7 @@
 
 ## Settings, Backup, Updates, and i18n
 
-- **Language & theme**: Switch between English (`EN`) and Indonesian (`ID`), and between `Dark` (default), `Light`, and `System` themes.
+- **Language & theme**: Switch between English (`EN`) and Indonesian (`ID`), and between `Dark` (default), **`AMOLED` (`#000000`)**, `Light`, and `System` themes.
 - **Estimated data usage**: Tracks streaming and download bytes with a Reset button in Settings.
 - **Encrypted Backup & Restore (`.sonora`)**: `BackupCrypto` v2 uses PBKDF2-HMAC-SHA256 (`210,000` iterations) + AES-256-GCM with 33-byte header AAD and key zeroing (legacy v1 decrypt compatible). Covers tracks, playlists, history, listening events, preferences, and User IDs.
 - **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
