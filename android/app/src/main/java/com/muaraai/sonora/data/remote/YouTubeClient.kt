@@ -184,6 +184,21 @@ object YouTubeClient {
         withContext(Dispatchers.IO) {
             val clean = query.trim()
             if (clean.isEmpty()) return@withContext Result.success(emptyList())
+            val safeLimit = limit.coerceIn(1, 30)
+            coroutineContext.ensureActive()
+
+            // Try YouTube Music WEB_REMIX first (clean songs, HD square covers, no HTML scraping).
+            try {
+                val ytmResults = searchMusicWebRemix(clean, safeLimit)
+                if (ytmResults.isNotEmpty()) {
+                    return@withContext Result.success(ytmResults)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                runCatching { Log.w(TAG, "WEB_REMIX search fallback: ${err.message}") }
+            }
+
             coroutineContext.ensureActive()
             try {
                 val encoded = URLEncoder.encode(clean, "UTF-8")
@@ -191,13 +206,163 @@ object YouTubeClient {
                 val html = fetchSearchHtml(url)
                 captureVisitorData(html)
                 coroutineContext.ensureActive()
-                Result.success(parseSearchResultsFromHtml(html, limit.coerceIn(1, 30)))
+                Result.success(parseSearchResultsFromHtml(html, safeLimit))
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 Result.failure(t)
             }
         }
+
+    suspend fun fetchRelatedTracks(videoId: String, limit: Int = 12): Result<List<YouTubeSearchItem>> =
+        withContext(Dispatchers.IO) {
+            val cleanId = extractVideoId(videoId)
+                ?: return@withContext Result.failure(IllegalArgumentException("Invalid YouTube ID"))
+            coroutineContext.ensureActive()
+            try {
+                val body = buildJsonObject {
+                    put("videoId", cleanId)
+                    put("playlistId", "RDAMVM$cleanId")
+                    put("isAudioOnly", true)
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", "WEB_REMIX")
+                            put("clientVersion", YTM_CLIENT_VERSION)
+                            put("hl", currentLocaleHl())
+                            put("gl", currentLocaleGl())
+                        }
+                    }
+                }.toString()
+                val responseText = postWebRemix("https://music.youtube.com/youtubei/v1/next?prettyPrint=false", body)
+                Result.success(parseRelatedFromWebRemix(responseText, cleanId, limit.coerceIn(1, 25)))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+
+    private fun searchMusicWebRemix(query: String, limit: Int): List<YouTubeSearchItem> {
+        val body = buildJsonObject {
+            put("query", query)
+            put("params", YTM_SONGS_PARAMS)
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "WEB_REMIX")
+                    put("clientVersion", YTM_CLIENT_VERSION)
+                    put("hl", currentLocaleHl())
+                    put("gl", currentLocaleGl())
+                }
+            }
+        }.toString()
+        val responseText = postWebRemix("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", body)
+        return parseSearchFromWebRemix(responseText, limit)
+    }
+
+    private fun postWebRemix(url: String, body: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            instanceFollowRedirects = false
+            doOutput = true
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("User-Agent", WEB_USER_AGENT)
+            setRequestProperty("Origin", "https://music.youtube.com")
+            setRequestProperty("Referer", "https://music.youtube.com/")
+            setRequestProperty("X-YouTube-Client-Name", "67")
+            setRequestProperty("X-YouTube-Client-Version", YTM_CLIENT_VERSION)
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(body)
+                writer.flush()
+            }
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                error("WEB_REMIX HTTP $code")
+            }
+            readTextBounded(conn, MAX_INNERTUBE_JSON_BYTES)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseSearchFromWebRemix(responseText: String, limit: Int): List<YouTubeSearchItem> {
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<YouTubeSearchItem>()
+        val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
+        val blocks = responseText.split("\"musicResponsiveListItemRenderer\":")
+        for (i in 1 until blocks.size) {
+            if (results.size >= limit) break
+            val block = blocks[i]
+            val vid = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(block)?.groupValues?.getOrNull(1) ?: continue
+            if (!idRegex.matches(vid) || !seen.add(vid)) continue
+            if (block.contains("\"text\":\"LIVE\"", ignoreCase = true) && !Regex("\"\\d+:\\d+\"").containsMatchIn(block)) {
+                continue
+            }
+            val runs = Regex("\"text\":\"((?:\\\\.|[^\"\\\\])+)\"").findAll(block.take(4000))
+                .map { unescapeJsonBasic(it.groupValues[1]).trim() }
+                .filter { it.isNotEmpty() && it != "•" && it != "·" && it != "," && it != "&" }
+                .toList()
+            val title = runs.firstOrNull() ?: continue
+            val author = runs.getOrNull(1)?.removeSuffix(" - Topic")?.trim().orEmpty().ifBlank { "YouTube Music" }
+            val durText = runs.firstOrNull { Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$").matches(it) }.orEmpty()
+            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
+                .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
+            val thumb = upgradeYtmThumb(rawThumb, vid)
+            results += YouTubeSearchItem(
+                id = vid,
+                title = title,
+                author = author,
+                durationSec = parseDurationToSec(durText),
+                thumbnailUrl = thumb
+            )
+        }
+        return results
+    }
+
+    private fun parseRelatedFromWebRemix(responseText: String, seedId: String, limit: Int): List<YouTubeSearchItem> {
+        val seen = mutableSetOf(seedId)
+        val results = mutableListOf<YouTubeSearchItem>()
+        val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
+        val blocks = responseText.split("\"playlistPanelVideoRenderer\":")
+        for (i in 1 until blocks.size) {
+            if (results.size >= limit) break
+            val block = blocks[i]
+            val vid = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(block)?.groupValues?.getOrNull(1) ?: continue
+            if (!idRegex.matches(vid) || !seen.add(vid)) continue
+            val title = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
+                .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)?.trim() ?: continue
+            val author = Regex("\"shortBylineText\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
+                .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
+                ?.removeSuffix(" - Topic")?.trim().orEmpty().ifBlank { "YouTube Music" }
+            val durText = Regex("\"lengthText\":\\{\"runs\":\\[\\{\"text\":\"([0-9:]+)\"")
+                .find(block)?.groupValues?.getOrNull(1).orEmpty()
+            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
+                .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
+            val thumb = upgradeYtmThumb(rawThumb, vid)
+            results += YouTubeSearchItem(
+                id = vid,
+                title = title,
+                author = author,
+                durationSec = parseDurationToSec(durText),
+                thumbnailUrl = thumb
+            )
+        }
+        return results
+    }
+
+    private fun upgradeYtmThumb(rawUrl: String?, videoId: String): String {
+        if (!rawUrl.isNullOrBlank()) {
+            val upgraded = rawUrl.replace(Regex("=w\\d+-h\\d+[^\"&]*"), "=w544-h544-l90-rj")
+            if (upgraded.startsWith("https://")) return upgraded
+        }
+        return "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+    }
+
+    private const val YTM_CLIENT_VERSION = "1.20250101.01.00"
+    private const val YTM_SONGS_PARAMS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
 
     suspend fun extractAudio(
         videoIdOrUrl: String,
