@@ -64,7 +64,15 @@ class PlaybackController(
     private var resolveJob: Job? = null
     private var lastRemovedTrack: Triple<Int, Track, Int>? = null
     private var retriedExpiryForTrackId: String? = null
+    private var fallbackToStreamForTrackId: String? = null
+    private var recoveryRefreshCount: Int = 0
+    private var consecutiveAutoSkips: Int = 0
+    private var healthyProgressMs: Long = 0L
     private var networkRetryCount: Int = 0
+    private var playWhenResolved: Boolean = true
+    private var isResolving: Boolean = false
+    private var lastWatchdogPosMs: Long = -1L
+    private var stallSinceMs: Long = 0L
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
     private var isPlaylistQueue = false
@@ -88,6 +96,10 @@ class PlaybackController(
             runCatching { future.get() }.onSuccess { controller ->
                 mediaController = controller
                 controller.addListener(playerListener)
+                val speed = _state.value.playbackSpeed
+                if (speed != 1.0f) {
+                    controller.setPlaybackSpeed(speed)
+                }
                 startProgressTicker()
             }.onFailure {
                 _state.update { it.copy(errorMessage = "Could not connect to playback service") }
@@ -153,27 +165,56 @@ class PlaybackController(
             val isExpiredUrl = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
             val isNetworkDrop = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
+            if (current != null &&
+                current.source == TrackSource.YOUTUBE &&
+                current.isDownloaded &&
+                fallbackToStreamForTrackId != current.id
+            ) {
+                val resumePos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+                fallbackToStreamForTrackId = current.id
+                launchResolve(current, resumePositionMs = resumePos)
+                return
+            }
+
             if (current != null &&
                 current.source == TrackSource.YOUTUBE &&
                 !current.isDownloaded &&
                 isExpiredUrl &&
-                retriedExpiryForTrackId != current.id
+                recoveryRefreshCount < MAX_RECOVERY_REFRESHES
             ) {
+                recoveryRefreshCount += 1
                 retriedExpiryForTrackId = current.id
-                launchResolve(current)
+                val resumePos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                launchResolve(current, resumePositionMs = resumePos)
                 return
             }
             if (current != null && isNetworkDrop && networkRetryCount < 2) {
                 networkRetryCount += 1
                 val delayMs = 1200L * networkRetryCount
+                val resumePos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 resolveJob?.cancel()
                 resolveJob = scope.launch {
                     delay(delayMs)
                     if (queueManager.currentTrack?.id != current.id) return@launch
-                    resolveAndPlay(current)
+                    resolveAndPlay(current, resumePositionMs = resumePos)
                 }
                 return
             }
+
+            if (current != null && consecutiveAutoSkips < MAX_CONSECUTIVE_AUTO_SKIPS) {
+                val next = queueManager.next(autoAdvance = true)
+                if (next != null && next.id != current.id) {
+                    consecutiveAutoSkips += 1
+                    retriedExpiryForTrackId = null
+                    networkRetryCount = 0
+                    recoveryRefreshCount = 0
+                    syncQueueState()
+                    launchResolve(next)
+                    return
+                }
+            }
+
             _state.update {
                 it.copy(
                     isPlaying = false,
@@ -219,18 +260,47 @@ class PlaybackController(
         }
     }
 
+    fun notifyDownloadsCleared() {
+        fallbackToStreamForTrackId = null
+        _state.update { cur ->
+            val updatedCurrent = cur.currentTrack?.copy(downloadedPath = null, mimeType = null)
+            val updatedQueue = cur.queue.map { t -> t.copy(downloadedPath = null, mimeType = null) }
+            cur.copy(currentTrack = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
+    fun notifyDownloadRemoved(trackId: String) {
+        if (fallbackToStreamForTrackId == trackId) fallbackToStreamForTrackId = null
+        _state.update { cur ->
+            val updatedCurrent = if (cur.currentTrack?.id == trackId) {
+                cur.currentTrack.copy(downloadedPath = null, mimeType = null)
+            } else {
+                cur.currentTrack
+            }
+            val updatedQueue = cur.queue.map { t ->
+                if (t.id == trackId) t.copy(downloadedPath = null, mimeType = null) else t
+            }
+            cur.copy(currentTrack = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
     fun playTrack(
         track: Track,
         queue: List<Track> = listOf(track),
-        lockToQueue: Boolean = false
+        lockToQueue: Boolean = false,
+        startIndex: Int? = null
     ) {
-        val startIndex = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val resolvedIndex = if (startIndex != null && startIndex in queue.indices) {
+            startIndex
+        } else {
+            queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        }
         queueGeneration++
         isPlaylistQueue = lockToQueue
         lastRemovedTrack = null
-        queueManager.setQueue(queue, startIndex)
-        retriedExpiryForTrackId = null
-        networkRetryCount = 0
+        queueManager.setQueue(queue, resolvedIndex)
+        resetRecoveryCounters()
+        playWhenResolved = true
         syncQueueState()
         launchResolve(track)
     }
@@ -239,8 +309,8 @@ class PlaybackController(
         val track = queueManager.skipToIndex(index) ?: return
         queueGeneration++
         lastRemovedTrack = null
-        retriedExpiryForTrackId = null
-        networkRetryCount = 0
+        resetRecoveryCounters()
+        playWhenResolved = true
         syncQueueState()
         launchResolve(track)
     }
@@ -266,14 +336,24 @@ class PlaybackController(
         syncQueueState()
         if (removingCurrent) {
             queueGeneration++
+            resolveJob?.cancel()
+            mediaController?.stop()
+            mediaController?.clearMediaItems()
             val replacement = queueManager.currentTrack
             if (replacement == null) {
                 flushSession()
-                mediaController?.stop()
-                _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = 0L) }
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        positionMs = 0L,
+                        bufferedPositionMs = 0L,
+                        durationMs = 0L
+                    )
+                }
             } else {
-                retriedExpiryForTrackId = null
-                networkRetryCount = 0
+                resetRecoveryCounters()
+                playWhenResolved = true
                 launchResolve(replacement)
             }
         }
@@ -366,13 +446,24 @@ class PlaybackController(
     }
 
     fun togglePlayPause() {
+        val current = queueManager.currentTrack
+        if (isResolving) {
+            playWhenResolved = !playWhenResolved
+            _state.update { it.copy(isPlaying = playWhenResolved) }
+            return
+        }
         val controller = mediaController ?: return
+        if (current != null && controller.currentMediaItem?.mediaId != current.id) {
+            playWhenResolved = true
+            launchResolve(current)
+            return
+        }
         if (controller.isPlaying) {
             controller.pause()
         } else {
             if (controller.playbackState == Player.STATE_ENDED) {
-                queueManager.currentTrack?.let { current ->
-                    sessionTracker.onTrackStarted(current, isPlaying = false)
+                current?.let {
+                    sessionTracker.onTrackStarted(it, isPlaying = false)
                 }
                 controller.seekTo(0L)
             }
@@ -388,26 +479,27 @@ class PlaybackController(
     fun skipNext() {
         val next = queueManager.next() ?: return
         queueGeneration++
-        retriedExpiryForTrackId = null
-        networkRetryCount = 0
+        resetRecoveryCounters()
+        playWhenResolved = true
         syncQueueState()
         launchResolve(next)
     }
 
     fun skipPrevious() {
         val controller = mediaController
-        if (controller != null && controller.currentPosition > 3500L) {
+        val wasResolving = isResolving || resolveJob?.isActive == true
+        if (!wasResolving && controller != null && controller.currentPosition > 3500L) {
             seekTo(0L)
             return
         }
         val prev = queueManager.previous()
         if (prev == null) {
-            seekTo(0L)
+            if (!wasResolving) seekTo(0L)
             return
         }
         queueGeneration++
-        retriedExpiryForTrackId = null
-        networkRetryCount = 0
+        resetRecoveryCounters()
+        playWhenResolved = true
         syncQueueState()
         launchResolve(prev)
     }
@@ -444,7 +536,7 @@ class PlaybackController(
     }
 
     fun release() {
-        flushSession()
+        flushSession(detached = true)
         resolveJob?.cancel()
         sleepTimerJob?.cancel()
         progressJob?.cancel()
@@ -455,9 +547,19 @@ class PlaybackController(
         scope.cancel()
     }
 
-    private fun launchResolve(track: Track) {
+    private fun resetRecoveryCounters() {
+        retriedExpiryForTrackId = null
+        fallbackToStreamForTrackId = null
+        recoveryRefreshCount = 0
+        networkRetryCount = 0
+        healthyProgressMs = 0L
+        lastWatchdogPosMs = -1L
+        stallSinceMs = 0L
+    }
+
+    private fun launchResolve(track: Track, resumePositionMs: Long = 0L) {
         resolveJob?.cancel()
-        resolveJob = scope.launch { resolveAndPlay(track) }
+        resolveJob = scope.launch { resolveAndPlay(track, resumePositionMs) }
     }
 
     private suspend fun fetchAndPlayAutoplay(seed: Track, expectedGeneration: Long) {
@@ -499,15 +601,28 @@ class PlaybackController(
         }
     }
 
-    private suspend fun resolveAndPlay(track: Track) {
+    private suspend fun resolveAndPlay(track: Track, resumePositionMs: Long = 0L) {
+        isResolving = true
+        try {
         flushSession()
         val hydrated = runCatching { trackRepository.mergePreservingLocalState(track) }.getOrDefault(track)
-        _state.update { it.copy(currentTrack = hydrated, isBuffering = true, errorMessage = null) }
+        _state.update {
+            it.copy(
+                currentTrack = hydrated,
+                isBuffering = true,
+                errorMessage = null,
+                positionMs = resumePositionMs.coerceAtLeast(0L),
+                bufferedPositionMs = resumePositionMs.coerceAtLeast(0L),
+                durationMs = hydrated.durationMs.coerceAtLeast(0L)
+            )
+        }
         trackRepository.upsert(hydrated)
 
         val offlineFile = hydrated.downloadedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+        val skipOfflineFile = fallbackToStreamForTrackId == hydrated.id
         val uri: Uri = when {
-            offlineFile != null &&
+            !skipOfflineFile &&
+                offlineFile != null &&
                 DownloadFileHelper.isInsideDirectory(offlineFile, downloadsDir) &&
                 offlineFile.exists() -> {
                 Uri.fromFile(offlineFile)
@@ -518,8 +633,16 @@ class PlaybackController(
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
                 val prefetchKey = "$videoId|${preferredQuality.name}"
+                val nowMs = System.currentTimeMillis()
                 val cached = synchronized(prefetchedAudio) { prefetchedAudio.remove(prefetchKey) }
-                    ?.takeIf { (savedAt, _) -> System.currentTimeMillis() - savedAt < PREFETCH_TTL_MS }
+                    ?.takeIf { (savedAt, audio) ->
+                        val urlExpiry = YouTubeClient.parseStreamExpiryMs(audio.streamUrl)
+                        if (urlExpiry != null) {
+                            nowMs + 60_000L < urlExpiry
+                        } else {
+                            nowMs - savedAt < PREFETCH_TTL_MS
+                        }
+                    }
                     ?.second
                 val extracted = if (cached != null) {
                     cached
@@ -592,16 +715,24 @@ class PlaybackController(
         sessionTracker.onTrackStarted(hydrated, isPlaying = false)
 
         mediaController?.apply {
-            setMediaItem(mediaItem)
+            setMediaItem(mediaItem, resumePositionMs.coerceAtLeast(0L))
             prepare()
-            play()
+            if (playWhenResolved) {
+                play()
+            } else {
+                pause()
+            }
+        }
+        } finally {
+            isResolving = false
         }
     }
 
-    private fun flushSession() {
+    private fun flushSession(detached: Boolean = false) {
         val completed = sessionTracker.flush() ?: return
         val savedPositionMs = _state.value.positionMs
-        scope.launch(Dispatchers.IO) {
+        val targetScope = if (detached) CoroutineScope(SupervisorJob() + Dispatchers.IO) else scope
+        targetScope.launch(Dispatchers.IO) {
             trackRepository.recordListeningEvent(
                 track = completed.track,
                 startedAtEpochMs = completed.startedAtEpochMs,
@@ -638,6 +769,40 @@ class PlaybackController(
                     if (dur > 10_000L && pos >= (dur * 7) / 10) {
                         maybePrefetchNext()
                     }
+                    if (pos != lastWatchdogPosMs) {
+                        if (lastWatchdogPosMs >= 0L && pos > lastWatchdogPosMs) {
+                            healthyProgressMs += (pos - lastWatchdogPosMs).coerceAtMost(2_000L)
+                            if (healthyProgressMs >= HEALTHY_RESET_MS) {
+                                recoveryRefreshCount = 0
+                                networkRetryCount = 0
+                                consecutiveAutoSkips = 0
+                            }
+                        }
+                        lastWatchdogPosMs = pos
+                        stallSinceMs = 0L
+                    } else if (!isResolving) {
+                        val now = System.currentTimeMillis()
+                        if (stallSinceMs == 0L) {
+                            stallSinceMs = now
+                        } else if (now - stallSinceMs >= STALL_WATCHDOG_MS) {
+                            stallSinceMs = 0L
+                            if (dur > 0L && pos >= dur - 2_000L) {
+                                val next = queueManager.next(autoAdvance = true)
+                                if (next != null) {
+                                    resetRecoveryCounters()
+                                    syncQueueState()
+                                    launchResolve(next)
+                                }
+                            } else {
+                                queueManager.currentTrack?.let { current ->
+                                    if (recoveryRefreshCount < MAX_RECOVERY_REFRESHES) {
+                                        recoveryRefreshCount += 1
+                                        launchResolve(current, resumePositionMs = pos)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 delay(500L)
             }
@@ -662,5 +827,9 @@ class PlaybackController(
 
     companion object {
         private const val PREFETCH_TTL_MS = 15L * 60L * 1000L
+        private const val MAX_RECOVERY_REFRESHES = 4
+        private const val MAX_CONSECUTIVE_AUTO_SKIPS = 3
+        private const val HEALTHY_RESET_MS = 30_000L
+        private const val STALL_WATCHDOG_MS = 12_000L
     }
 }

@@ -2,6 +2,9 @@ package com.muaraai.sonora
 
 import android.app.Application
 import android.content.Context
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -42,9 +45,40 @@ class SonoraApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        installCrashHandler(base)
+    }
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    private fun installCrashHandler(context: Context) {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val crashDir = File(context.filesDir, "crashes").apply { mkdirs() }
+                // Keep at most 5 recent crash logs.
+                crashDir.listFiles()
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(4)
+                    ?.forEach { it.delete() }
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                val redacted = redactSensitive(sw.toString()).take(16_384)
+                val out = File(crashDir, "crash_${System.currentTimeMillis()}.log")
+                out.writeText("Thread: ${thread.name}\n\n$redacted")
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun redactSensitive(raw: String): String {
+        return raw
+            .replace(Regex("(?i)(authorization|cookie|set-cookie|sapisid)\\s*[:=]\\s*[^\\r\\n]+"), "$1: [REDACTED]")
+            .replace(Regex("([?&](?:sig|signature|n|lsig|pot)=)[^&\\s]+"), "$1[REDACTED]")
     }
 
     override fun newImageLoader(context: Context): ImageLoader {

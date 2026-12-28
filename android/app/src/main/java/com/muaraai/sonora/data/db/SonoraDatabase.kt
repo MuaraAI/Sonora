@@ -1,11 +1,13 @@
 package com.muaraai.sonora.data.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.io.File
 
 @Database(
     entities = [
@@ -38,11 +40,33 @@ abstract class SonoraDatabase : RoomDatabase() {
             }
         }
 
-        fun build(context: Context): SonoraDatabase =
-            Room.databaseBuilder(
-                context.applicationContext,
+        private const val DB_NAME = "sonora.db"
+        private const val DB_VERSION = 3
+
+        fun build(context: Context): SonoraDatabase {
+            val appContext = context.applicationContext
+            guardAgainstDowngrade(appContext)
+            return Room.databaseBuilder(
+                appContext,
                 SonoraDatabase::class.java,
-                "sonora.db"
+                DB_NAME
             ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        }
+
+        private fun guardAgainstDowngrade(context: Context) {
+            val dbFile = context.getDatabasePath(DB_NAME)
+            if (!dbFile.exists()) return
+            val existingVersion = runCatching {
+                SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    db.version
+                }
+            }.getOrNull() ?: return
+            if (existingVersion > DB_VERSION) {
+                val backup = File(dbFile.parentFile, "$DB_NAME.downgrade_v${existingVersion}_${System.currentTimeMillis()}")
+                dbFile.renameTo(backup)
+                File(dbFile.parentFile, "$DB_NAME-wal").delete()
+                File(dbFile.parentFile, "$DB_NAME-shm").delete()
+            }
+        }
     }
 }
