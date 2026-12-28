@@ -2,6 +2,13 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.15] - 2026-12-28
+
+### Fixed
+- **Share Card & Lyric Quote Card QR scannability**: enlarged the offline QR badge from `82px`/`96–98px` to `136px` (Square) and `156–164px` (Story/Portrait/Lyric Quote Card), widened the white quiet zone (`max(12f, size * 0.09f)`), enabled filtered downsampling (`isFilterBitmap = true`), and adjusted `footerTop` / `titleWidth` so text never overlaps the badge.
+- **Listening Stats single-day range**: `StatsAggregator.formatDateRange()` now shows a single date (`"28 Dec 2026"`) instead of `"28 Dec 2026 - 28 Dec 2026"` on Mondays / the 1st of the month.
+- **`WEB_REMIX` artist cleanup**: stripped trailing `" and X more"` suffixes from YouTube Music search and related-track artist strings.
+
 ## [0.0.14] - 2026-12-28
 
 ### Added
