@@ -309,7 +309,10 @@ object YouTubeClient {
                 .filter { it.isNotEmpty() && it != "•" && it != "·" && it != "," && it != "&" }
                 .toList()
             val title = runs.firstOrNull() ?: continue
-            val author = runs.getOrNull(1)?.removeSuffix(" - Topic")?.trim().orEmpty().ifBlank { "YouTube Music" }
+            val author = runs.getOrNull(1)
+                ?.removeSuffix(" - Topic")
+                ?.replace(Regex("\\s+and\\s+\\d+\\s+more$", RegexOption.IGNORE_CASE), "")
+                ?.trim().orEmpty().ifBlank { "YouTube Music" }
             val durText = runs.firstOrNull { Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$").matches(it) }.orEmpty()
             val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
                 .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
@@ -339,7 +342,9 @@ object YouTubeClient {
                 .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)?.trim() ?: continue
             val author = Regex("\"shortBylineText\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"\\\\])+)\"")
                 .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
-                ?.removeSuffix(" - Topic")?.trim().orEmpty().ifBlank { "YouTube Music" }
+                ?.removeSuffix(" - Topic")
+                ?.replace(Regex("\\s+and\\s+\\d+\\s+more$", RegexOption.IGNORE_CASE), "")
+                ?.trim().orEmpty().ifBlank { "YouTube Music" }
             val durText = Regex("\"lengthText\":\\{\"runs\":\\[\\{\"text\":\"([0-9:]+)\"")
                 .find(block)?.groupValues?.getOrNull(1).orEmpty()
             val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
