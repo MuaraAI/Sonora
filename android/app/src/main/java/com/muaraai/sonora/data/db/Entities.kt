@@ -58,7 +58,17 @@ data class PlaylistEntity(
 data class PlaylistTrackCrossRef(
     val playlistId: Long,
     val trackId: String,
-    val position: Int
+    val position: Int,
+    val repeatCount: Int = 1
+)
+
+@Entity(tableName = "cached_lyrics")
+data class CachedLyricsEntity(
+    @PrimaryKey val trackId: String,
+    val source: String,
+    val isSynced: Boolean,
+    val linesJson: String,
+    val cachedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(

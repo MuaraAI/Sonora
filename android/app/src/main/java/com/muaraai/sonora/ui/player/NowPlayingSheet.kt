@@ -317,6 +317,17 @@ fun NowPlayingSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (state.currentRepeatTarget > 1) {
+                        Text(
+                            text = SonoraTheme.strings.repeatTimesProgress(
+                                state.currentRepeatIteration,
+                                state.currentRepeatTarget
+                            ),
+                            style = SonoraTheme.monoStyle,
+                            color = palette.accent,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onToggleLike(track) }) {

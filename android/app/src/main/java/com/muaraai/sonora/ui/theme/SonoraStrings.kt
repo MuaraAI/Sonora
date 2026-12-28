@@ -103,7 +103,22 @@ data class SonoraStrings(
     val sleepEndOfSong: String,
     val whatsNewTitle: (String) -> String,
     val whatsNewNotes: String,
-    val gotIt: String
+    val gotIt: String,
+    val play: String,
+    val shuffle: String,
+    val playNext: String,
+    val moreActions: String,
+    val removeFromPlaylist: String,
+    val renamePlaylist: String,
+    val deletePlaylistTitle: String,
+    val deletePlaylistBody: (String) -> String,
+    val playlistEmptyTitle: String,
+    val playlistEmptyBody: String,
+    val reorderTracks: String,
+    val repeatPerTrack: String,
+    val repeatPerTrackHint: String,
+    val repeatTimesProgress: (Int, Int) -> String,
+    val done: String
 )
 
 val EnStrings = SonoraStrings(
@@ -135,7 +150,7 @@ val EnStrings = SonoraStrings(
     filterDownloads = "Downloads",
     filterLocal = "Local",
     filterPlaylists = "Playlists",
-    tracksCount = { "$it tracks" },
+    tracksCount = { if (it == 1) "1 track" else "$it tracks" },
     allowAudioAccess = "Allow audio access",
     grantPermission = "Grant permission",
     settings = "Settings",
@@ -200,7 +215,22 @@ val EnStrings = SonoraStrings(
     sleepEndOfSong = "Sleep at end of song",
     whatsNewTitle = { "What's new in v$it" },
     whatsNewNotes = "• Offline QR code badge centered directly above sonora.muaraai.com on Share & Lyric Quote Cards\n• Compact ISO export timestamp (YYYY-MM-DD HH:MM) in bottom-left corner\n• Updated in-app What's New notes to match the latest release",
-    gotIt = "Got it"
+    gotIt = "Got it",
+    play = "Play",
+    shuffle = "Shuffle",
+    playNext = "Play next",
+    moreActions = "More actions",
+    removeFromPlaylist = "Remove from playlist",
+    renamePlaylist = "Rename playlist",
+    deletePlaylistTitle = "Delete playlist?",
+    deletePlaylistBody = { "\"$it\" will be removed. Your audio files stay untouched." },
+    playlistEmptyTitle = "Playlist is empty",
+    playlistEmptyBody = "Tap the playlist button inside Now Playing or long-press tracks in Library to add songs here.",
+    reorderTracks = "Reorder tracks",
+    repeatPerTrack = "Repeat count",
+    repeatPerTrackHint = "Play this song N times before moving to the next track",
+    repeatTimesProgress = { cur, total -> "Repeat $cur/$total" },
+    done = "Done"
 )
 
 val IdStrings = SonoraStrings(
@@ -297,7 +327,22 @@ val IdStrings = SonoraStrings(
     sleepEndOfSong = "Berhenti di akhir lagu",
     whatsNewTitle = { "Yang baru di v$it" },
     whatsNewNotes = "• Badge QR code offline tepat di tengah atas sonora.muaraai.com pada Share Card & Lyric Quote Card\n• Timestamp export ISO ringkas (YYYY-MM-DD HH:MM) di pojok kiri bawah\n• Catatan Yang Baru di dalam aplikasi kini sesuai dengan rilis terbaru",
-    gotIt = "Oke"
+    gotIt = "Oke",
+    play = "Putar",
+    shuffle = "Acak",
+    playNext = "Putar berikutnya",
+    moreActions = "Opsi lainnya",
+    removeFromPlaylist = "Hapus dari playlist",
+    renamePlaylist = "Ubah nama playlist",
+    deletePlaylistTitle = "Hapus playlist?",
+    deletePlaylistBody = { "\"$it\" akan dihapus. File audio asli di perangkat tetap aman." },
+    playlistEmptyTitle = "Playlist masih kosong",
+    playlistEmptyBody = "Ketuk tombol playlist di Now Playing atau tekan lama lagu di Koleksi untuk menambah lagu.",
+    reorderTracks = "Atur urutan lagu",
+    repeatPerTrack = "Jumlah ulang",
+    repeatPerTrackHint = "Putar lagu ini sebanyak N kali sebelum lanjut ke lagu berikutnya",
+    repeatTimesProgress = { cur, total -> "Ulang $cur/$total" },
+    done = "Selesai"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

@@ -37,7 +37,7 @@ class AppContainer(app: Application) {
     )
     val playlistRepository: PlaylistRepository = PlaylistRepository(database.playlistDao())
     val searchRepository: SearchRepository = SearchRepository(database.trackDao())
-    val lyricsRepository: LyricsRepository = LyricsRepository()
+    val lyricsRepository: LyricsRepository = LyricsRepository(database.lyricsDao())
     val playbackController: PlaybackController = PlaybackController(app, trackRepository)
 }
 

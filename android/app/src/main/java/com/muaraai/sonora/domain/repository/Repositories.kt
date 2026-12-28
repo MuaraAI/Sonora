@@ -182,11 +182,28 @@ class TrackRepository(
     }
 }
 
+data class PlaylistTrackEntry(
+    val track: Track,
+    val position: Int,
+    val repeatCount: Int = 1
+)
+
 class PlaylistRepository(private val playlistDao: PlaylistDao) {
     fun observeAll(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
     fun observeTracks(playlistId: Long): Flow<List<Track>> =
         playlistDao.observeTracksForPlaylist(playlistId).map { list -> list.map { it.toDomain() } }
+
+    fun observeEntries(playlistId: Long): Flow<List<PlaylistTrackEntry>> =
+        playlistDao.observeEntriesForPlaylist(playlistId).map { list ->
+            list.map { row ->
+                PlaylistTrackEntry(
+                    track = row.track.toDomain(),
+                    position = row.position,
+                    repeatCount = row.repeatCount.coerceIn(1, 20)
+                )
+            }
+        }
 
     fun observePreviewArtworks(playlistId: Long): Flow<List<String>> =
         playlistDao.observePreviewArtworks(playlistId)
@@ -205,8 +222,16 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
     suspend fun addTrack(playlistId: Long, trackId: String): Boolean =
         playlistDao.addTrack(playlistId, trackId)
 
-    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int) {
-        playlistDao.addTrackAt(playlistId, trackId, position)
+    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int, repeatCount: Int = 1) {
+        playlistDao.addTrackAt(playlistId, trackId, position, repeatCount)
+    }
+
+    suspend fun moveTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
+        playlistDao.moveTrack(playlistId, fromIndex, toIndex)
+    }
+
+    suspend fun setTrackRepeat(playlistId: Long, trackId: String, repeatCount: Int) {
+        playlistDao.updateTrackRepeat(playlistId, trackId, repeatCount.coerceIn(1, 20))
     }
 
     suspend fun removeTrack(playlistId: Long, trackId: String) {

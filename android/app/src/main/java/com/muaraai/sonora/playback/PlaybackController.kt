@@ -47,6 +47,8 @@ data class PlaybackUiState(
     val sleepTimerRemainingSec: Int? = null,
     val sleepAtEndOfTrack: Boolean = false,
     val autoplayEnabled: Boolean = true,
+    val currentRepeatIteration: Int = 1,
+    val currentRepeatTarget: Int = 1,
     val errorMessage: String? = null
 )
 
@@ -135,6 +137,7 @@ class PlaybackController(
                     }
                     return
                 }
+                val prevCurrent = queueManager.currentTrack
                 val next = queueManager.next(autoAdvance = true)
                 if (next == null) {
                     val current = queueManager.currentTrack
@@ -151,6 +154,15 @@ class PlaybackController(
                         flushSession()
                         _state.update { it.copy(isPlaying = false, positionMs = 0L) }
                     }
+                } else if (prevCurrent != null &&
+                    next.id == prevCurrent.id &&
+                    mediaController?.currentMediaItem?.mediaId == next.id
+                ) {
+                    // Instant replay for RepeatMode.ONE or per-track repeat (e.g. 2/5).
+                    syncQueueState()
+                    sessionTracker.onTrackStarted(next, isPlaying = true)
+                    mediaController?.seekTo(0L)
+                    mediaController?.play()
                 } else {
                     retriedExpiryForTrackId = null
                     networkRetryCount = 0
@@ -288,7 +300,8 @@ class PlaybackController(
         track: Track,
         queue: List<Track> = listOf(track),
         lockToQueue: Boolean = false,
-        startIndex: Int? = null
+        startIndex: Int? = null,
+        repeatCounts: List<Int> = emptyList()
     ) {
         val resolvedIndex = if (startIndex != null && startIndex in queue.indices) {
             startIndex
@@ -298,11 +311,16 @@ class PlaybackController(
         queueGeneration++
         isPlaylistQueue = lockToQueue
         lastRemovedTrack = null
-        queueManager.setQueue(queue, resolvedIndex)
+        queueManager.setQueue(queue, resolvedIndex, repeatCounts)
         resetRecoveryCounters()
         playWhenResolved = true
         syncQueueState()
         launchResolve(track)
+    }
+
+    fun setTrackRepeatCount(index: Int, count: Int) {
+        queueManager.setTrackRepeatCount(index, count)
+        syncQueueState()
     }
 
     fun skipToQueueIndex(index: Int) {
@@ -761,7 +779,9 @@ class PlaybackController(
             it.copy(
                 currentTrack = queueManager.currentTrack,
                 queue = queueManager.items,
-                currentIndex = queueManager.currentIndex
+                currentIndex = queueManager.currentIndex,
+                currentRepeatIteration = queueManager.currentPlayIteration,
+                currentRepeatTarget = queueManager.currentRepeatTarget
             )
         }
     }
