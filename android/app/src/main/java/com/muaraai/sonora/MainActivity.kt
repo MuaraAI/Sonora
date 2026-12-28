@@ -138,6 +138,7 @@ private fun SonoraRoot(
     var isLoadingArtistTracks by remember { mutableStateOf(false) }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var searchTrigger by remember { mutableStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var currentLyrics by remember { mutableStateOf<LyricsResult?>(null) }
@@ -170,7 +171,8 @@ private fun SonoraRoot(
     val likedIds = remember(likedTracks) { likedTracks.mapTo(mutableSetOf()) { it.id } }
     val localTracks by container.trackRepository.observeLocal().collectAsState(initial = emptyList())
     val downloadTracks by container.trackRepository.observeDownloads().collectAsState(initial = emptyList())
-    val recentTracks by container.trackRepository.observeRecent().collectAsState(initial = emptyList())
+    val recentTracks by container.trackRepository.observeRecent(limit = 15).collectAsState(initial = emptyList())
+    val historyTracks by container.trackRepository.observeRecent(limit = 150).collectAsState(initial = emptyList())
     val playlists by container.playlistRepository.observeAll().collectAsState(initial = emptyList())
     val listeningEvents by container.trackRepository.observeListeningEvents().collectAsState(initial = emptyList())
     val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
@@ -203,6 +205,13 @@ private fun SonoraRoot(
 
     BackHandler(enabled = subScreen != SubScreen.NONE) {
         navigateBack()
+    }
+    BackHandler(enabled = subScreen == SubScreen.NONE && pagerState.currentPage != SonoraTab.HOME.ordinal) {
+        if (pagerState.currentPage == SonoraTab.SEARCH.ordinal && searchQuery.isNotBlank()) {
+            searchQuery = ""
+        } else {
+            scope.launch { pagerState.animateScrollToPage(SonoraTab.HOME.ordinal) }
+        }
     }
 
     val toggleLike: (Track) -> Unit = { track ->
@@ -472,7 +481,7 @@ private fun SonoraRoot(
     }
 
     // Debounced live YouTube search (350ms). History is saved ONLY on submit/tap.
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQuery, searchTrigger) {
         val trimmed = searchQuery.trim()
         searchError = null
         if (trimmed.isEmpty()) {
@@ -696,7 +705,10 @@ private fun SonoraRoot(
                                 }
                             },
                             onDeletePlaylist = {
-                                scope.launch { container.playlistRepository.delete(playlist.id) }
+                                scope.launch {
+                                    container.playlistRepository.delete(playlist.id)
+                                    container.userPreferences.removePinnedPlaylist(playlist.id)
+                                }
                                 selectedPlaylist = null
                                 subScreen = SubScreen.NONE
                             },
@@ -872,7 +884,7 @@ private fun SonoraRoot(
                 SubScreen.NONE -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = true,
+                        userScrollEnabled = false,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
                         when (SonoraTab.entries[page]) {
@@ -948,11 +960,17 @@ private fun SonoraRoot(
                                 currentTrackId = playbackState.currentTrack?.id,
                                 onQueryChange = { searchQuery = it },
                                 onSubmitQuery = { submitted ->
+                                    searchTrigger += 1
                                     scope.launch { container.userPreferences.addSearchHistory(submitted) }
                                 },
                                 onClearHistory = {
                                     scope.launch { container.userPreferences.clearSearchHistory() }
                                 },
+                                onRemoveHistoryItem = { item ->
+                                    scope.launch { container.userPreferences.removeSearchHistoryItem(item) }
+                                },
+                                onRetry = { searchTrigger += 1 },
+                                isLoadingPopular = isLoadingPopular,
                                 onPlayTrack = container.playbackController::playTrack,
                                 onPlayNext = container.playbackController::playNext,
                                 onDownloadTrack = startDownload,
@@ -963,7 +981,7 @@ private fun SonoraRoot(
                                 val filtered = when (libraryFilter) {
                                     LibraryFilter.ALL -> allTracks
                                     LibraryFilter.LIKED -> likedTracks
-                                    LibraryFilter.HISTORY -> recentTracks
+                                    LibraryFilter.HISTORY -> historyTracks
                                     LibraryFilter.DOWNLOADS -> downloadTracks
                                     LibraryFilter.LOCAL -> localTracks
                                     LibraryFilter.PLAYLISTS -> emptyList()
@@ -1002,7 +1020,18 @@ private fun SonoraRoot(
                                         subScreen = SubScreen.PLAYLIST
                                     },
                                     onTogglePinPlaylist = { id ->
-                                        scope.launch { container.userPreferences.togglePinnedPlaylist(id) }
+                                        scope.launch {
+                                            val evictedId = container.userPreferences.togglePinnedPlaylist(id)
+                                            if (evictedId != null) {
+                                                val evictedName = playlists.firstOrNull { it.id == evictedId }?.name
+                                                val msg = if (!evictedName.isNullOrBlank()) {
+                                                    "Max 4 pinned — unpinned \"$evictedName\""
+                                                } else {
+                                                    "Max 4 pinned playlists"
+                                                }
+                                                snackbarHostState.showSnackbar(msg)
+                                            }
+                                        }
                                     },
                                     onPlayTrack = container.playbackController::playTrack,
                                     onPlayNext = container.playbackController::playNext,
@@ -1030,11 +1059,12 @@ private fun SonoraRoot(
                                     },
                                     onBulkLike = { items ->
                                         scope.launch {
-                                            items.forEach { t ->
+                                            val toLike = items.filterNot { it.isLiked }
+                                            toLike.forEach { t ->
                                                 container.trackRepository.setLiked(t, true)
                                                 container.playbackController.notifyTrackLiked(t.id, true)
                                             }
-                                            snackbarHostState.showSnackbar(strings.likedTracksCount(items.size))
+                                            snackbarHostState.showSnackbar(strings.likedTracksCount(toLike.size))
                                         }
                                     },
                                     onBulkDelete = { items, filter ->

@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,9 @@ fun SearchScreen(
     onDownloadTrack: (Track) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
     onOpenTrackActions: ((Track) -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    onRemoveHistoryItem: ((String) -> Unit)? = null,
+    isLoadingPopular: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -172,11 +176,12 @@ fun SearchScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(searchHistory) { item ->
+                                items(searchHistory, key = { it.lowercase() }) { item ->
                                     FilterPill(
                                         label = item,
                                         selected = false,
                                         onClick = {
+                                            focusManager.clearFocus()
                                             onQueryChange(item)
                                             onSubmitQuery(item)
                                         }
@@ -210,6 +215,7 @@ fun SearchScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.surface)
                                     .clickable {
+                                        focusManager.clearFocus()
                                         onQueryChange(category)
                                         onSubmitQuery(category)
                                     }
@@ -230,7 +236,17 @@ fun SearchScreen(
                     }
                 }
 
-                if (popularTracks.isNotEmpty()) {
+                if (isLoadingPopular && popularTracks.isEmpty()) {
+                    item {
+                        Text(
+                            text = strings.popularRightNow,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = palette.text,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+                        )
+                    }
+                    items(4) { TrackRowSkeleton() }
+                } else if (popularTracks.isNotEmpty()) {
                     item {
                         Text(
                             text = strings.popularRightNow,
@@ -299,14 +315,30 @@ fun SearchScreen(
                         items(4) { TrackRowSkeleton() }
                     }
                 }
-                if (!errorMessage.isNullOrBlank() && youtubeResults.isEmpty()) {
+                if (!errorMessage.isNullOrBlank()) {
                     item {
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.muted,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.surface)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (onRetry != null) {
+                                TextButton(onClick = onRetry) {
+                                    Text("Retry", color = palette.accent)
+                                }
+                            }
+                        }
                     }
                 } else if (!isSearchingYouTube && youtubeResults.isEmpty() && localResults.isEmpty()) {
                     item {
@@ -323,13 +355,15 @@ fun SearchScreen(
                         track = track,
                         isPlaying = track.id == currentTrackId,
                         onClick = {
-                            onSubmitQuery(query)
-                            onPlayTrack(track, youtubeResults)
+                            if (!isSearchingYouTube) {
+                                onSubmitQuery(query)
+                                onPlayTrack(track, youtubeResults)
+                            }
                         },
-                        onPlayNext = { onPlayNext(track) },
-                        onDownloadClick = { onDownloadTrack(track) },
-                        onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
-                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } },
+                        onPlayNext = { if (!isSearchingYouTube) onPlayNext(track) },
+                        onDownloadClick = { if (!isSearchingYouTube) onDownloadTrack(track) },
+                        onToggleLike = onToggleLike?.let { fn -> { if (!isSearchingYouTube) fn(track) } },
+                        onLongClick = onOpenTrackActions?.let { fn -> { if (!isSearchingYouTube) fn(track) } },
                         modifier = Modifier.alpha(if (isSearchingYouTube) 0.55f else 1f)
                     )
                 }

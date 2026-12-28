@@ -24,10 +24,12 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -137,7 +139,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = strings.nothingPlayedYet,
@@ -149,6 +151,17 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted
                     )
+                    if (onRefreshPopular != null) {
+                        TextButton(onClick = onRefreshPopular) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(" Retry", color = palette.accent)
+                        }
+                    }
                 }
             }
         }
@@ -180,9 +193,14 @@ fun HomeScreen(
         }
 
         val knownArtists = (recentTracks + popularTracks)
-            .map { it.artist }
-            .filter { it.isNotBlank() && it != "Unknown Artist" && it != "Local Folder" }
-            .distinct()
+            .map { it.artist.trim().removeSuffix(" - Topic").trim() }
+            .filter { artist ->
+                artist.isNotBlank() &&
+                    !artist.equals("Unknown Artist", ignoreCase = true) &&
+                    !artist.equals("Local Folder", ignoreCase = true) &&
+                    !artist.equals("YouTube", ignoreCase = true)
+            }
+            .distinctBy { it.lowercase() }
             .take(10)
 
         if (knownArtists.isNotEmpty()) {
@@ -198,8 +216,10 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(knownArtists, key = { "art_$it" }) { artist ->
-                        val artistTracks = (recentTracks + popularTracks).filter { it.artist == artist }
+                    items(knownArtists, key = { "art_${it.lowercase()}" }) { artist ->
+                        val artistTracks = (recentTracks + popularTracks).filter {
+                            it.artist.trim().removeSuffix(" - Topic").trim().equals(artist, ignoreCase = true)
+                        }
                         val artUri = ytArtistAvatars[artist.trim().lowercase()]
                             ?: artistTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                         Column(
@@ -279,12 +299,20 @@ fun HomeScreen(
                         color = palette.text
                     )
                     if (onRefreshPopular != null) {
-                        IconButton(onClick = onRefreshPopular) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh recommendations",
-                                tint = palette.muted
-                            )
+                        IconButton(onClick = onRefreshPopular, enabled = !isLoadingPopular) {
+                            if (isLoadingPopular) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = palette.accent
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh recommendations",
+                                    tint = palette.muted
+                                )
+                            }
                         }
                     }
                 }
@@ -317,6 +345,7 @@ fun HomeScreen(
                     isPlaying = track.id == currentTrackId,
                     onClick = { onPlayTrack(track, recentTracks) },
                     onPlayNext = { onPlayNext(track) },
+                    onDownloadClick = { onDownloadTrack(track) },
                     onToggleLike = onToggleLike?.let { fn -> { fn(track) } },
                     onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } }
                 )

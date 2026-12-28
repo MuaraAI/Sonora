@@ -16,6 +16,7 @@ import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.model.toDomain
 import com.muaraai.sonora.domain.model.toEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 class TrackRepository(
@@ -201,8 +202,11 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
         playlistDao.delete(id)
     }
 
-    suspend fun addTrack(playlistId: Long, trackId: String) {
+    suspend fun addTrack(playlistId: Long, trackId: String): Boolean =
         playlistDao.addTrack(playlistId, trackId)
+
+    suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int) {
+        playlistDao.addTrackAt(playlistId, trackId, position)
     }
 
     suspend fun removeTrack(playlistId: Long, trackId: String) {
@@ -211,8 +215,15 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
 }
 
 class SearchRepository(private val trackDao: TrackDao) {
-    fun searchLocal(query: String): Flow<List<Track>> =
-        trackDao.search(query.trim()).map { list -> list.map { it.toDomain() } }
+    fun searchLocal(query: String): Flow<List<Track>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return flowOf(emptyList())
+        val escaped = trimmed
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        return trackDao.search(escaped).map { list -> list.map { it.toDomain() } }
+    }
 
     suspend fun searchYouTube(query: String, limit: Int = 15): Result<List<Track>> {
         return YouTubeClient.search(query, limit).map { items ->
