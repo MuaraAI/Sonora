@@ -21,6 +21,7 @@ import android.provider.MediaStore
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import com.muaraai.sonora.R
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.StatsSourceFilter
@@ -175,14 +176,14 @@ object ShareCardRenderer {
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = if (isSquare) 38f else 44f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         canvas.drawText("sonora", iconLeft + markSize + 20f, iconTop + (markSize * 0.72f), brandPaint)
 
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
             textSize = if (isSquare) 24f else 28f
-            typeface = Typeface.MONOSPACE
+            typeface = brandMonoTypeface(context)
         }
         val zone = runCatching { ZoneId.of(summary.zoneId) }.getOrDefault(ZoneId.systemDefault())
         val dateRange = StatsAggregator.formatDateRange(summary.period, zone)
@@ -229,7 +230,7 @@ object ShareCardRenderer {
         val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = if (isSquare) 26f else 32f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = brandTypeface(context, bold = false)
         }
         canvas.drawText("${summary.streakDays}-day listening streak", iconLeft, heroY + (if (isSquare) 40f else 62f), streakPaint)
 
@@ -316,7 +317,7 @@ object ShareCardRenderer {
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = if (isSquare) 28f else 34f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         val sectionLabel = when (shownTracks.size) {
             0 -> "Listening summary"
@@ -329,7 +330,7 @@ object ShareCardRenderer {
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = if (isSquare) 24f else 28f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                typeface = brandTypeface(context, bold = false)
             }
             canvas.drawText("No listening history yet for this period.", iconLeft, rowY + 12f, emptyPaint)
         }
@@ -349,7 +350,7 @@ object ShareCardRenderer {
         val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = if (isCompact) 26f else 32f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         val rowSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
@@ -359,7 +360,7 @@ object ShareCardRenderer {
         val rowDurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
             textSize = if (isCompact) 20f else 26f
-            typeface = Typeface.MONOSPACE
+            typeface = brandMonoTypeface(context)
             textAlign = Paint.Align.RIGHT
         }
 
@@ -414,7 +415,7 @@ object ShareCardRenderer {
         val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
             textSize = if (isSquare) 21f else 24f
-            typeface = Typeface.MONOSPACE
+            typeface = brandMonoTypeface(context)
             textAlign = if (context != null) Paint.Align.LEFT else Paint.Align.CENTER
         }
         val footerX = if (context != null) iconLeft else w / 2f
@@ -426,7 +427,7 @@ object ShareCardRenderer {
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = if (isSquare) 16f else 18f
-                typeface = Typeface.MONOSPACE
+                typeface = brandMonoTypeface(context)
                 textAlign = Paint.Align.CENTER
             }
             val qrCenterX = barRight - maxOf(qrLabelPaint.measureText(WATERMARK), qrSize) / 2f
@@ -646,7 +647,7 @@ object ShareCardRenderer {
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 40f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         canvas.drawText("sonora", left + 84f, top + 46f, brandPaint)
 
@@ -654,7 +655,7 @@ object ShareCardRenderer {
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT
             textSize = 54f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         val maxWidth = (w - margin * 2 - 164f).toInt().coerceAtLeast(400)
         val layout = android.text.StaticLayout.Builder
@@ -674,7 +675,7 @@ object ShareCardRenderer {
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
             textSize = 36f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = brandTypeface(context, bold = true)
         }
         val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
@@ -699,7 +700,7 @@ object ShareCardRenderer {
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = 18f
-                typeface = Typeface.MONOSPACE
+                typeface = brandMonoTypeface(context)
                 textAlign = Paint.Align.CENTER
             }
             val qrCenterX = qrRight - maxOf(qrLabelPaint.measureText(WATERMARK), qrSize) / 2f
@@ -709,12 +710,27 @@ object ShareCardRenderer {
             val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = 24f
-                typeface = Typeface.MONOSPACE
+                typeface = brandMonoTypeface(context)
                 textAlign = Paint.Align.CENTER
             }
             canvas.drawText(WATERMARK, w / 2f, h - margin - 46f, watermarkPaint)
         }
         return bitmap
+    }
+
+    private fun brandTypeface(context: Context?, bold: Boolean = false): Typeface {
+        if (context != null) {
+            val resId = if (bold) R.font.plus_jakarta_sans_bold else R.font.ibm_plex_sans_regular
+            runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull()?.let { return it }
+        }
+        return Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private fun brandMonoTypeface(context: Context?): Typeface {
+        if (context != null) {
+            runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_mono_regular) }.getOrNull()?.let { return it }
+        }
+        return Typeface.MONOSPACE
     }
 
     private fun drawQrBadge(canvas: Canvas, context: Context, right: Float, bottom: Float, size: Float) {

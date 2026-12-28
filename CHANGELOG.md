@@ -2,6 +2,14 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.16] - 2026-12-28
+
+### Improved
+- **Typography & Design Tokens (`SonoraTheme.kt`, `ShareCardRenderer.kt`)**: fixed `SonoraBodyFont` cross-family weight mismatch by introducing `SonoraUiFont` (`Plus Jakarta Sans`) for buttons/tabs/labels, defined missing `headlineSmall`, `titleSmall`, `bodyLarge`, and `labelSmall` slots (eliminating stock Roboto fallback), strengthened AMOLED border contrast (`#2E3540`), and loaded Sonora's bundled TTF fonts in exported Share & Lyric Quote Cards.
+- **MiniPlayer & Navigation Chrome (`MiniPlayer.kt`, `NavigationChrome.kt`)**: aligned MiniPlayer padding cleanly, moved the 2dp progress bar to the top edge (no corner clipping), softened harsh `#6B7588` outlines to `palette.border`, and unified button corner radius to `8dp`.
+- **Search, Library, Queue, Lyrics, Now Playing & Stats polish**: pill-shaped Search bar with genre icons & ellipsis, roomier Library `GRID` track cards (removed cramped inline Like button), square `PlaylistMosaicCover` with `1.5dp` gaps & proportional empty icon, symmetric `QueueSheet` rows with middot separator, subtle drag handle on `NowPlayingSheet`, `headlineSmall` lyrics with ellipsized header subtitle, fixed-width rank column & bold tabular hero metric in `StatsScreen` with horizontal legend and muted timezone chip.
+- **Mediora engine version (`bridge.mr`)**: updated reported `mediora_version` from `0.6.1` to `0.6.2`.
+
 ## [0.0.15] - 2026-12-28
 
 ### Fixed

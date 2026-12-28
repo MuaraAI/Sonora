@@ -19,7 +19,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -127,12 +129,12 @@ fun SearchScreen(
                     }
                 }
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = palette.surfaceAlt,
                 unfocusedContainerColor = palette.surfaceAlt,
                 focusedBorderColor = palette.accent,
-                unfocusedBorderColor = palette.borderStrong,
+                unfocusedBorderColor = palette.border,
                 focusedTextColor = palette.text,
                 unfocusedTextColor = palette.text,
                 cursorColor = palette.accent
@@ -169,7 +171,7 @@ fun SearchScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .clickable(onClick = onClearHistory)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
                                 )
                             }
                             LazyRow(
@@ -208,11 +210,11 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         pair.forEach { category ->
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 52.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 54.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(palette.surface)
                                     .clickable {
                                         focusManager.clearFocus()
@@ -220,13 +222,20 @@ fun SearchScreen(
                                         onSubmitQuery(category)
                                     }
                                     .padding(horizontal = 14.dp, vertical = 14.dp),
-                                contentAlignment = Alignment.CenterStart
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = palette.accent
+                                )
                                 Text(
                                     text = category,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = palette.text,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

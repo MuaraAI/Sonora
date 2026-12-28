@@ -395,7 +395,13 @@ fun LibraryScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PlaylistMosaicCover(artworkUris = covers, size = 128.dp, modifier = Modifier.fillMaxWidth())
+                            PlaylistMosaicCover(
+                                artworkUris = covers,
+                                size = 128.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -579,34 +585,17 @@ fun LibraryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (!isSelectionMode) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (onToggleLike != null) {
-                                        IconButton(
-                                            onClick = { onToggleLike(track) },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                contentDescription = strings.like,
-                                                tint = if (track.isLiked) palette.accent else palette.muted,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    if (onOpenTrackActions != null) {
-                                        IconButton(
-                                            onClick = { onOpenTrackActions(track) },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MoreVert,
-                                                contentDescription = "Track actions",
-                                                tint = palette.muted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
+                            if (!isSelectionMode && onOpenTrackActions != null) {
+                                IconButton(
+                                    onClick = { onOpenTrackActions(track) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Track actions",
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -873,12 +862,21 @@ internal fun PlaylistMosaicCover(
     ) {
         when {
             unique.size >= 4 -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
                         AsyncImage(model = unique[0], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
                         AsyncImage(model = unique[1], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
                     }
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
                         AsyncImage(model = unique[2], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
                         AsyncImage(model = unique[3], contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
                     }
@@ -896,7 +894,8 @@ internal fun PlaylistMosaicCover(
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
-                    tint = palette.accent
+                    tint = palette.accent,
+                    modifier = Modifier.size(size * 0.36f)
                 )
             }
         }
@@ -912,9 +911,16 @@ private fun LibraryEmptyState(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 24.dp, vertical = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = palette.muted,
+            modifier = Modifier.size(32.dp)
+        )
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,

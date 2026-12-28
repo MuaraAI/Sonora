@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -174,7 +175,7 @@ fun QueueSheet(
                                     )
                                     if (track.durationMs > 0L) {
                                         Text(
-                                            text = StatsAggregator.formatTimerMono(track.durationMs),
+                                            text = "· ${StatsAggregator.formatTimerMono(track.durationMs)}",
                                             style = SonoraTheme.monoStyle,
                                             color = palette.muted
                                         )
@@ -184,7 +185,7 @@ fun QueueSheet(
                             if (index > 0) {
                                 IconButton(
                                     onClick = { onMove(index, index - 1) },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowUpward,
@@ -193,11 +194,13 @@ fun QueueSheet(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.size(36.dp))
                             }
                             if (index < queue.lastIndex) {
                                 IconButton(
                                     onClick = { onMove(index, index + 1) },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowDownward,
@@ -206,10 +209,12 @@ fun QueueSheet(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.size(36.dp))
                             }
                             IconButton(
                                 onClick = { onRemove(index) },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,

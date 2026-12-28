@@ -2,6 +2,14 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.16] - 2026-12-28
+
+### Peningkatan
+- **Tipografi & Token Desain (`SonoraTheme.kt`, `ShareCardRenderer.kt`)**: memperbaiki campuran font weight palsu pada `SonoraBodyFont` dengan menambahkan `SonoraUiFont` (`Plus Jakarta Sans`) untuk tombol/tab/label, mendefinisikan `headlineSmall`, `titleSmall`, `bodyLarge`, dan `labelSmall` (menghilangkan fallback Roboto bawaan), memperkuat kontras border AMOLED (`#2E3540`), serta memakai font TTF asli Sonora pada Share Card & Lyric Quote Card.
+- **MiniPlayer & Chrome Navigasi (`MiniPlayer.kt`, `NavigationChrome.kt`)**: merapikan margin MiniPlayer, memindahkan progress bar 2dp ke sisi atas (tidak lagi terpotong sudut bawah), melunakkan border `#6B7588` ke `palette.border`, dan menyeragamkan radius tombol ke `8dp`.
+- **Polesan Search, Library, Queue, Lyrics, Now Playing & Stats**: search bar model pill dengan ikon genre & ellipsis, kartu Library `GRID` lebih lega (hapus tombol Like inline yang sempit), `PlaylistMosaicCover` kotak presisi 1:1 dengan celah `1.5dp` & ikon kosong proporsional, baris `QueueSheet` simetris dengan pemisah `·`, drag handle halus di `NowPlayingSheet`, lirik `headlineSmall` dengan ellipsis judul, serta kolom rank lebar tetap & angka hero tebal di `StatsScreen`.
+- **Versi Mediora engine (`bridge.mr`)**: memperbarui `mediora_version` dari `0.6.1` ke `0.6.2`.
+
 ## [0.0.15] - 2026-12-28
 
 ### Diperbaiki
