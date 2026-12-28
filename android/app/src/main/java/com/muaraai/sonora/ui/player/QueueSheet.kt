@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,6 +57,7 @@ fun QueueSheet(
     onDismiss: () -> Unit
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     val listState = rememberLazyListState()
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -89,7 +90,7 @@ fun QueueSheet(
                 )
                 if (queue.isNotEmpty()) {
                     TextButton(onClick = { showClearConfirm = true }) {
-                        Text("Clear", color = palette.accent)
+                        Text(strings.clear, color = palette.accent)
                     }
                 }
             }
@@ -102,12 +103,12 @@ fun QueueSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Queue is empty",
+                        text = strings.queueEmptyTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text
                     )
                     Text(
-                        text = "Play a song or swipe right on any track to add it up next.",
+                        text = strings.queueEmptyBody,
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted
                     )
@@ -231,16 +232,9 @@ fun QueueSheet(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.clearQueueTitle,
             onDismissRequest = { showClearConfirm = false },
-            containerColor = palette.surface,
-            title = { Text("Clear queue?", color = palette.text) },
-            text = {
-                Text(
-                    text = "Remove all ${queue.size} tracks from the current queue and stop playback?",
-                    color = palette.muted
-                )
-            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -248,14 +242,20 @@ fun QueueSheet(
                         onClear()
                     }
                 ) {
-                    Text("Clear", color = palette.warn)
+                    Text(strings.clear, color = palette.warn)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = strings.clearQueueBody(queue.size),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.muted
+            )
+        }
     }
 }

@@ -91,6 +91,7 @@ fun StatsScreen(
     onSelectSourceFilter: (StatsSourceFilter) -> Unit = {}
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     val context = LocalContext.current
     var previewFormat by remember { mutableStateOf<ShareCardFormat?>(null) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -152,7 +153,7 @@ fun StatsScreen(
                         )
                     }
                     Text(
-                        text = "Listening stats",
+                        text = strings.listeningStats,
                         style = MaterialTheme.typography.headlineMedium,
                         color = palette.text,
                         maxLines = 1,
@@ -221,7 +222,7 @@ fun StatsScreen(
                     color = palette.muted
                 )
                 Text(
-                    text = "Total listening time",
+                    text = strings.totalListeningTime,
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.muted
                 )
@@ -235,7 +236,7 @@ fun StatsScreen(
                     color = palette.accent
                 )
                 Text(
-                    text = "${summary.streakDays}-day streak",
+                    text = strings.dayStreak(summary.streakDays),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.text
                 )
@@ -285,13 +286,13 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SonoraPrimaryButton(
-                        label = "Share Story",
+                        label = strings.shareStory,
                         leadingIcon = Icons.Rounded.Share,
                         onClick = { previewFormat = ShareCardFormat.STORY },
                         modifier = Modifier.weight(1f)
                     )
                     SonoraSecondaryButton(
-                        label = "Share Square",
+                        label = strings.shareSquare,
                         leadingIcon = Icons.Rounded.Share,
                         onClick = { previewFormat = ShareCardFormat.SQUARE },
                         modifier = Modifier.weight(1f)
@@ -309,7 +310,7 @@ fun StatsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "No listening history for ${selectedPeriod.label.lowercase()}",
+                        text = strings.noStatsForPeriod(selectedPeriod.label),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text
                     )
@@ -325,7 +326,7 @@ fun StatsScreen(
         if (summary.topTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "Top tracks",
+                    text = strings.topTracks,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
@@ -346,7 +347,7 @@ fun StatsScreen(
         if (summary.topArtists.isNotEmpty()) {
             item {
                 Text(
-                    text = "Top artists",
+                    text = strings.topArtists,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
@@ -418,7 +419,7 @@ fun StatsScreen(
                                 previewFormat = null
                             }
                         ) {
-                            Text("Close", color = palette.muted)
+                            Text(strings.close, color = palette.muted)
                         }
                     }
                 }
@@ -436,7 +437,7 @@ fun StatsScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .heightIn(max = 340.dp)
+                        .heightIn(max = 290.dp)
                         .aspectRatio(animatedRatio)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.bg),
@@ -461,25 +462,31 @@ fun StatsScreen(
                 }
 
                 SonoraSegmentedControl(
-                    options = StatsSourceFilter.entries,
-                    selected = selectedSourceFilter,
-                    labelFor = { it.label },
-                    onSelect = onSelectSourceFilter
-                )
-
-                SonoraSegmentedControl(
                     options = ShareCardFormat.entries,
                     selected = activeFormat,
                     labelFor = { it.label },
                     onSelect = { previewFormat = it }
                 )
 
-                SonoraSegmentedControl(
-                    options = listOf(3, 5),
-                    selected = topTracksCount,
-                    labelFor = { "Top $it" },
-                    onSelect = { topTracksCount = it }
-                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(StatsSourceFilter.entries) { filter ->
+                        FilterPill(
+                            label = filter.label,
+                            selected = filter == selectedSourceFilter,
+                            onClick = { onSelectSourceFilter(filter) }
+                        )
+                    }
+                    items(listOf(3, 5)) { count ->
+                        FilterPill(
+                            label = "Top $count",
+                            selected = topTracksCount == count,
+                            onClick = { topTracksCount = count }
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -487,7 +494,7 @@ fun StatsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Show data usage ($dataUsageLabel)",
+                        text = strings.showDataUsage(dataUsageLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted,
                         modifier = Modifier.weight(1f)
@@ -509,7 +516,7 @@ fun StatsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Show ID ($userHashId)",
+                            text = strings.showId(userHashId),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.muted,
                             modifier = Modifier.weight(1f)
@@ -530,7 +537,7 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SonoraSecondaryButton(
-                        label = "Save",
+                        label = strings.save,
                         enabled = previewBitmap != null && !isRenderingPreview,
                         onClick = {
                             val ready = previewBitmap ?: return@SonoraSecondaryButton
@@ -539,7 +546,7 @@ fun StatsScreen(
                         modifier = Modifier.weight(1f)
                     )
                     SonoraPrimaryButton(
-                        label = "Share",
+                        label = strings.share,
                         enabled = previewBitmap != null && !isRenderingPreview,
                         onClick = {
                             val ready = previewBitmap ?: return@SonoraPrimaryButton
