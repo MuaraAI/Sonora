@@ -52,7 +52,7 @@
     <text x="93" y="28" fill="#2DC49A" text-anchor="middle">YouTube + Local</text>
 
     <rect x="202" y="0" width="136" height="44" rx="22" fill="#1E232B" stroke="#3B4250" stroke-width="1.5"/>
-    <text x="270" y="28" fill="#F0EEE9" text-anchor="middle">~3.5 MB</text>
+    <text x="270" y="28" fill="#F0EEE9" text-anchor="middle">~3.6 MB</text>
 
     <rect x="354" y="0" width="144" height="44" rx="22" fill="#1E232B" stroke="#3B4250" stroke-width="1.5"/>
     <text x="426" y="28" fill="#F0EEE9" text-anchor="middle">No FFmpeg</text>
