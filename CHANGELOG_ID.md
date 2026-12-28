@@ -2,6 +2,23 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.14] - 2026-12-28
+
+### Ditambahkan
+- **Integrasi YouTube Music `WEB_REMIX`** di `YouTubeClient.kt`: pencarian fokus lagu (`music.youtube.com/youtubei/v1/search`), strip suffix `" - Topic"`, filter `LIVE`, cover kotak HD (`=w544-h544-l90-rj`), dan rekomendasi lagu Up-Next (`/next` `RDAMVM`) untuk autoplay yang lebih relevan (dengan fallback transparan ke HTML search).
+- **Reorder playlist & repeat count per lagu (`Room v4`, `MIGRATION_3_4`)**: mode atur urutan `↑`/`↓` tersimpan ke `playlist_tracks.position`, picker jumlah ulang per lagu (`1×/2×/3×/5×/10×` atau custom `1–20×`) dengan instant `seekTo(0)` replay dan indikator `Ulang X/Y` di `NowPlayingSheet`.
+- **Cache lirik offline di Room (`cached_lyrics`)**: alur lookup `RAM → Room → LRCLIB → Room` dengan batas 512 KB dan pembersihan otomatis entri korup.
+- **Tema AMOLED Hitam Pekat** (`ThemeMode.AMOLED`, background `#000000`) dan dukungan **Reduced Motion** (`ANIMATOR_DURATION_SCALE == 0f`) di `SonoraEqualizer` dan `SonoraSkeleton`.
+- **Pengaman crash & downgrade DB**: `UncaughtExceptionHandler` ter-redaksi di `SonoraApp.attachBaseContext()` (`files/crashes/`) dan guard `PRAGMA user_version` di `SonoraDatabase.kt` (memindahkan `-wal`/`-shm` bersama backup).
+- Akses penuh `TrackActionSheet` di dalam playlist (ditambah **View artist**, **Share**, **Remove offline download**, dan konfirmasi hapus tunggal), tombol **Retry** di Search/Home/Artist/Lyrics, pill **"Jump to current"** di `LyricsSheet`, dialog konfirmasi **Clear** di `QueueSheet`, serta terjemahan EN/ID `PlaylistDetailScreen` + singular `"1 track"`.
+
+### Diperbaiki
+- **Keamanan data & unduhan**: `DownloadRepository.enqueue()` menjaga metadata kustom/like/`addedAt` serta memakai `ExistingWorkPolicy.KEEP` agar file `.part` aktif tidak terhapus; `DownloadWorker` memvalidasi `downloaded == totalExpected`, `.part.meta` (`quality|totalExpected|etag`), dan retry otomatis untuk error HTTP 429/5xx/IO sementara; membatalkan job aktif sebelum `deleteDownload()` / `clearAllDownloads()` / bulk delete.
+- **Ketahanan streaming YouTube**: rethrow `CancellationException` di luar `runCatching`, `ExtractionCooldown` (30s → 60s untuk 429/blokir 403), health tracking client atomik (`clientFailCounts.compute`), `hl`/`gl` mengikuti locale perangkat, parsing `expire=` (dikoreksi header HTTP `Date`), dan menghapus extra probe `bytes=0-0`.
+- **Keandalan playback & antrean**: perbaiki ghost sheet `showNowPlaying`/`showLyrics`/`showQueue` setelah Clear queue, sinkronkan status unduhan ke `NowPlayingSheet` aktif, guard `resolveGen` untuk `isResolving`, intent `playWhenResolved` + reset saat auto-advance/auto-skip, stop segera saat menghapus lagu aktif, `flushSession()` sebelum instant replay, watchdog stall 12s termasuk `STATE_BUFFERING`, fallback streaming saat file offline korup, restore `playbackSpeed` saat reconnect, `startIndex` untuk `videoId` duplikat, detached `flushSession()` di `release()`, serta simpan `repeatCount` saat `undoLastRemove()`.
+- **Library, Search, Home, Stats & Share Card**: `observeLocal()` urut `addedAt DESC`, `History` diperluas dari 15 ke 150, `searchLocal()` skip query kosong / escape `%`/`_`/`\` / bebas duplikat YouTube non-offline, bersihkan ghost ID playlist ter-pin + notifikasi pin ke-5 + tombol Pin/Like/`MoreVert` di `GRID`, dialog bulk-delete kontekstual, isolasi gestur `HorizontalPager` + `BackHandler`, `streakDays` ikut `sourceFilter` + format `"<1m"`, `ShareCardRenderer` dinamis `"Top N tracks"` / empty state / tinggi garis kutipan dinamis + tombol Save/Share nonaktif saat render, validasi panjang passphrase `trim()` di `BackupCrypto`, dan pesan error `UpdateChecker` terpisah (offline/rate-limit/404).
+- **Hardening Security & Code Review**: pergeseran posisi atomik `addTrackAt()` saat Undo, validasi ID 11 karakter di `onShareLink`, regex redaksi crash log lebih ketat, dan pembacaan queue segar di `onSetTrackRepeat`.
+
 ## [0.0.13] - 2026-12-27
 
 ### Diperbaiki
