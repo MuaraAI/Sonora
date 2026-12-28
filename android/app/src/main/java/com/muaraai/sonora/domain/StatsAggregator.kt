@@ -155,11 +155,11 @@ object StatsAggregator {
             StatsPeriod.TODAY -> today.format(fmt)
             StatsPeriod.THIS_WEEK -> {
                 val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                "${start.format(fmt)} - ${today.format(fmt)}"
+                if (start == today) today.format(fmt) else "${start.format(fmt)} - ${today.format(fmt)}"
             }
             StatsPeriod.THIS_MONTH -> {
                 val start = today.withDayOfMonth(1)
-                "${start.format(fmt)} - ${today.format(fmt)}"
+                if (start == today) today.format(fmt) else "${start.format(fmt)} - ${today.format(fmt)}"
             }
             StatsPeriod.ALL_TIME -> "All time through ${today.format(fmt)}"
         }

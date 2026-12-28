@@ -304,9 +304,12 @@ object ShareCardRenderer {
         }
         val footerStep = if (isSquare) 28f else 36f
         val watermarkY = h - margin - if (isSquare) 24f else 32f
+        val qrSize = if (isSquare) 136f else 164f
+        val qrBottom = watermarkY - if (isSquare) 26f else 30f
         val exportedY = watermarkY - if (context != null) 0f else footerStep
         val userIdY = exportedY - footerStep
-        val footerTop = if (!userIdLabel.isNullOrBlank()) userIdY else exportedY
+        val textFooterTop = if (!userIdLabel.isNullOrBlank()) userIdY else exportedY
+        val footerTop = if (context != null) minOf(textFooterTop, qrBottom - qrSize - 18f) else textFooterTop
         val maxTracks = topTracksCount.coerceIn(1, 5)
         val shownTracks = summary.topTracks.take(maxTracks)
 
@@ -420,8 +423,6 @@ object ShareCardRenderer {
         }
         canvas.drawText(exportedAt, footerX, exportedY, watermarkPaint)
         if (context != null) {
-            val qrSize = if (isSquare) 82f else 98f
-            val qrBottom = watermarkY - if (isSquare) 26f else 30f
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = if (isSquare) 16f else 18f
@@ -680,7 +681,7 @@ object ShareCardRenderer {
             textSize = 30f
             typeface = Typeface.SANS_SERIF
         }
-        val titleWidth = w - margin * 2 - if (context != null) 248f else 128f
+        val titleWidth = w - margin * 2 - if (context != null) 280f else 128f
         val safeTitle = TextUtils.ellipsize(trackTitle, titlePaint, titleWidth, TextUtils.TruncateAt.END).toString()
         val safeArtist = TextUtils.ellipsize(
             if (displayName.isNotBlank()) "$trackArtist · $displayName" else trackArtist,
@@ -694,7 +695,7 @@ object ShareCardRenderer {
         if (context != null) {
             val qrRight = w - margin - 56f
             val qrLabelY = h - margin - 32f
-            val qrSize = 96f
+            val qrSize = 156f
             val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_MUTED
                 textSize = 18f
@@ -720,12 +721,12 @@ object ShareCardRenderer {
         val qrBmp = runCatching {
             BitmapFactory.decodeResource(context.resources, R.drawable.qr_sonora)
         }.getOrNull() ?: return
-        val pad = 7f
+        val pad = (size * 0.09f).coerceAtLeast(12f)
         val badgeRect = RectF(right - size, bottom - size, right, bottom)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        canvas.drawRoundRect(badgeRect, 12f, 12f, bgPaint)
+        canvas.drawRoundRect(badgeRect, 14f, 14f, bgPaint)
         val dst = RectF(badgeRect.left + pad, badgeRect.top + pad, badgeRect.right - pad, badgeRect.bottom - pad)
-        val imgPaint = Paint().apply { isFilterBitmap = false }
+        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
         canvas.drawBitmap(qrBmp, null, dst, imgPaint)
         qrBmp.recycle()
     }
