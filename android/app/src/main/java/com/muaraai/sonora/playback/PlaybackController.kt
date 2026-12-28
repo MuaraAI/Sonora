@@ -566,9 +566,19 @@ class PlaybackController(
         isFetchingAutoplay = true
         try {
             val existingIds = queueManager.items.mapTo(mutableSetOf()) { it.id }
-            val query = "${seed.artist} ${seed.title} mix".trim()
-            val fetched = YouTubeClient.search(query, limit = 8).getOrNull().orEmpty()
+            val seedVideoId = seed.id.removePrefix("yt:")
+            val related = YouTubeClient.fetchRelatedTracks(seedVideoId, limit = 10)
+                .getOrNull()
+                .orEmpty()
                 .filter { "yt:${it.id}" !in existingIds }
+            val rawItems = if (related.isNotEmpty()) {
+                related
+            } else {
+                val query = "${seed.artist} ${seed.title} mix".trim()
+                YouTubeClient.search(query, limit = 8).getOrNull().orEmpty()
+                    .filter { "yt:${it.id}" !in existingIds }
+            }
+            val fetched = rawItems
                 .map { item ->
                     Track(
                         id = "yt:${item.id}",
