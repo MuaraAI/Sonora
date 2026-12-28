@@ -45,12 +45,10 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,7 +69,9 @@ import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.prefs.LibraryViewMode
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
+import com.muaraai.sonora.ui.components.SonoraTextField
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import kotlinx.coroutines.flow.Flow
@@ -696,45 +696,9 @@ fun LibraryScreen(
 
     if (showBulkPlaylistDialog) {
         var newName by remember { mutableStateOf("") }
-        AlertDialog(
+        SonoraDialog(
+            title = strings.addToPlaylist,
             onDismissRequest = { showBulkPlaylistDialog = false },
-            containerColor = palette.surface,
-            title = { Text(strings.addToPlaylist, color = palette.text) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onBulkCreatePlaylistAndAdd != null) {
-                        OutlinedTextField(
-                            value = newName,
-                            onValueChange = { newName = it },
-                            placeholder = { Text("Create new playlist...") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (playlists.isNotEmpty() && onBulkAddToPlaylist != null) {
-                        HorizontalDivider(color = palette.border)
-                        playlists.forEach { playlist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onBulkAddToPlaylist(playlist.id, selectedTracks)
-                                        selectedIds = emptySet()
-                                        showBulkPlaylistDialog = false
-                                    }
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = playlist.name,
-                                    color = palette.text,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                            }
-                        }
-                    }
-                }
-            },
             confirmButton = {
                 TextButton(
                     enabled = newName.isNotBlank() && onBulkCreatePlaylistAndAdd != null,
@@ -744,7 +708,10 @@ fun LibraryScreen(
                         showBulkPlaylistDialog = false
                     }
                 ) {
-                    Text("Create", color = palette.accent)
+                    Text(
+                        text = strings.create,
+                        color = if (newName.isNotBlank() && onBulkCreatePlaylistAndAdd != null) palette.accent else palette.muted
+                    )
                 }
             },
             dismissButton = {
@@ -752,7 +719,37 @@ fun LibraryScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            if (onBulkCreatePlaylistAndAdd != null) {
+                SonoraTextField(
+                    value = newName,
+                    onValueChange = { newName = it.take(MAX_PLAYLIST_NAME_LEN) },
+                    placeholder = strings.createNewPlaylistPlaceholder
+                )
+            }
+            if (playlists.isNotEmpty() && onBulkAddToPlaylist != null) {
+                HorizontalDivider(color = palette.border)
+                playlists.forEach { playlist ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onBulkAddToPlaylist(playlist.id, selectedTracks)
+                                selectedIds = emptySet()
+                                showBulkPlaylistDialog = false
+                            }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = playlist.name,
+                            color = palette.text,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (showBulkDeleteConfirm) {
@@ -779,16 +776,9 @@ fun LibraryScreen(
                 strings.delete
             )
         }
-        AlertDialog(
+        SonoraDialog(
+            title = dialogTitle,
             onDismissRequest = { showBulkDeleteConfirm = false },
-            containerColor = palette.surface,
-            title = { Text(dialogTitle, color = palette.text) },
-            text = {
-                Text(
-                    text = dialogBody,
-                    color = palette.muted
-                )
-            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -805,24 +795,21 @@ fun LibraryScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = dialogBody,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.muted
+            )
+        }
     }
 
     if (showCreateDialog) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.newPlaylist,
             onDismissRequest = {
                 showCreateDialog = false
                 playlistName = ""
-            },
-            containerColor = palette.surface,
-            title = { Text("New playlist", color = palette.text) },
-            text = {
-                OutlinedTextField(
-                    value = playlistName,
-                    onValueChange = { playlistName = it.take(MAX_PLAYLIST_NAME_LEN) },
-                    placeholder = { Text("Playlist name") },
-                    singleLine = true
-                )
             },
             confirmButton = {
                 TextButton(
@@ -833,7 +820,10 @@ fun LibraryScreen(
                         showCreateDialog = false
                     }
                 ) {
-                    Text("Create", color = palette.accent)
+                    Text(
+                        text = strings.create,
+                        color = if (playlistName.isNotBlank()) palette.accent else palette.muted
+                    )
                 }
             },
             dismissButton = {
@@ -841,7 +831,13 @@ fun LibraryScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            SonoraTextField(
+                value = playlistName,
+                onValueChange = { playlistName = it.take(MAX_PLAYLIST_NAME_LEN) },
+                placeholder = strings.playlistNamePlaceholder
+            )
+        }
     }
 }
 

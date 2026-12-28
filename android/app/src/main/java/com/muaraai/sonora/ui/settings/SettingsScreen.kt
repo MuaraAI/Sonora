@@ -26,13 +26,12 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -53,9 +52,11 @@ import coil3.compose.AsyncImage
 import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.prefs.AudioQuality
 import com.muaraai.sonora.data.prefs.ThemeMode
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
 import com.muaraai.sonora.ui.components.SonoraSegmentedControl
+import com.muaraai.sonora.ui.components.SonoraTextField
 import com.muaraai.sonora.ui.theme.AppLanguage
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
@@ -223,14 +224,16 @@ fun SettingsScreen(
                             }
                         }
                         TextButton(onClick = onPickProfileAvatar) {
-                            Text("Photo", color = palette.accent)
+                            Text(strings.photo, color = palette.accent)
                         }
                     }
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
                     SettingsNavRow(
                         label = strings.statsTimezone,
                         value = selectedTzLabel,
                         onClick = { showTimezoneSheet = true }
                     )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -259,6 +262,11 @@ fun SettingsScreen(
                             )
                         )
                     }
+                }
+            }
+
+            item {
+                SettingsCard(title = strings.sectionAppearancePlayback) {
                     Text(
                         text = strings.appearance,
                         style = MaterialTheme.typography.bodySmall,
@@ -282,7 +290,7 @@ fun SettingsScreen(
                         onSelect = onSelectLanguage
                     )
                     Text(
-                        text = "Streaming audio quality",
+                        text = strings.streamingAudioQuality,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
@@ -384,26 +392,29 @@ fun SettingsScreen(
 
             item {
                 SettingsCard(title = strings.sectionBackupStorage) {
-                    Text(
-                        text = "Offline downloads: $downloadedSizeLabel",
-                        style = SonoraTheme.monoStyle,
-                        color = palette.muted
-                    )
+                    AboutInfoRow(label = strings.offlineDownloadsLabel, value = downloadedSizeLabel)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Estimated data used: $dataUsageLabel",
-                            style = SonoraTheme.monoStyle,
-                            color = palette.muted,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = strings.estimatedDataUsed,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.text
+                            )
+                            Text(
+                                text = dataUsageLabel,
+                                style = SonoraTheme.monoStyle,
+                                color = palette.muted
+                            )
+                        }
                         TextButton(onClick = onResetDataUsage) {
-                            Text("Reset", color = palette.accent)
+                            Text(strings.reset, color = palette.accent)
                         }
                     }
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -425,22 +436,18 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SonoraSecondaryButton(
-                            label = strings.checkUpdates,
-                            onClick = onCheckForUpdates,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SonoraSecondaryButton(
-                            label = strings.clearDownloads,
-                            destructive = true,
-                            onClick = { confirmClear = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    SonoraSecondaryButton(
+                        label = strings.checkUpdates,
+                        onClick = onCheckForUpdates,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                    SonoraSecondaryButton(
+                        label = strings.clearDownloads,
+                        destructive = true,
+                        onClick = { confirmClear = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -490,19 +497,9 @@ fun SettingsScreen(
     }
 
     if (showProfileDialog) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.profileName,
             onDismissRequest = { showProfileDialog = false },
-            containerColor = palette.surface,
-            title = { Text("Profile name", color = palette.text) },
-            text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it.take(40) },
-                    placeholder = { Text("Your name", color = palette.muted) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -510,15 +507,21 @@ fun SettingsScreen(
                         showProfileDialog = false
                     }
                 ) {
-                    Text("Save", color = palette.accent)
+                    Text(strings.save, color = palette.accent)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showProfileDialog = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            SonoraTextField(
+                value = nameDraft,
+                onValueChange = { nameDraft = it.take(40) },
+                placeholder = strings.profileName
+            )
+        }
     }
 
     if (showTimezoneSheet) {
@@ -580,16 +583,9 @@ fun SettingsScreen(
     }
 
     if (confirmClear) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.clearDownloadsTitle,
             onDismissRequest = { confirmClear = false },
-            containerColor = palette.surface,
-            title = { Text("Clear offline downloads?", color = palette.text) },
-            text = {
-                Text(
-                    text = "This removes downloaded YouTube audio files ($downloadedSizeLabel). Local MP3 files on your phone stay untouched.",
-                    color = palette.muted
-                )
-            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -597,52 +593,31 @@ fun SettingsScreen(
                         onClearDownloads()
                     }
                 ) {
-                    Text("Clear", color = palette.warn)
+                    Text(strings.clear, color = palette.warn)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = strings.clearDownloadsBody(downloadedSizeLabel),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.muted
+            )
+        }
     }
 
     val mode = backupPassphraseMode
     if (mode != null) {
         val isExport = mode == "export"
         val validPw = passphraseDraft.isNotBlank() &&
-            (!isExport || passphraseDraft.length >= BackupCrypto.MIN_PASSPHRASE_LEN)
-        AlertDialog(
+            (!isExport || passphraseDraft.trim().length >= BackupCrypto.MIN_PASSPHRASE_LEN)
+        SonoraDialog(
+            title = if (isExport) strings.encryptBackupTitle else strings.decryptBackupTitle,
             onDismissRequest = { backupPassphraseMode = null },
-            containerColor = palette.surface,
-            title = {
-                Text(
-                    text = if (isExport) "Encrypt backup" else "Decrypt backup",
-                    color = palette.text
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isExport) {
-                            "Choose a passphrase (min ${BackupCrypto.MIN_PASSPHRASE_LEN} characters) to encrypt playlists, liked songs, stats, and preferences with AES-256-GCM."
-                        } else {
-                            "Enter the passphrase used when creating this .sonora backup."
-                        },
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = passphraseDraft,
-                        onValueChange = { passphraseDraft = it },
-                        placeholder = { Text("Passphrase") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
             confirmButton = {
                 TextButton(
                     enabled = validPw,
@@ -652,15 +627,34 @@ fun SettingsScreen(
                         if (isExport) onExportBackup(pw) else onImportBackup(pw)
                     }
                 ) {
-                    Text(if (isExport) "Save file" else "Choose file", color = palette.accent)
+                    Text(
+                        text = if (isExport) strings.saveFile else strings.chooseFile,
+                        color = if (validPw) palette.accent else palette.muted
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { backupPassphraseMode = null }) {
-                    Text("Cancel", color = palette.muted)
+                    Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = if (isExport) {
+                    strings.encryptBackupBody(BackupCrypto.MIN_PASSPHRASE_LEN)
+                } else {
+                    strings.decryptBackupBody
+                },
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            SonoraTextField(
+                value = passphraseDraft,
+                onValueChange = { passphraseDraft = it },
+                placeholder = strings.passphrasePlaceholder,
+                visualTransformation = PasswordVisualTransformation()
+            )
+        }
     }
 }
 

@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -50,14 +52,12 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -97,7 +97,9 @@ import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.playback.RepeatMode
 import com.muaraai.sonora.ui.components.LocalActiveDownloads
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraEqualizerIndicator
+import com.muaraai.sonora.ui.components.SonoraTextField
 import com.muaraai.sonora.ui.theme.SonoraTheme
 import java.util.Locale
 
@@ -175,13 +177,13 @@ fun NowPlayingSheet(
     }
 
     val sleepLabel = when {
-        state.sleepAtEndOfTrack -> "End of song"
+        state.sleepAtEndOfTrack -> strings.endOfSong
         state.sleepTimerRemainingSec != null -> {
             val mins = state.sleepTimerRemainingSec / 60
             val secs = state.sleepTimerRemainingSec % 60
             String.format(Locale.US, "%d:%02d", mins, secs)
         }
-        else -> "Sleep"
+        else -> strings.sleep
     }
     val sleepActive = state.sleepAtEndOfTrack || state.sleepTimerRemainingSec != null
 
@@ -241,6 +243,7 @@ fun NowPlayingSheet(
 
             Box(
                 modifier = Modifier
+                    .sizeIn(maxWidth = 360.dp, maxHeight = 360.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .graphicsLayer { translationX = dragOffsetX.value * 0.45f }
@@ -300,6 +303,24 @@ fun NowPlayingSheet(
                         }
                     }
                 }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = controlHint != null,
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                ) {
+                    Text(
+                        text = controlHint.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.bg.copy(alpha = 0.88f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -350,63 +371,68 @@ fun NowPlayingSheet(
                         !track.isOfflineAvailable -> 0
                         else -> -1
                     }
-                    AnimatedContent(
-                        targetState = dlState,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                        label = "nowPlayingDownloadState"
-                    ) { target ->
-                        when (target) {
-                            2 -> Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Downloaded offline",
-                                tint = palette.accent,
-                                modifier = Modifier
-                                    .padding(horizontal = 10.dp)
-                                    .size(22.dp)
-                            )
-                            1 -> {
-                                val pct = activeDownload?.percent ?: -1
-                                Row(
+                    Box(
+                        modifier = Modifier.widthIn(min = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = dlState,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                            label = "nowPlayingDownloadState"
+                        ) { target ->
+                            when (target) {
+                                2 -> Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = strings.savedOffline,
+                                    tint = palette.accent,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable(enabled = onCancelDownload != null) {
-                                            onCancelDownload?.invoke(track)
+                                        .padding(horizontal = 10.dp)
+                                        .size(22.dp)
+                                )
+                                1 -> {
+                                    val pct = activeDownload?.percent ?: -1
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable(enabled = onCancelDownload != null) {
+                                                onCancelDownload?.invoke(track)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (pct in 0..100) {
+                                            CircularProgressIndicator(
+                                                progress = { pct / 100f },
+                                                modifier = Modifier.size(18.dp),
+                                                color = palette.accent,
+                                                trackColor = palette.surfaceAlt,
+                                                strokeWidth = 2.2.dp
+                                            )
+                                            Text(
+                                                text = "$pct%",
+                                                style = SonoraTheme.monoStyle,
+                                                color = palette.accent
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = palette.accent,
+                                                trackColor = palette.surfaceAlt,
+                                                strokeWidth = 2.2.dp
+                                            )
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (pct in 0..100) {
-                                        CircularProgressIndicator(
-                                            progress = { pct / 100f },
-                                            modifier = Modifier.size(20.dp),
-                                            color = palette.accent,
-                                            trackColor = palette.surfaceAlt,
-                                            strokeWidth = 2.2.dp
-                                        )
-                                        Text(
-                                            text = "$pct%",
-                                            style = SonoraTheme.monoStyle,
-                                            color = palette.accent
-                                        )
-                                    } else {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            color = palette.accent,
-                                            trackColor = palette.surfaceAlt,
-                                            strokeWidth = 2.2.dp
-                                        )
                                     }
                                 }
+                                0 -> IconButton(onClick = { onDownload(track) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = strings.downloadOffline,
+                                        tint = palette.text
+                                    )
+                                }
+                                else -> Spacer(modifier = Modifier.size(48.dp))
                             }
-                            0 -> IconButton(onClick = { onDownload(track) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = "Download offline",
-                                    tint = palette.text
-                                )
-                            }
-                            else -> Unit
                         }
                     }
                 }
@@ -644,68 +670,15 @@ fun NowPlayingSheet(
                 }
             }
 
-            AnimatedVisibility(
-                visible = controlHint != null,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(180))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = controlHint.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.surface)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
             Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
     if (showAddToPlaylist) {
         var newName by remember { mutableStateOf("") }
-        AlertDialog(
+        SonoraDialog(
+            title = strings.addToPlaylist,
             onDismissRequest = { showAddToPlaylist = false },
-            containerColor = palette.surface,
-            title = { Text("Add to playlist", color = palette.text) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        placeholder = { Text("Create new playlist...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (playlists.isNotEmpty()) {
-                        LazyColumn(modifier = Modifier.height((playlists.size * 48).coerceAtMost(200).dp)) {
-                            items(playlists, key = { it.id }) { pl ->
-                                Text(
-                                    text = pl.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.text,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onAddToPlaylist(pl.id, track)
-                                            showAddToPlaylist = false
-                                        }
-                                        .padding(vertical = 12.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
             confirmButton = {
                 TextButton(
                     enabled = newName.isNotBlank(),
@@ -714,14 +687,41 @@ fun NowPlayingSheet(
                         showAddToPlaylist = false
                     }
                 ) {
-                    Text("Create & add", color = palette.accent)
+                    Text(
+                        text = strings.createAndAdd,
+                        color = if (newName.isNotBlank()) palette.accent else palette.muted
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddToPlaylist = false }) {
-                    Text("Close", color = palette.muted)
+                    Text(strings.close, color = palette.muted)
                 }
             }
-        )
+        ) {
+            SonoraTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                placeholder = strings.createNewPlaylistPlaceholder
+            )
+            if (playlists.isNotEmpty()) {
+                LazyColumn(modifier = Modifier.height((playlists.size * 48).coerceAtMost(200).dp)) {
+                    items(playlists, key = { it.id }) { pl ->
+                        Text(
+                            text = pl.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.text,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAddToPlaylist(pl.id, track)
+                                    showAddToPlaylist = false
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

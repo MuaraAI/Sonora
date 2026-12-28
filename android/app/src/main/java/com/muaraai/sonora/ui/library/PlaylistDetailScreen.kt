@@ -28,13 +28,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,8 +51,10 @@ import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.PlaylistTrackEntry
 import com.muaraai.sonora.ui.components.FilterPill
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraPrimaryButton
 import com.muaraai.sonora.ui.components.SonoraSecondaryButton
+import com.muaraai.sonora.ui.components.SonoraTextField
 import com.muaraai.sonora.ui.components.TrackRow
 import com.muaraai.sonora.ui.theme.SonoraTheme
 
@@ -246,110 +246,106 @@ fun PlaylistDetailScreen(
             itemsIndexed(entries, key = { _, entry -> entry.track.id }) { index, entry ->
                 val track = entry.track
                 var menuOpen by remember { mutableStateOf(false) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrackRow(
-                        track = track,
-                        isPlaying = track.id == currentTrackId,
-                        onClick = { onPlayTrack(track, index) },
-                        onPlayNext = { onPlayNext(track) },
-                        onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (entry.repeatCount > 1 && !isReordering) {
-                        Text(
-                            text = "${entry.repeatCount}×",
-                            style = SonoraTheme.monoStyle,
-                            color = palette.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(palette.surfaceAlt)
-                                .clickable { repeatTargetEntry = entry }
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
-                        )
-                    }
-                    if (isReordering) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                enabled = index > 0,
-                                onClick = { onMoveTrack(index, index - 1) },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Move up",
-                                    tint = if (index > 0) palette.text else palette.border,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                enabled = index < entries.lastIndex,
-                                onClick = { onMoveTrack(index, index + 1) },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Move down",
-                                    tint = if (index < entries.lastIndex) palette.text else palette.border,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = strings.moreActions,
-                                tint = palette.muted
+                TrackRow(
+                    track = track,
+                    isPlaying = track.id == currentTrackId,
+                    onClick = { onPlayTrack(track, index) },
+                    onPlayNext = { onPlayNext(track) },
+                    onLongClick = onOpenTrackActions?.let { fn -> { fn(track) } },
+                    trailingContent = {
+                        if (entry.repeatCount > 1 && !isReordering) {
+                            Text(
+                                text = "${entry.repeatCount}×",
+                                style = SonoraTheme.monoStyle,
+                                color = palette.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.surfaceAlt)
+                                    .clickable { repeatTargetEntry = entry }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
                             )
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(strings.playNext) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onPlayNext(track)
-                                    }
+                        }
+                        if (isReordering) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    enabled = index > 0,
+                                    onClick = { onMoveTrack(index, index - 1) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = "Move up",
+                                        tint = if (index > 0) palette.text else palette.border,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    enabled = index < entries.lastIndex,
+                                    onClick = { onMoveTrack(index, index + 1) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDownward,
+                                        contentDescription = "Move down",
+                                        tint = if (index < entries.lastIndex) palette.text else palette.border,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = strings.moreActions,
+                                    tint = palette.muted
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("${strings.repeatPerTrack} (${entry.repeatCount}×)") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Repeat,
-                                            contentDescription = null,
-                                            tint = if (entry.repeatCount > 1) palette.accent else palette.muted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        menuOpen = false
-                                        repeatTargetEntry = entry
-                                    }
-                                )
-                                if (onOpenTrackActions != null) {
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false }
+                                ) {
                                     DropdownMenuItem(
-                                        text = { Text(strings.moreActions) },
+                                        text = { Text(strings.playNext) },
                                         onClick = {
                                             menuOpen = false
-                                            onOpenTrackActions(track)
+                                            onPlayNext(track)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("${strings.repeatPerTrack} (${entry.repeatCount}×)") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Repeat,
+                                                contentDescription = null,
+                                                tint = if (entry.repeatCount > 1) palette.accent else palette.muted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            repeatTargetEntry = entry
+                                        }
+                                    )
+                                    if (onOpenTrackActions != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(strings.moreActions) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onOpenTrackActions(track)
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(strings.removeFromPlaylist, color = palette.warn) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onRemoveTrack(entry)
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(strings.removeFromPlaylist, color = palette.warn) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onRemoveTrack(entry)
-                                    }
-                                )
                             }
                         }
                     }
-                }
+                )
             }
         }
     }
@@ -360,52 +356,12 @@ fun PlaylistDetailScreen(
             mutableStateOf(editingRepeat.repeatCount.toString())
         }
         val presets = listOf(1, 2, 3, 5, 10)
-        AlertDialog(
+        val parsed = customValue.toIntOrNull()
+        val valid = parsed != null && parsed in 1..20
+        SonoraDialog(
+            title = strings.repeatPerTrack,
             onDismissRequest = { repeatTargetEntry = null },
-            containerColor = palette.surface,
-            title = { Text(strings.repeatPerTrack, color = palette.text) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = editingRepeat.track.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = strings.repeatPerTrackHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        presets.forEach { preset ->
-                            FilterPill(
-                                label = "${preset}×",
-                                selected = customValue.toIntOrNull() == preset,
-                                onClick = { customValue = preset.toString() }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = customValue,
-                        onValueChange = { raw ->
-                            val digits = raw.filter(Char::isDigit).take(2)
-                            customValue = digits
-                        },
-                        label = { Text("1 – 20") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
             confirmButton = {
-                val parsed = customValue.toIntOrNull()
-                val valid = parsed != null && parsed in 1..20
                 TextButton(
                     enabled = valid,
                     onClick = {
@@ -421,24 +377,48 @@ fun PlaylistDetailScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = editingRepeat.track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = strings.repeatPerTrackHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                presets.forEach { preset ->
+                    FilterPill(
+                        label = "${preset}×",
+                        selected = customValue.toIntOrNull() == preset,
+                        onClick = { customValue = preset.toString() }
+                    )
+                }
+            }
+            SonoraTextField(
+                value = customValue,
+                onValueChange = { raw ->
+                    customValue = raw.filter(Char::isDigit).take(2)
+                },
+                label = "1 – 20",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
     }
 
     if (showRename) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.renamePlaylist,
             onDismissRequest = {
                 showRename = false
                 renameDraft = playlist.name
-            },
-            containerColor = palette.surface,
-            title = { Text(strings.renamePlaylist, color = palette.text) },
-            text = {
-                OutlinedTextField(
-                    value = renameDraft,
-                    onValueChange = { renameDraft = it.take(50) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             },
             confirmButton = {
                 TextButton(
@@ -448,7 +428,7 @@ fun PlaylistDetailScreen(
                         showRename = false
                     }
                 ) {
-                    Text(strings.save, color = palette.accent)
+                    Text(strings.save, color = if (renameDraft.isNotBlank()) palette.accent else palette.muted)
                 }
             },
             dismissButton = {
@@ -459,20 +439,19 @@ fun PlaylistDetailScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            SonoraTextField(
+                value = renameDraft,
+                onValueChange = { renameDraft = it.take(50) },
+                placeholder = strings.playlistNamePlaceholder
+            )
+        }
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.deletePlaylistTitle,
             onDismissRequest = { confirmDelete = false },
-            containerColor = palette.surface,
-            title = { Text(strings.deletePlaylistTitle, color = palette.text) },
-            text = {
-                Text(
-                    text = strings.deletePlaylistBody(playlist.name),
-                    color = palette.muted
-                )
-            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -488,6 +467,12 @@ fun PlaylistDetailScreen(
                     Text(strings.cancel, color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = strings.deletePlaylistBody(playlist.name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.muted
+            )
+        }
     }
 }

@@ -67,6 +67,7 @@ fun LyricsSheet(
     onDismiss: () -> Unit
 ) {
     val palette = SonoraTheme.colors
+    val strings = SonoraTheme.strings
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val lines = lyrics?.lines.orEmpty()
@@ -116,13 +117,13 @@ fun LyricsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Lyrics",
+                            text = strings.lyrics,
                             style = MaterialTheme.typography.headlineMedium,
                             color = palette.text
                         )
                         if (lyrics != null && lines.isNotEmpty()) {
                             Text(
-                                text = if (isSynced) "Synced" else "Plain",
+                                text = if (isSynced) strings.synced else strings.plain,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isSynced) palette.accent else palette.muted,
                                 modifier = Modifier
@@ -182,14 +183,14 @@ fun LyricsSheet(
                         )
                         if (onRetry != null) {
                             TextButton(onClick = onRetry) {
-                                Text("Retry", color = palette.accent)
+                                Text(strings.retry, color = palette.accent)
                             }
                         }
                     }
                 }
                 lines.isEmpty() -> {
                     Text(
-                        text = "No lyrics or transcript found for this track.",
+                        text = strings.noLyricsFound,
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted,
                         modifier = Modifier.padding(vertical = 32.dp)
@@ -243,7 +244,7 @@ fun LyricsSheet(
                         }
                         if (isSynced && userScrolledRecently && activeIdx >= 0) {
                             Text(
-                                text = "Jump to current",
+                                text = strings.jumpToCurrent,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.bg,
                                 modifier = Modifier
