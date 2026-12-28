@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -134,7 +135,9 @@ fun LyricsSheet(
                     Text(
                         text = if (trackArtist.isNotBlank()) "$trackTitle · $trackArtist" else trackTitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted
+                        color = palette.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 val shareable = if (isSynced) lines.getOrNull(activeIdx)?.text else null
@@ -217,9 +220,10 @@ fun LyricsSheet(
                                 )
                                 Text(
                                     text = line.text,
-                                    fontSize = 19.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                    lineHeight = 27.sp,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                        lineHeight = 27.sp
+                                    ),
                                     color = lineColor,
                                     modifier = Modifier
                                         .fillMaxWidth()

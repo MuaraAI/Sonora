@@ -82,16 +82,13 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.bg)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(palette.surface)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = dragOffset.value * 0.35f }
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.surfaceAlt)
-                .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                .background(palette.surfaceAlt.copy(alpha = 0.7f))
                 .clickable(onClick = onExpand)
                 .pointerInput(track.id) {
                     detectHorizontalDragGestures(
@@ -116,12 +113,26 @@ fun MiniPlayer(
                     )
                 }
         ) {
+            // Top-edge progress bar so corners never clip early playback progress.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(palette.border.copy(alpha = 0.45f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.dp)
+                        .background(palette.accent)
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -223,20 +234,6 @@ fun MiniPlayer(
                         }
                     }
                 }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(palette.surface)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.dp)
-                        .background(palette.accent)
-                )
             }
         }
     }

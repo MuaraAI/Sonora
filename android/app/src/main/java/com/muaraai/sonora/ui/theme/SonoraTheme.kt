@@ -52,7 +52,7 @@ val SonoraAmoledPalette = SonoraDarkPalette.copy(
     bg = Color(0xFF000000),
     surface = Color(0xFF0A0C0F),
     surfaceAlt = Color(0xFF14181F),
-    border = Color(0xFF252A33)
+    border = Color(0xFF2E3540)
 )
 
 val SonoraLightPalette = SonoraPalette(
@@ -77,9 +77,13 @@ private val SonoraDisplayFont = FontFamily(
 )
 
 private val SonoraBodyFont = FontFamily(
-    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
-    Font(R.font.ibm_plex_sans_regular, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold)
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal)
+)
+
+private val SonoraUiFont = FontFamily(
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold)
 )
 
 private val SonoraMonoFont = FontFamily(
@@ -116,12 +120,32 @@ private val SonoraTypography = Typography(
         lineHeight = 28.sp,
         letterSpacing = (-0.44).sp
     ),
+    headlineSmall = TextStyle(
+        fontFamily = SonoraDisplayFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.3).sp
+    ),
     titleMedium = TextStyle(
         fontFamily = SonoraDisplayFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = (-0.16).sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = SonoraUiFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = SonoraBodyFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = SonoraBodyFont,
@@ -136,10 +160,16 @@ private val SonoraTypography = Typography(
         lineHeight = 16.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = SonoraBodyFont,
-        fontWeight = FontWeight.Medium,
+        fontFamily = SonoraUiFont,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = SonoraUiFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
     )
 )
 

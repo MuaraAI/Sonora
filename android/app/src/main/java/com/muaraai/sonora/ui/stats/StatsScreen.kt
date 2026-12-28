@@ -162,14 +162,15 @@ fun StatsScreen(
                 Text(
                     text = summary.zoneId,
                     style = SonoraTheme.monoStyle,
-                    color = palette.accent,
+                    color = palette.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(50))
+                        .background(palette.surface)
                         .clickable(onClick = onOpenTimezoneSettings)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
         }
@@ -205,7 +206,7 @@ fun StatsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.surface)
                     .padding(20.dp),
@@ -226,7 +227,11 @@ fun StatsScreen(
                 )
                 Text(
                     text = StatsAggregator.formatDurationHuman(summary.totalListenedMs),
-                    style = SonoraTheme.monoStyle.copy(fontSize = 36.sp, lineHeight = 42.sp),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 36.sp,
+                        lineHeight = 42.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = palette.accent
                 )
                 Text(
@@ -258,9 +263,10 @@ fun StatsScreen(
                     )
                 }
 
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     LegendDotLabel(
                         dotColor = palette.accent,
@@ -592,7 +598,8 @@ private fun StatRankRow(
         Text(
             text = "$rank",
             style = SonoraTheme.monoStyle,
-            color = palette.accent
+            color = palette.accent,
+            modifier = Modifier.size(width = 24.dp, height = 18.dp)
         )
         Box(
             modifier = Modifier
