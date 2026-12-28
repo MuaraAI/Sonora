@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -111,6 +112,12 @@ class SonoraPlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        AudioEqualizerHolder.attachToSession(player.audioSessionId)
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                AudioEqualizerHolder.attachToSession(audioSessionId)
+            }
+        })
 
         val launchIntent = PendingIntent.getActivity(
             this,
@@ -137,6 +144,7 @@ class SonoraPlaybackService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     override fun onDestroy() {
+        AudioEqualizerHolder.release()
         StreamHeaderStore.clear()
         mediaSession?.run {
             player.release()

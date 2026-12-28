@@ -73,6 +73,9 @@ import com.muaraai.sonora.domain.StatsSourceFilter
 import com.muaraai.sonora.domain.model.StatsPeriod
 import com.muaraai.sonora.domain.model.Track
 import com.muaraai.sonora.domain.repository.LyricsResult
+import com.muaraai.sonora.playback.AudioEqualizerHolder
+import com.muaraai.sonora.playback.EqPreset
+import com.muaraai.sonora.playback.EqSettings
 import com.muaraai.sonora.ui.components.LocalActiveDownloads
 import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
@@ -83,6 +86,7 @@ import com.muaraai.sonora.ui.home.HomeScreen
 import com.muaraai.sonora.ui.library.LibraryFilter
 import com.muaraai.sonora.ui.library.LibraryScreen
 import com.muaraai.sonora.ui.library.PlaylistDetailScreen
+import com.muaraai.sonora.ui.player.EqualizerSheet
 import com.muaraai.sonora.ui.player.LyricsSheet
 import com.muaraai.sonora.ui.player.NowPlayingSheet
 import com.muaraai.sonora.ui.player.QueueSheet
@@ -145,6 +149,7 @@ private fun SonoraRoot(
     var searchTrigger by remember { mutableStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
     var currentLyrics by remember { mutableStateOf<LyricsResult?>(null) }
     var isLoadingLyrics by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
@@ -152,6 +157,7 @@ private fun SonoraRoot(
     var statsSourceFilter by remember { mutableStateOf(StatsSourceFilter.ALL) }
 
     var searchQuery by remember { mutableStateOf("") }
+    var searchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
     var popularTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var isLoadingPopular by remember { mutableStateOf(true) }
@@ -374,6 +380,20 @@ private fun SonoraRoot(
         container.playbackController.setAudioQuality(prefs.audioQuality)
     }
 
+    LaunchedEffect(prefs.offlineMode) {
+        container.playbackController.setOfflineMode(prefs.offlineMode)
+    }
+
+    LaunchedEffect(prefs.eqEnabled, prefs.eqPreset, prefs.eqBandsDb) {
+        AudioEqualizerHolder.updateSettings(
+            EqSettings(
+                enabled = prefs.eqEnabled,
+                preset = prefs.eqPreset,
+                bandsDb = prefs.eqBandsDb
+            )
+        )
+    }
+
     LaunchedEffect(Unit) {
         container.playbackController.setDataUsageListener { bytes ->
             scope.launch { container.userPreferences.addEstimatedDataBytes(bytes) }
@@ -484,16 +504,23 @@ private fun SonoraRoot(
         isLoadingLyrics = false
     }
 
-    // Debounced live YouTube search (350ms). History is saved ONLY on submit/tap.
-    LaunchedEffect(searchQuery, searchTrigger) {
+    // Debounced live YouTube search (350ms) and suggestions (220ms). History is saved ONLY on submit/tap.
+    LaunchedEffect(searchQuery, searchTrigger, prefs.offlineMode) {
         val trimmed = searchQuery.trim()
         searchError = null
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || prefs.offlineMode) {
             youtubeResults = emptyList()
+            searchSuggestions = emptyList()
             isSearchingYt = false
             return@LaunchedEffect
         }
-        delay(350L)
+        if (trimmed.length >= 2) {
+            delay(220L)
+            searchSuggestions = YouTubeClient.fetchSearchSuggestions(trimmed, limit = 5)
+        } else {
+            searchSuggestions = emptyList()
+        }
+        delay(130L)
         isSearchingYt = true
         container.searchRepository.searchYouTube(trimmed)
             .onSuccess { youtubeResults = it }
@@ -554,7 +581,7 @@ private fun SonoraRoot(
     val startDownload: (Track) -> Unit = { track ->
         trackTitleById = trackTitleById + (track.id to track.title)
         scope.launch {
-            container.downloadRepository.enqueue(track)
+            container.downloadRepository.enqueue(track, wifiOnly = prefs.wifiOnlyDownloads)
             snackbarHostState.showSnackbar(strings.downloadStarted(track.title))
         }
     }
@@ -699,7 +726,9 @@ private fun SonoraRoot(
                                 }
                                 if (toDownload.isNotEmpty()) {
                                     scope.launch {
-                                        toDownload.forEach { container.downloadRepository.enqueue(it) }
+                                        toDownload.forEach {
+                                            container.downloadRepository.enqueue(it, wifiOnly = prefs.wifiOnlyDownloads)
+                                        }
                                         snackbarHostState.showSnackbar("Queued ${toDownload.size} downloads")
                                     }
                                 }
@@ -890,6 +919,17 @@ private fun SonoraRoot(
                                 snackbarHostState.showSnackbar("Cleared offline downloads")
                             }
                         },
+                        offlineMode = prefs.offlineMode,
+                        wifiOnlyDownloads = prefs.wifiOnlyDownloads,
+                        eqEnabled = prefs.eqEnabled,
+                        eqPresetLabel = prefs.eqPreset.label,
+                        onToggleOfflineMode = { enabled ->
+                            scope.launch { container.userPreferences.setOfflineMode(enabled) }
+                        },
+                        onToggleWifiOnlyDownloads = { enabled ->
+                            scope.launch { container.userPreferences.setWifiOnlyDownloads(enabled) }
+                        },
+                        onOpenEqualizer = { showEqualizer = true },
                         onBack = navigateBack
                     )
                 }
@@ -1011,9 +1051,18 @@ private fun SonoraRoot(
                                 currentTrackId = playbackState.currentTrack?.id,
                                 onQueryChange = { searchQuery = it },
                                 onSubmitQuery = { submitted ->
+                                    searchSuggestions = emptyList()
                                     searchTrigger += 1
                                     scope.launch { container.userPreferences.addSearchHistory(submitted) }
                                 },
+                                suggestions = searchSuggestions,
+                                onSuggestionClick = { suggestion ->
+                                    searchSuggestions = emptyList()
+                                    searchQuery = suggestion
+                                    searchTrigger += 1
+                                    scope.launch { container.userPreferences.addSearchHistory(suggestion) }
+                                },
+                                offlineMode = prefs.offlineMode,
                                 onClearHistory = {
                                     scope.launch { container.userPreferences.clearSearchHistory() }
                                 },
@@ -1195,7 +1244,34 @@ private fun SonoraRoot(
                 }
             },
             onOpenLyrics = { showLyrics = true },
-            onOpenQueue = { showQueue = true }
+            onOpenQueue = { showQueue = true },
+            onOpenEqualizer = { showEqualizer = true }
+        )
+    }
+
+    if (showEqualizer) {
+        EqualizerSheet(
+            settings = EqSettings(
+                enabled = prefs.eqEnabled,
+                preset = prefs.eqPreset,
+                bandsDb = prefs.eqBandsDb
+            ),
+            onToggleEnabled = { enabled ->
+                scope.launch { container.userPreferences.setEqEnabled(enabled) }
+            },
+            onSelectPreset = { preset ->
+                scope.launch { container.userPreferences.setEqPreset(preset, preset.bandsDb) }
+            },
+            onBandChange = { bandIndex, valueDb ->
+                val updated = prefs.eqBandsDb.toMutableList()
+                while (updated.size < 5) updated.add(0)
+                updated[bandIndex] = valueDb
+                scope.launch { container.userPreferences.setEqPreset(EqPreset.CUSTOM, updated) }
+            },
+            onReset = {
+                scope.launch { container.userPreferences.setEqPreset(EqPreset.FLAT, EqPreset.FLAT.bandsDb) }
+            },
+            onDismiss = { showEqualizer = false }
         )
     }
 

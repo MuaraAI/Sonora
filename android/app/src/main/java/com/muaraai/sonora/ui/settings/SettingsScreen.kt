@@ -115,6 +115,13 @@ fun SettingsScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onClearDownloads: () -> Unit,
     onBack: () -> Unit,
+    offlineMode: Boolean = false,
+    wifiOnlyDownloads: Boolean = false,
+    eqEnabled: Boolean = false,
+    eqPresetLabel: String = "Flat",
+    onToggleOfflineMode: (Boolean) -> Unit = {},
+    onToggleWifiOnlyDownloads: (Boolean) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -300,6 +307,69 @@ fun SettingsScreen(
                         labelFor = { it.label },
                         onSelect = onSelectAudioQuality
                     )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                    SettingsNavRow(
+                        label = strings.equalizer,
+                        value = if (eqEnabled) "${strings.onLabel} · $eqPresetLabel" else strings.offLabel,
+                        onClick = onOpenEqualizer
+                    )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.offlineMode,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.text
+                            )
+                            Text(
+                                text = strings.offlineModeSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted
+                            )
+                        }
+                        Switch(
+                            checked = offlineMode,
+                            onCheckedChange = onToggleOfflineMode,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.accentInk,
+                                checkedTrackColor = palette.accent
+                            )
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.wifiOnlyDownloads,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.text
+                            )
+                            Text(
+                                text = strings.wifiOnlyDownloadsSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted
+                            )
+                        }
+                        Switch(
+                            checked = wifiOnlyDownloads,
+                            onCheckedChange = onToggleWifiOnlyDownloads,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.accentInk,
+                                checkedTrackColor = palette.accent
+                            )
+                        )
+                    }
                 }
             }
 
