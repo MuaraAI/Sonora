@@ -405,14 +405,15 @@ fun PlaylistDetailScreen(
             },
             confirmButton = {
                 val parsed = customValue.toIntOrNull()
+                val valid = parsed != null && parsed in 1..20
                 TextButton(
-                    enabled = parsed != null && parsed in 1..20,
+                    enabled = valid,
                     onClick = {
                         parsed?.let { onSetTrackRepeat(editingRepeat.track, it) }
                         repeatTargetEntry = null
                     }
                 ) {
-                    Text(strings.save, color = palette.accent)
+                    Text(strings.save, color = if (valid) palette.accent else palette.muted)
                 }
             },
             dismissButton = {

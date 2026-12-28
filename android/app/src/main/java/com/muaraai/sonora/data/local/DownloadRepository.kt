@@ -96,7 +96,7 @@ class DownloadRepository(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             uniqueNameFor(track.id),
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request
         )
     }

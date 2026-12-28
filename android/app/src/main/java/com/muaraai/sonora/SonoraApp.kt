@@ -77,8 +77,8 @@ class SonoraApp : Application(), SingletonImageLoader.Factory {
 
     private fun redactSensitive(raw: String): String {
         return raw
-            .replace(Regex("(?i)(authorization|cookie|set-cookie|sapisid)\\s*[:=]\\s*[^\\r\\n]+"), "$1: [REDACTED]")
-            .replace(Regex("([?&](?:sig|signature|n|lsig|pot)=)[^&\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)\"?(authorization|cookie|set-cookie|sapisid|x-goog-signature)\"?\\s*[:=]\\s*[^\\r\\n]+"), "$1: [REDACTED]")
+            .replace(Regex("(?i)([?&](?:sig|signature|n|lsig|pot|token|access_token|key|api_key)=)[^&\\s]+"), "$1[REDACTED]")
     }
 
     override fun newImageLoader(context: Context): ImageLoader {

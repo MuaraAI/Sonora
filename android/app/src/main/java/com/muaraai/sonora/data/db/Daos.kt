@@ -192,13 +192,18 @@ interface PlaylistDao {
         return rowId != -1L
     }
 
+    @Query("UPDATE playlist_tracks SET position = position + 1 WHERE playlistId = :playlistId AND position >= :position")
+    suspend fun shiftPositionsFrom(playlistId: Long, position: Int)
+
     @Transaction
     suspend fun addTrackAt(playlistId: Long, trackId: String, position: Int, repeatCount: Int = 1) {
+        val safePos = position.coerceAtLeast(0)
+        shiftPositionsFrom(playlistId, safePos)
         addTrackRef(
             PlaylistTrackCrossRef(
                 playlistId = playlistId,
                 trackId = trackId,
-                position = position.coerceAtLeast(0),
+                position = safePos,
                 repeatCount = repeatCount.coerceIn(1, 20)
             )
         )

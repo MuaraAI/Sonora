@@ -79,9 +79,12 @@ abstract class SonoraDatabase : RoomDatabase() {
             }.getOrNull() ?: return
             if (existingVersion > DB_VERSION) {
                 val backup = File(dbFile.parentFile, "$DB_NAME.downgrade_v${existingVersion}_${System.currentTimeMillis()}")
-                dbFile.renameTo(backup)
-                File(dbFile.parentFile, "$DB_NAME-wal").delete()
-                File(dbFile.parentFile, "$DB_NAME-shm").delete()
+                if (dbFile.renameTo(backup)) {
+                    val wal = File(dbFile.parentFile, "$DB_NAME-wal")
+                    if (wal.exists()) wal.renameTo(File(dbFile.parentFile, "${backup.name}-wal"))
+                    val shm = File(dbFile.parentFile, "$DB_NAME-shm")
+                    if (shm.exists()) shm.renameTo(File(dbFile.parentFile, "${backup.name}-shm"))
+                }
             }
         }
     }

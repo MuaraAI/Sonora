@@ -73,8 +73,10 @@ class PlaybackController(
     private var networkRetryCount: Int = 0
     private var playWhenResolved: Boolean = true
     private var isResolving: Boolean = false
+    private var resolveGen: Long = 0L
     private var lastWatchdogPosMs: Long = -1L
     private var stallSinceMs: Long = 0L
+    private var bufferingSinceMs: Long = 0L
     private var isFetchingAutoplay = false
     private var queueGeneration = 0L
     private var isPlaylistQueue = false
@@ -159,6 +161,7 @@ class PlaybackController(
                     mediaController?.currentMediaItem?.mediaId == next.id
                 ) {
                     // Instant replay for RepeatMode.ONE or per-track repeat (e.g. 2/5).
+                    flushSession()
                     syncQueueState()
                     sessionTracker.onTrackStarted(next, isPlaying = true)
                     mediaController?.seekTo(0L)
@@ -166,6 +169,7 @@ class PlaybackController(
                 } else {
                     retriedExpiryForTrackId = null
                     networkRetryCount = 0
+                    playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
                 }
@@ -221,6 +225,7 @@ class PlaybackController(
                     retriedExpiryForTrackId = null
                     networkRetryCount = 0
                     recoveryRefreshCount = 0
+                    playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
                     return
@@ -348,8 +353,9 @@ class PlaybackController(
     fun removeFromQueue(index: Int): Track? {
         val removed = queueManager.items.getOrNull(index) ?: return null
         val prevCurrentIdx = queueManager.currentIndex
+        val removedRepeat = queueManager.targetRepeatAt(index)
         val removingCurrent = index == prevCurrentIdx
-        lastRemovedTrack = Triple(index, removed, prevCurrentIdx)
+        lastRemovedTrack = Triple(index, removed, removedRepeat)
         queueManager.removeAt(index)
         syncQueueState()
         if (removingCurrent) {
@@ -379,9 +385,9 @@ class PlaybackController(
     }
 
     fun undoLastRemove(): Boolean {
-        val (index, track, _) = lastRemovedTrack ?: return false
+        val (index, track, repeatCount) = lastRemovedTrack ?: return false
         lastRemovedTrack = null
-        queueManager.insertAt(index, track)
+        queueManager.insertAt(index, track, repeatCount)
         syncQueueState()
         return true
     }
@@ -630,6 +636,7 @@ class PlaybackController(
     }
 
     private suspend fun resolveAndPlay(track: Track, resumePositionMs: Long = 0L) {
+        val myGen = ++resolveGen
         isResolving = true
         try {
         flushSession()
@@ -752,7 +759,9 @@ class PlaybackController(
             }
         }
         } finally {
-            isResolving = false
+            if (resolveGen == myGen) {
+                isResolving = false
+            }
         }
     }
 
@@ -833,6 +842,27 @@ class PlaybackController(
                             }
                         }
                     }
+                    bufferingSinceMs = 0L
+                } else if (controller != null &&
+                    controller.playbackState == Player.STATE_BUFFERING &&
+                    controller.playWhenReady &&
+                    !isResolving
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (bufferingSinceMs == 0L) {
+                        bufferingSinceMs = now
+                    } else if (now - bufferingSinceMs >= STALL_WATCHDOG_MS) {
+                        bufferingSinceMs = 0L
+                        val pos = controller.currentPosition.coerceAtLeast(0L)
+                        queueManager.currentTrack?.let { current ->
+                            if (recoveryRefreshCount < MAX_RECOVERY_REFRESHES) {
+                                recoveryRefreshCount += 1
+                                launchResolve(current, resumePositionMs = pos)
+                            }
+                        }
+                    }
+                } else {
+                    bufferingSinceMs = 0L
                 }
                 delay(500L)
             }

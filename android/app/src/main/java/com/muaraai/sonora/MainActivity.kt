@@ -728,7 +728,8 @@ private fun SonoraRoot(
                             onSetTrackRepeat = { track, count ->
                                 scope.launch {
                                     container.playlistRepository.setTrackRepeat(playlist.id, track.id, count)
-                                    val qIdx = playbackState.queue.indexOfFirst { it.id == track.id }
+                                    val freshQueue = container.playbackController.state.value.queue
+                                    val qIdx = freshQueue.indexOfFirst { it.id == track.id }
                                     if (qIdx >= 0) {
                                         container.playbackController.setTrackRepeatCount(qIdx, count)
                                     }
@@ -1299,8 +1300,10 @@ private fun SonoraRoot(
                 subScreen = SubScreen.ARTIST
             },
             onShareLink = { t ->
-                val shareText = if (t.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE) {
-                    "${t.title} — ${t.artist}\nhttps://www.youtube.com/watch?v=${t.id.removePrefix("yt:")}"
+                val vid = t.id.removePrefix("yt:")
+                val isValidVid = Regex("^[A-Za-z0-9_-]{11}$").matches(vid)
+                val shareText = if (t.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE && isValidVid) {
+                    "${t.title} — ${t.artist}\nhttps://www.youtube.com/watch?v=$vid"
                 } else {
                     "${t.title} — ${t.artist}"
                 }

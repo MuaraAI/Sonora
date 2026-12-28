@@ -54,10 +54,14 @@ class LyricsRepository(
 
         lyricsDao?.let { dao ->
             runCatching { dao.getByTrackId(track.id) }.getOrNull()?.let { entity ->
-                val restored = runCatching {
-                    json.decodeFromString<List<CachedLyricLineDto>>(entity.linesJson)
-                        .map { LyricLine(timestampMs = it.t, text = it.x) }
-                }.getOrNull()
+                val restored = if (entity.linesJson.length <= MAX_LYRICS_CACHE_CHARS) {
+                    runCatching {
+                        json.decodeFromString<List<CachedLyricLineDto>>(entity.linesJson)
+                            .map { LyricLine(timestampMs = it.t, text = it.x) }
+                    }.getOrNull()
+                } else {
+                    null
+                }
                 if (!restored.isNullOrEmpty()) {
                     val cached = LyricsResult(
                         source = entity.source,
@@ -66,6 +70,8 @@ class LyricsRepository(
                     )
                     cache[track.id] = cached
                     return@withContext Result.success(cached)
+                } else {
+                    runCatching { dao.deleteByTrackId(track.id) }
                 }
             }
         }
@@ -85,14 +91,16 @@ class LyricsRepository(
                         val payload = json.encodeToString(
                             result.lines.map { CachedLyricLineDto(t = it.timestampMs, x = it.text) }
                         )
-                        dao.upsert(
-                            CachedLyricsEntity(
-                                trackId = track.id,
-                                source = result.source,
-                                isSynced = result.isSynced,
-                                linesJson = payload
+                        if (payload.length <= MAX_LYRICS_CACHE_CHARS) {
+                            dao.upsert(
+                                CachedLyricsEntity(
+                                    trackId = track.id,
+                                    source = result.source,
+                                    isSynced = result.isSynced,
+                                    linesJson = payload
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -179,5 +187,9 @@ class LyricsRepository(
         } finally {
             conn.disconnect()
         }
+    }
+
+    companion object {
+        private const val MAX_LYRICS_CACHE_CHARS = 512 * 1024
     }
 }
