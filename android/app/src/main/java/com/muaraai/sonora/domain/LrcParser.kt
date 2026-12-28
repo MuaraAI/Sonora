@@ -6,7 +6,8 @@ data class LyricLine(
 )
 
 object LrcParser {
-    private val TIMESTAMP_REGEX = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.,](\\d{1,3}))?]")
+    private val TIMESTAMP_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.,](\\d{1,3}))?]")
+    private val METADATA_TAG_REGEX = Regex("^\\[(ar|ti|al|by|offset|length|re|ve):.*]$", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String): List<LyricLine> {
         val lines = raw.lineSequence()
@@ -21,8 +22,8 @@ object LrcParser {
         for (line in lines) {
             val matches = TIMESTAMP_REGEX.findAll(line).toList()
             if (matches.isEmpty()) {
-                // Skip LRC metadata tags like [ar:Artist], [ti:Title]
-                if (!line.startsWith("[") || !line.contains(":")) {
+                // Skip standard LRC metadata tags like [ar:Artist], [ti:Title]
+                if (!METADATA_TAG_REGEX.matches(line)) {
                     parsed += LyricLine(timestampMs = null, text = line)
                 }
                 continue

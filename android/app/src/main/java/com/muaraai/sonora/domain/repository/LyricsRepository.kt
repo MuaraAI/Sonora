@@ -3,8 +3,11 @@ package com.muaraai.sonora.domain.repository
 import com.muaraai.sonora.domain.LrcParser
 import com.muaraai.sonora.domain.LyricLine
 import com.muaraai.sonora.domain.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -38,16 +41,22 @@ class LyricsRepository {
     suspend fun fetchLyrics(track: Track): Result<LyricsResult?> = withContext(Dispatchers.IO) {
         cache[track.id]?.let { return@withContext Result.success(it) }
 
-        runCatching {
+        try {
             val cleanTitle = track.title.replace(noiseRegex, "").trim().ifBlank { track.title.trim() }
             val cleanArtist = track.artist.replace(" - Topic", "", ignoreCase = true).trim()
 
+            coroutineContext.ensureActive()
             val exact = fetchExact(cleanTitle, cleanArtist, track.durationMs)
+            coroutineContext.ensureActive()
             val result = exact ?: fetchSearchFallback("$cleanTitle $cleanArtist".trim())
             if (result != null) {
                 cache[track.id] = result
             }
-            result
+            Result.success(result)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
