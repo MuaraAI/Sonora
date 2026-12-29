@@ -2,12 +2,16 @@ package com.muaraai.sonora.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -16,12 +20,18 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import com.muaraai.sonora.MainActivity
 import com.muaraai.sonora.R
+import com.muaraai.sonora.cropYouTubeLetterboxBitmap
 import com.muaraai.sonora.data.native.MedioraBridge
+import com.muaraai.sonora.domain.model.isLetterboxCandidateYtimgUrl
 import java.io.File
 
 object StreamHeaderStore {
@@ -137,8 +147,13 @@ class SonoraPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val bitmapLoader = CacheBitmapLoader(
+            LetterboxCroppingBitmapLoader(DataSourceBitmapLoader(this))
+        )
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(launchIntent)
+            .setBitmapLoader(bitmapLoader)
             .build()
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().apply {
@@ -163,5 +178,27 @@ class SonoraPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class LetterboxCroppingBitmapLoader(
+    private val delegate: BitmapLoader
+) : BitmapLoader {
+    override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
+
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+        delegate.decodeBitmap(data)
+
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+        val future = delegate.loadBitmap(uri)
+        if (!isLetterboxCandidateYtimgUrl(uri.toString())) {
+            return future
+        }
+        return Futures.transform(
+            future,
+            { bmp -> if (bmp != null) cropYouTubeLetterboxBitmap(bmp) else bmp },
+            MoreExecutors.directExecutor()
+        )
     }
 }

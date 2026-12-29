@@ -123,41 +123,87 @@ private class YouTubeLetterboxCropInterceptor : Interceptor {
     }
 }
 
-private object YouTubeLetterboxCropTransformation : Transformation() {
-    override val cacheKey: String = "sonora:yt_letterbox_crop_16x9_v1"
-
-    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val w = input.width
-        val h = input.height
-        val targetH = letterboxCropHeight4x3(w, h) ?: return input
+internal fun cropYouTubeLetterboxBitmap(input: Bitmap): Bitmap {
+    if (input.config == Bitmap.Config.HARDWARE) return input
+    var current = input
+    val w = current.width
+    val h = current.height
+    val targetH = letterboxCropHeight4x3(w, h)
+    if (targetH != null) {
         val top = (h - targetH) / 2
-        if (input.config == Bitmap.Config.HARDWARE) return input
-        if (!hasUniformDarkBars(input, top)) return input
-        return Bitmap.createBitmap(input, 0, top, w, targetH)
+        if (hasUniformDarkTopBottomBars(current, top)) {
+            current = Bitmap.createBitmap(current, 0, top, w, targetH)
+        }
     }
+    // Also remove symmetric pure-black pillarbox bars around 1:1 Topic covers inside 16:9 frames.
+    val cw = current.width
+    val ch = current.height
+    if (cw > ch + 16 && ch >= 32) {
+        val sideBar = (cw - ch) / 2
+        if (sideBar >= 8 && hasPureBlackSideBars(current, sideBar)) {
+            current = Bitmap.createBitmap(current, sideBar, 0, ch, ch)
+        }
+    }
+    return current
+}
 
-    private fun hasUniformDarkBars(bitmap: Bitmap, barHeight: Int): Boolean {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (barHeight < 4 || w < 16) return false
-        val sampleYs = intArrayOf(
-            (barHeight / 4).coerceAtLeast(1),
-            (barHeight / 2).coerceAtLeast(1),
-            ((barHeight * 3) / 4).coerceAtLeast(1),
-            h - 1 - (barHeight / 4).coerceAtLeast(1),
-            h - 1 - (barHeight / 2).coerceAtLeast(1),
-            h - 1 - ((barHeight * 3) / 4).coerceAtLeast(1)
-        )
-        val steps = 12
-        for (y in sampleYs) {
-            for (i in 0 until steps) {
-                val x = ((i + 0.5f) * w / steps).toInt().coerceIn(0, w - 1)
-                val px = bitmap.getPixel(x, y)
-                if (Color.red(px) > 24 || Color.green(px) > 24 || Color.blue(px) > 24) {
-                    return false
-                }
+private fun hasUniformDarkTopBottomBars(bitmap: Bitmap, barHeight: Int): Boolean {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (barHeight < 4 || w < 16) return false
+    val sampleYs = intArrayOf(
+        (barHeight / 4).coerceAtLeast(1),
+        (barHeight / 2).coerceAtLeast(1),
+        ((barHeight * 3) / 4).coerceAtLeast(1),
+        h - 1 - (barHeight / 4).coerceAtLeast(1),
+        h - 1 - (barHeight / 2).coerceAtLeast(1),
+        h - 1 - ((barHeight * 3) / 4).coerceAtLeast(1)
+    )
+    val steps = 12
+    for (y in sampleYs) {
+        for (i in 0 until steps) {
+            val x = ((i + 0.5f) * w / steps).toInt().coerceIn(0, w - 1)
+            val px = bitmap.getPixel(x, y)
+            if (Color.red(px) > 24 || Color.green(px) > 24 || Color.blue(px) > 24) {
+                return false
             }
         }
-        return true
+    }
+    return true
+}
+
+private fun hasPureBlackSideBars(bitmap: Bitmap, sideBarWidth: Int): Boolean {
+    val w = bitmap.width
+    val h = bitmap.height
+    val sampleXs = intArrayOf(
+        (sideBarWidth / 4).coerceAtLeast(1),
+        (sideBarWidth / 2).coerceAtLeast(1),
+        ((sideBarWidth * 3) / 4).coerceAtLeast(1),
+        w - 1 - (sideBarWidth / 4).coerceAtLeast(1),
+        w - 1 - (sideBarWidth / 2).coerceAtLeast(1),
+        w - 1 - ((sideBarWidth * 3) / 4).coerceAtLeast(1)
+    )
+    val steps = 12
+    for (x in sampleXs) {
+        for (i in 0 until steps) {
+            val y = ((i + 0.5f) * h / steps).toInt().coerceIn(0, h - 1)
+            val px = bitmap.getPixel(x, y)
+            if (Color.red(px) > 12 || Color.green(px) > 12 || Color.blue(px) > 12) {
+                return false
+            }
+        }
+    }
+    // Make sure the centered square actually has visible content.
+    val cx = w / 2
+    val cy = h / 2
+    val center = bitmap.getPixel(cx, cy)
+    return Color.red(center) > 16 || Color.green(center) > 16 || Color.blue(center) > 16
+}
+
+private object YouTubeLetterboxCropTransformation : Transformation() {
+    override val cacheKey: String = "sonora:yt_letterbox_crop_16x9_v2"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        return cropYouTubeLetterboxBitmap(input)
     }
 }
