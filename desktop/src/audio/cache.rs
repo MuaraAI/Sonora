@@ -17,6 +17,39 @@ pub fn stream_cache_dir() -> PathBuf {
     cache_root().join("stream_cache")
 }
 
+pub fn downloads_dir() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("sonora")
+        .join("downloads")
+}
+
+pub fn downloads_size_bytes() -> u64 {
+    let dir = downloads_dir();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
+pub fn clear_all_downloads() {
+    let _ = std::fs::remove_dir_all(downloads_dir());
+}
+
+pub fn save_offline_copy(src: &Path, track_id: &str) -> Result<PathBuf, String> {
+    let dir = downloads_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Downloads dir error: {e}"))?;
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("m4a");
+    let dest = dir.join(format!("{}.{ext}", cache_key(track_id)));
+    std::fs::copy(src, &dest).map_err(|e| format!("Copy error: {e}"))?;
+    Ok(dest)
+}
+
 pub fn image_cache_dir() -> PathBuf {
     cache_root().join("image_cache")
 }

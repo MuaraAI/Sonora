@@ -1,6 +1,7 @@
 use crate::app::{
     LibraryFilter, Message, NavTab, RightPanel, SonoraApp, StatsSourceFilter,
 };
+use crate::audio::eq::{EqPreset, EQ_LABELS};
 use crate::domain::models::{format_duration_ms, RepeatMode, StatsPeriod, Track};
 use crate::icons;
 use crate::theme::{Palette, Strings, BODY_FONT, DISPLAY_FONT, MONO_FONT};
@@ -473,6 +474,12 @@ fn render_library<'a>(
             app.library_filter == LibraryFilter::History,
             p,
             Message::SetLibraryFilter(LibraryFilter::History)
+        ),
+        chip_btn(
+            "Downloads",
+            app.library_filter == LibraryFilter::Downloads,
+            p,
+            Message::SetLibraryFilter(LibraryFilter::Downloads)
         ),
         chip_btn(
             s.local,
@@ -982,6 +989,7 @@ fn render_stats<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, 
 
 fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
     let cache_mb = (app.cache_bytes as f64) / (1024.0 * 1024.0);
+    let dl_mb = (app.downloads_bytes as f64) / (1024.0 * 1024.0);
     let general = container(
         column![
             setting_row(
@@ -1037,6 +1045,20 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                         .size(13)
                         .color(p.muted),
                     ghost_btn(s.clear_cache, p, Message::ClearCache),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center)
+                .into(),
+                p
+            ),
+            setting_row(
+                "Offline downloads",
+                row![
+                    text(format!("{dl_mb:.1} MB"))
+                        .font(MONO_FONT)
+                        .size(13)
+                        .color(p.muted),
+                    ghost_btn("Clear", p, Message::ClearDownloads),
                 ]
                 .spacing(10)
                 .align_y(Vertical::Center)
@@ -1180,9 +1202,69 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
     .width(Length::Fill)
     .style(move |_| card_style(p));
 
+    let mut eq_preset_row = row![].spacing(6);
+    for preset in EqPreset::ALL {
+        eq_preset_row = eq_preset_row.push(chip_btn(
+            preset.label(),
+            app.eq.preset == preset,
+            p,
+            Message::SelectEqPreset(preset),
+        ));
+    }
+    let mut eq_bands_col = column![].spacing(6);
+    for i in 0..5 {
+        let db = app.eq.bands_db[i];
+        eq_bands_col = eq_bands_col.push(
+            row![
+                text(EQ_LABELS[i])
+                    .font(MONO_FONT)
+                    .size(11)
+                    .color(p.muted)
+                    .width(56),
+                slider(-12.0..=12.0, db, move |v| Message::SetEqBand(i, v))
+                    .step(0.5_f32)
+                    .width(Length::Fill),
+                text(format!("{:+.1} dB", db))
+                    .font(MONO_FONT)
+                    .size(11)
+                    .color(if app.eq.enabled { p.accent } else { p.muted })
+                    .width(62),
+            ]
+            .spacing(10)
+            .align_y(Vertical::Center),
+        );
+    }
+    let eq_card = container(
+        column![
+            row![
+                icons::tinted(icons::EQ_SVG, 18.0, p.accent),
+                text("5-Band Equalizer")
+                    .font(DISPLAY_FONT)
+                    .size(16)
+                    .color(p.text),
+                space().width(Length::Fill),
+                chip_btn(
+                    if app.eq.enabled { "On" } else { "Off" },
+                    app.eq.enabled,
+                    p,
+                    Message::ToggleEqEnabled
+                ),
+            ]
+            .spacing(8)
+            .align_y(Vertical::Center),
+            eq_preset_row,
+            eq_bands_col,
+        ]
+        .spacing(10),
+    )
+    .padding(18)
+    .width(Length::Fill)
+    .style(move |_| card_style(p));
+
     column![
         text(s.settings).font(DISPLAY_FONT).size(26).color(p.text),
         general,
+        eq_card,
         folders_card,
         about_card
     ]
@@ -1547,6 +1629,21 @@ fn render_track_row<'a>(
     ]
     .spacing(2)
     .align_y(Vertical::Center);
+
+    if track.source == crate::domain::models::TrackSource::YouTube {
+        let dl_color = if app.downloading_ids.contains(&track.id) {
+            p.accent
+        } else {
+            p.muted
+        };
+        actions = actions.push(icon_btn(
+            icons::DOWNLOAD_SVG,
+            15.0,
+            dl_color,
+            p,
+            Message::DownloadTrackOffline(track.clone()),
+        ));
+    }
 
     if app.tab == NavTab::Library {
         actions = actions

@@ -1,3 +1,4 @@
+use crate::audio::eq::EqSettings;
 use crate::domain::models::{
     AudioQuality, ListeningStat, Playlist, PlaylistEntry, StatsPeriod, Track, TrackSource,
 };
@@ -21,6 +22,7 @@ pub struct AppPrefs {
     pub local_folders: Vec<String>,
     pub min_size_kb: u64,
     pub excluded_folders: Vec<String>,
+    pub eq: EqSettings,
 }
 
 pub struct Database {
@@ -121,6 +123,9 @@ impl Database {
             "ALTER TABLE tracks ADD COLUMN has_custom_metadata INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = self
+            .conn
+            .execute("ALTER TABLE tracks ADD COLUMN downloaded_path TEXT", []);
         Ok(())
     }
 
@@ -166,6 +171,10 @@ impl Database {
             .get_pref("excluded_folders")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
             .unwrap_or_default();
+        let eq = self
+            .get_pref("eq_settings")
+            .and_then(|raw| serde_json::from_str::<EqSettings>(&raw).ok())
+            .unwrap_or_default();
         AppPrefs {
             theme,
             language,
@@ -178,6 +187,7 @@ impl Database {
             local_folders,
             min_size_kb,
             excluded_folders,
+            eq,
         }
     }
 
@@ -206,6 +216,51 @@ impl Database {
     pub fn save_excluded_folders(&self, folders: &[String]) -> rusqlite::Result<()> {
         let json = serde_json::to_string(folders).unwrap_or_else(|_| "[]".to_string());
         self.set_pref("excluded_folders", &json)
+    }
+
+    pub fn save_eq(&self, eq: &EqSettings) -> rusqlite::Result<()> {
+        if let Ok(json) = serde_json::to_string(eq) {
+            return self.set_pref("eq_settings", &json);
+        }
+        Ok(())
+    }
+
+    pub fn set_downloaded_path(&self, track_id: &str, path: Option<&str>) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET downloaded_path = ?1 WHERE id = ?2",
+            params![path, track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_downloaded_path(&self, track_id: &str) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT downloaded_path FROM tracks WHERE id = ?1",
+                [track_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+    }
+
+    pub fn clear_all_downloaded_paths(&self) -> rusqlite::Result<()> {
+        self.conn
+            .execute("UPDATE tracks SET downloaded_path = NULL", [])?;
+        Ok(())
+    }
+
+    pub fn list_downloads(&self) -> rusqlite::Result<Vec<Track>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
+             FROM tracks
+             WHERE downloaded_path IS NOT NULL AND downloaded_path != ''
+             ORDER BY added_at DESC",
+        )?;
+        let rows = stmt.query_map([], map_track_row)?;
+        rows.collect()
     }
 
     pub fn upsert_track(&self, track: &Track) -> rusqlite::Result<()> {

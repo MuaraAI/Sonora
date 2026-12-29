@@ -1,7 +1,8 @@
 use crate::audio::cache::{
-    clear_stream_cache, download_hls_cached, download_stream_cached, fetch_artwork_rgba,
-    stream_cache_size_bytes,
+    clear_all_downloads, clear_stream_cache, download_hls_cached, download_stream_cached,
+    downloads_size_bytes, fetch_artwork_rgba, save_offline_copy, stream_cache_size_bytes,
 };
+use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
 use crate::db::Database;
 use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
@@ -39,6 +40,7 @@ pub enum LibraryFilter {
     All,
     Liked,
     History,
+    Downloads,
     Local,
 }
 
@@ -179,6 +181,15 @@ pub enum Message {
     RescanFolders,
     ScanFinished(Vec<Track>),
     ClearCache,
+    DownloadTrackOffline(Track),
+    OfflineDownloadDone {
+        track_id: String,
+        result: Result<PathBuf, String>,
+    },
+    ClearDownloads,
+    ToggleEqEnabled,
+    SelectEqPreset(EqPreset),
+    SetEqBand(usize, f32),
     Tick,
     DismissStatus,
 }
@@ -211,6 +222,9 @@ pub struct SonoraApp {
     pub excluded_folders: Vec<String>,
     pub exclude_input: String,
     pub cache_bytes: u64,
+    pub downloads_bytes: u64,
+    pub eq: EqSettings,
+    pub downloading_ids: HashSet<String>,
     pub search_query: String,
     pub suggestions: Vec<String>,
     pub search_results: Vec<Track>,
@@ -265,8 +279,9 @@ impl SonoraApp {
         let playlists = db.list_playlists().unwrap_or_default();
         let (stats_total_ms, stats_streak_days, stats_items) =
             db.list_stats(StatsPeriod::Week, None).unwrap_or_default();
-        let audio = AudioEngine::spawn(prefs.volume);
+        let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
         let cache_bytes = stream_cache_size_bytes();
+        let downloads_bytes = downloads_size_bytes();
 
         let mut app = Self {
             db: Arc::new(Mutex::new(db)),
@@ -296,6 +311,9 @@ impl SonoraApp {
             excluded_folders: prefs.excluded_folders,
             exclude_input: String::new(),
             cache_bytes,
+            downloads_bytes,
+            eq: prefs.eq,
+            downloading_ids: HashSet::new(),
             search_query: String::new(),
             suggestions: Vec::new(),
             search_results: Vec::new(),
@@ -1162,6 +1180,100 @@ impl SonoraApp {
                 self.status_message = Some("Stream cache cleared".to_string());
                 Task::none()
             }
+            Message::DownloadTrackOffline(track) => {
+                let Some(vid) = track.video_id().map(String::from) else {
+                    return Task::none();
+                };
+                if self.downloading_ids.contains(&track.id) {
+                    return Task::none();
+                }
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.upsert_track(&track);
+                }
+                self.downloading_ids.insert(track.id.clone());
+                self.status_message = Some(format!("Downloading \"{}\"...", track.title));
+                let client = self.http.clone();
+                let quality = self.quality;
+                let tid = track.id.clone();
+                let cache_id = format!("{vid}|{}", quality.as_str());
+                Task::perform(
+                    async move {
+                        let stream = youtube::extract_audio_excluding(&client, &vid, quality, &[]).await?;
+                        let cached = download_stream_cached(
+                            &client,
+                            &cache_id,
+                            &stream.stream_url,
+                            &stream.user_agent,
+                            &stream.ext,
+                        )
+                        .await?;
+                        save_offline_copy(&cached, &tid)
+                    },
+                    move |result| Message::OfflineDownloadDone {
+                        track_id: track.id,
+                        result,
+                    },
+                )
+            }
+            Message::OfflineDownloadDone { track_id, result } => {
+                self.downloading_ids.remove(&track_id);
+                self.downloads_bytes = downloads_size_bytes();
+                match result {
+                    Ok(path) => {
+                        if let Ok(db) = self.db.lock() {
+                            let _ = db.set_downloaded_path(&track_id, Some(&path.to_string_lossy()));
+                        }
+                        self.refresh_library();
+                        self.status_message = Some("Saved for offline playback".to_string());
+                    }
+                    Err(e) => {
+                        self.status_message = Some(format!("Download failed: {e}"));
+                    }
+                }
+                Task::none()
+            }
+            Message::ClearDownloads => {
+                clear_all_downloads();
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.clear_all_downloaded_paths();
+                }
+                self.downloads_bytes = 0;
+                self.refresh_library();
+                self.status_message = Some("Offline downloads cleared".to_string());
+                Task::none()
+            }
+            Message::ToggleEqEnabled => {
+                self.eq.enabled = !self.eq.enabled;
+                self.audio.update_eq(self.eq.clone());
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.save_eq(&self.eq);
+                }
+                Task::none()
+            }
+            Message::SelectEqPreset(preset) => {
+                self.eq.preset = preset;
+                if preset != EqPreset::Custom {
+                    self.eq.bands_db = preset.gains_db();
+                }
+                self.eq.enabled = preset != EqPreset::Flat;
+                self.audio.update_eq(self.eq.clone());
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.save_eq(&self.eq);
+                }
+                Task::none()
+            }
+            Message::SetEqBand(idx, val) => {
+                if let Some(slot) = self.eq.bands_db.get_mut(idx) {
+                    *slot = val.clamp(-12.0, 12.0);
+                    self.eq.preset = EqPreset::Custom;
+                    self.eq.enabled = true;
+                    self.audio.update_eq(self.eq.clone());
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.save_eq(&self.eq);
+                    }
+                }
+                Task::none()
+            }
             Message::Tick => {
                 if let Some(rem) = self.sleep_remaining_sec {
                     if rem > 0 && self.is_playing {
@@ -1340,7 +1452,19 @@ impl SonoraApp {
             Task::none()
         };
 
-        let play_task = if let Some(path) = track.local_path.clone() {
+        let offline_path = self
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| db.get_downloaded_path(&track.id))
+            .filter(|p| std::path::Path::new(p).exists());
+
+        let play_task = if let Some(path) = offline_path {
+            self.is_loading_stream = false;
+            self.active_stream_client = Some("OFFLINE".to_string());
+            self.audio.play_file(PathBuf::from(path), 0, self.speed);
+            Task::none()
+        } else if let Some(path) = track.local_path.clone() {
             self.is_loading_stream = false;
             self.active_stream_client = Some("LOCAL".to_string());
             self.audio.play_file(PathBuf::from(path), 0, self.speed);
@@ -1528,6 +1652,7 @@ impl SonoraApp {
                 LibraryFilter::All => db.list_tracks(None, false).unwrap_or_default(),
                 LibraryFilter::Liked => db.list_tracks(None, true).unwrap_or_default(),
                 LibraryFilter::History => db.list_history(50).unwrap_or_default(),
+                LibraryFilter::Downloads => db.list_downloads().unwrap_or_default(),
                 LibraryFilter::Local => {
                     db.list_tracks(Some(TrackSource::Local), false).unwrap_or_default()
                 }

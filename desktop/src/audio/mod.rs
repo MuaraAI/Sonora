@@ -1,5 +1,7 @@
 pub mod cache;
+pub mod eq;
 
+use eq::{EqSettings, EqSource};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use std::fs::File;
 use std::io::BufReader;
@@ -32,13 +34,16 @@ enum AudioCmd {
 pub struct AudioEngine {
     tx: Sender<AudioCmd>,
     snapshot: Arc<Mutex<AudioSnapshot>>,
+    eq_state: Arc<Mutex<EqSettings>>,
 }
 
 impl AudioEngine {
-    pub fn spawn(initial_volume: f32) -> Self {
+    pub fn spawn(initial_volume: f32, initial_eq: EqSettings) -> Self {
         let (tx, rx) = mpsc::channel::<AudioCmd>();
         let snapshot = Arc::new(Mutex::new(AudioSnapshot::default()));
+        let eq_state = Arc::new(Mutex::new(initial_eq));
         let snap_bg = Arc::clone(&snapshot);
+        let eq_bg = Arc::clone(&eq_state);
 
         thread::Builder::new()
             .name("sonora-audio".to_string())
@@ -84,7 +89,7 @@ impl AudioEngine {
                                     let new_player = Player::connect_new(handle.mixer());
                                     new_player.set_volume(volume);
                                     new_player.set_speed(speed);
-                                    new_player.append(source);
+                                    new_player.append(EqSource::new(source, Arc::clone(&eq_bg)));
                                     if start_ms > 0 {
                                         let _ = new_player.try_seek(Duration::from_millis(start_ms));
                                     }
@@ -183,7 +188,17 @@ impl AudioEngine {
             })
             .expect("spawn audio thread");
 
-        Self { tx, snapshot }
+        Self {
+            tx,
+            snapshot,
+            eq_state,
+        }
+    }
+
+    pub fn update_eq(&self, settings: EqSettings) {
+        if let Ok(mut guard) = self.eq_state.lock() {
+            *guard = settings;
+        }
     }
 
     pub fn play_file(&self, path: PathBuf, start_ms: u64, speed: f32) {
