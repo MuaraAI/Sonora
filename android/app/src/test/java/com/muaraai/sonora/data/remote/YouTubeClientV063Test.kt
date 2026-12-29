@@ -26,4 +26,16 @@ class YouTubeClientV063Test {
         assertEquals("""{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}""", YouTubeClient.extractWatchPlayerResponseJson(html))
         assertNull(YouTubeClient.extractWatchPlayerResponseJson("<html></html>"))
     }
+
+    @Test
+    fun parseHlsManifestUrl_acceptsAllowedYouTubeManifestAndRejectsOtherHosts() {
+        val valid = """{"streamingData":{"hlsManifestUrl":"https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1/index.m3u8"}}"""
+        assertEquals(
+            "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1/index.m3u8",
+            YouTubeClient.parseHlsManifestUrl(valid)
+        )
+        val evil = """{"streamingData":{"hlsManifestUrl":"https://example.com/index.m3u8"}}"""
+        assertNull(YouTubeClient.parseHlsManifestUrl(evil))
+        assertNull(YouTubeClient.parseHlsManifestUrl("""{"streamingData":{}}"""))
+    }
 }

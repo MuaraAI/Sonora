@@ -102,6 +102,16 @@ object YouTubeClient {
 
     private val PLAYER_CLIENTS = listOf(
         InnerTubeClientSpec(
+            name = "VISIONOS",
+            clientNumber = "101",
+            version = "1.02",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            deviceMake = "Apple",
+            deviceModel = "RealityDevice17,1",
+            osName = "visionOS",
+            osVersion = "26.5.23O471"
+        ),
+        InnerTubeClientSpec(
             name = "IOS",
             clientNumber = "5",
             version = "20.10.4",
@@ -130,12 +140,6 @@ object YouTubeClient {
             deviceModel = "Quest 3",
             osName = "Android",
             osVersion = "12L"
-        ),
-        InnerTubeClientSpec(
-            name = "VISIONOS",
-            clientNumber = "101",
-            version = "0.1",
-            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
         )
     )
 
@@ -157,10 +161,32 @@ object YouTubeClient {
     @Volatile
     private var serverClockOffsetMs: Long = 0L
 
+    private data class HlsFallback(
+        val url: String,
+        val userAgent: String
+    )
+
     private val clientFailUntilMs = ConcurrentHashMap<String, Long>()
     private val clientFailCounts = ConcurrentHashMap<String, Int>()
     private val lastClientByVideoId = ConcurrentHashMap<String, String>()
+    private val lastHlsByVideoId = ConcurrentHashMap<String, HlsFallback>()
     private const val CLIENT_COOLDOWN_MS = 5 * 60 * 1000L
+
+    fun getHlsFallback(videoIdOrUrl: String): Pair<String, String>? {
+        val videoId = extractVideoId(videoIdOrUrl) ?: return null
+        val fallback = lastHlsByVideoId[videoId] ?: return null
+        return fallback.url to fallback.userAgent
+    }
+
+    internal fun parseHlsManifestUrl(responseText: String): String? {
+        if (responseText.isBlank()) return null
+        return runCatching {
+            val root = json.parseToJsonElement(responseText).jsonObject
+            val raw = root["streamingData"]?.jsonObject?.get("hlsManifestUrl")?.jsonPrimitive?.content
+                ?.trim().orEmpty()
+            raw.takeIf { it.isNotEmpty() && MedioraBridge.isAllowedStreamUrl(it) }
+        }.getOrNull()
+    }
 
     fun reportStreamUrlFailed(videoIdOrUrl: String): String? {
         val videoId = extractVideoId(videoIdOrUrl) ?: return null
@@ -856,7 +882,16 @@ object YouTubeClient {
         val bitrate = chosen["averageBitrate"]?.jsonPrimitive?.longOrNull
             ?: chosen["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L
         val formatId = chosen["itag"]?.jsonPrimitive?.content.orEmpty()
-        runCatching { Log.i(TAG, "Stream OK via $clientLabel for $videoId (itag=$formatId)") }
+        val hlsUrl = root["streamingData"]?.jsonObject?.get("hlsManifestUrl")?.jsonPrimitive?.content
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && MedioraBridge.isAllowedStreamUrl(it) }
+        if (hlsUrl != null) {
+            if (lastHlsByVideoId.size > 64) lastHlsByVideoId.clear()
+            lastHlsByVideoId[videoId] = HlsFallback(url = hlsUrl, userAgent = userAgent)
+        } else {
+            lastHlsByVideoId.remove(videoId)
+        }
+        runCatching { Log.i(TAG, "Stream OK via $clientLabel for $videoId (itag=$formatId, hls=${hlsUrl != null})") }
 
         return ExtractedAudio(
             ok = true,

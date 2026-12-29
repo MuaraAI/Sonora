@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -67,6 +68,7 @@ class PlaybackController(
     private var lastRemovedTrack: Triple<Int, Track, Int>? = null
     private var retriedExpiryForTrackId: String? = null
     private var fallbackToStreamForTrackId: String? = null
+    private var triedHlsForCurrentTrack: Boolean = false
     private val failedClientsForCurrentTrack = mutableSetOf<String>()
     private var recoveryRefreshCount: Int = 0
     private var consecutiveAutoSkips: Int = 0
@@ -194,6 +196,45 @@ class PlaybackController(
                 fallbackToStreamForTrackId = current.id
                 launchResolve(current, resumePositionMs = resumePos)
                 return
+            }
+
+            if (current != null &&
+                current.source == TrackSource.YOUTUBE &&
+                !current.isDownloaded &&
+                isExpiredUrl &&
+                !triedHlsForCurrentTrack
+            ) {
+                val hlsFallback = YouTubeClient.getHlsFallback(current.id.removePrefix("yt:"))
+                if (hlsFallback != null && MedioraBridge.isAllowedStreamUrl(hlsFallback.first)) {
+                    triedHlsForCurrentTrack = true
+                    val resumePos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+                    val hlsHeaders = MedioraBridge.sanitizeHeaders(mapOf("User-Agent" to hlsFallback.second))
+                    StreamHeaderStore.put(hlsFallback.first, hlsHeaders)
+                    StreamHeaderStore.setActiveStreamHeaders(hlsHeaders)
+                    val safeArtworkUri = mediaController?.currentMediaItem?.mediaMetadata?.artworkUri
+                    val metadata = MediaMetadata.Builder()
+                        .setTitle(current.title)
+                        .setArtist(current.artist)
+                        .setAlbumTitle(current.album)
+                        .setArtworkUri(safeArtworkUri)
+                        .build()
+                    val hlsItem = MediaItem.Builder()
+                        .setMediaId(current.id)
+                        .setUri(Uri.parse(hlsFallback.first))
+                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .setMediaMetadata(metadata)
+                        .build()
+                    mediaController?.apply {
+                        setMediaItem(hlsItem, resumePos)
+                        prepare()
+                        if (playWhenResolved) {
+                            play()
+                        } else {
+                            pause()
+                        }
+                    }
+                    return
+                }
             }
 
             if (current != null &&
@@ -581,6 +622,7 @@ class PlaybackController(
     private fun resetRecoveryCounters() {
         retriedExpiryForTrackId = null
         fallbackToStreamForTrackId = null
+        triedHlsForCurrentTrack = false
         failedClientsForCurrentTrack.clear()
         recoveryRefreshCount = 0
         networkRetryCount = 0
@@ -732,7 +774,9 @@ class PlaybackController(
                     }
                     return
                 }
-                StreamHeaderStore.put(streamUrl, MedioraBridge.sanitizeHeaders(extracted.headers))
+                val sanitizedHeaders = MedioraBridge.sanitizeHeaders(extracted.headers)
+                StreamHeaderStore.put(streamUrl, sanitizedHeaders)
+                StreamHeaderStore.setActiveStreamHeaders(sanitizedHeaders)
                 Uri.parse(streamUrl)
             }
         }

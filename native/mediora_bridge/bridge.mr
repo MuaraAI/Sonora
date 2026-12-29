@@ -221,7 +221,7 @@ fn extract_yt_search_results_json(html: str, limit: i64) -> str {
 }
 
 fn sonora_version_json() -> str {
-    return "{\"ok\":true,\"bridge\":\"sonora-mediora-bridge\",\"mediora_version\":\"0.6.3\"}"
+    return "{\"ok\":true,\"bridge\":\"sonora-mediora-bridge\",\"mediora_version\":\"0.6.4\"}"
 }
 
 fn sonora_search_youtube_json(query: str, limit: i64) -> str {
