@@ -9,10 +9,20 @@ on:
     tags: ["v*"]
     paths-ignore:
       - "website/**"
+      - "docs/**"
+      - "**.md"
+      - "assets/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/dependabot.yml"
   pull_request:
     branches: [main]
     paths-ignore:
       - "website/**"
+      - "docs/**"
+      - "**.md"
+      - "assets/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/dependabot.yml"
 
 jobs:
   bridge-tests:

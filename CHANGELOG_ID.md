@@ -2,6 +2,19 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.18] - 2026-12-29
+
+### Diperbaiki
+- **Crash cek update (`UpdateChecker.kt`)**: mengizinkan field nullable `name`, `body`, dan `html_url` pada `GitHubRelease` dengan `coerceInputValues = true` (memperbaiki `SerializationException` saat GitHub mengirim `"body": null`), menambahkan keep rule ProGuard, dan mengaktifkan `generate_release_notes: true`.
+- **Popup update telat / terlewat (`MainActivity.kt`)**: memisahkan cek update startup dari scan lokal & discovery (jalan setelah 350ms), menambahkan cek ulang otomatis saat `ON_RESUME` (jeda 15 menit), dan menampilkan pesan error asli saat gagal.
+
+### Ditambahkan
+- **Template Issue GitHub & tombol feedback (`SettingsScreen.kt`)**: menambahkan form Bug Report & Feature Request di `.github/ISSUE_TEMPLATE/` serta tombol **Lapor bug** (otomatis isi versi Sonora & info HP/Android non-PII) dan **Usulkan fitur** di **Pengaturan → Tentang**.
+
+### Peningkatan
+- **UI & Dependensi**: mengganti 2 `AlertDialog` terakhir (`What's New` & `Update`) ke `SonoraDialog`; memperbarui `room` (`2.8.5`), `work` (`2.12.0`), dan `palette` (`1.1.0`).
+- **Keamanan & Kecepatan CI**: mem-pin `softprops/action-gh-release` (`v3.1.1`) dan `actions/download-artifact` (`v8.0.2`) ke commit SHA immutable, membatasi `contents: write` hanya di job `publish-release` (#49), memperluas `paths-ignore` untuk docs/assets/templates, dan menahan upgrade toolchain mayor yang belum kompatibel di `.github/dependabot.yml`.
+
 ## [0.0.17] - 2026-12-29
 
 ### Ditambahkan

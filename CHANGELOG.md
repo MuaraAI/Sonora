@@ -2,6 +2,19 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.18] - 2026-12-29
+
+### Fixed
+- **In-app update check crash (`UpdateChecker.kt`)**: allowed nullable `name`, `body`, and `html_url` in `GitHubRelease` with `coerceInputValues = true` (fixes `SerializationException` when GitHub returns `"body": null`), added ProGuard keep rules, and enabled `generate_release_notes: true` on releases.
+- **Delayed/missed update prompt (`MainActivity.kt`)**: decoupled startup update checks from local scanning & discovery calls (runs after 350ms), added throttled `ON_RESUME` re-checking (15 min), and surfaced real error messages on manual check/download failure.
+
+### Added
+- **GitHub Issue templates & in-app feedback (`SettingsScreen.kt`)**: added structured Bug Report and Feature Request forms under `.github/ISSUE_TEMPLATE/` and wired **Report a bug** (prefills Sonora version & non-PII device/Android info) and **Request a feature** inside **Settings → About**.
+
+### Improved
+- **UI & Dependencies**: upgraded the final 2 bare `AlertDialog`s (`What's New` and `Update`) to `SonoraDialog`; updated `room` (`2.8.5`), `work` (`2.12.0`), and `palette` (`1.1.0`).
+- **CI Security & Speed**: pinned `softprops/action-gh-release` (`v3.1.1`) and `actions/download-artifact` (`v8.0.2`) to immutable commit SHAs, restricted `contents: write` solely to the `publish-release` job (#49), expanded `paths-ignore` for docs/assets/templates, and pinned incompatible toolchain majors in `.github/dependabot.yml`.
+
 ## [0.0.17] - 2026-12-29
 
 ### Added
