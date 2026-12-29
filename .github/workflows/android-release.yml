@@ -10,6 +10,7 @@ on:
     paths-ignore:
       - "website/**"
       - "docs/**"
+      - "desktop/**"
       - "**.md"
       - "assets/**"
       - ".github/ISSUE_TEMPLATE/**"
@@ -19,6 +20,7 @@ on:
     paths-ignore:
       - "website/**"
       - "docs/**"
+      - "desktop/**"
       - "**.md"
       - "assets/**"
       - ".github/ISSUE_TEMPLATE/**"

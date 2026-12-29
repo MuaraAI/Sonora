@@ -1,0 +1,195 @@
+use super::models::{RepeatMode, Track};
+use rand::Rng;
+
+#[derive(Debug, Default)]
+pub struct QueueManager {
+    pub items: Vec<Track>,
+    pub repeat_targets: Vec<u8>,
+    pub current_index: Option<usize>,
+    pub current_iteration: u8,
+    pub shuffle: bool,
+    pub repeat_mode: RepeatMode,
+}
+
+impl QueueManager {
+    pub fn set_queue(&mut self, tracks: Vec<Track>, start_index: usize, repeat_counts: Vec<u8>) {
+        let len = tracks.len();
+        self.items = tracks;
+        self.repeat_targets = (0..len)
+            .map(|i| repeat_counts.get(i).copied().unwrap_or(1).clamp(1, 20))
+            .collect();
+        self.current_index = if len == 0 {
+            None
+        } else {
+            Some(start_index.min(len - 1))
+        };
+        self.current_iteration = 1;
+    }
+
+    pub fn current(&self) -> Option<&Track> {
+        self.current_index.and_then(|i| self.items.get(i))
+    }
+
+    pub fn current_repeat_target(&self) -> u8 {
+        self.current_index
+            .and_then(|i| self.repeat_targets.get(i).copied())
+            .unwrap_or(1)
+    }
+
+    pub fn add_to_end(&mut self, track: Track) {
+        self.items.push(track);
+        self.repeat_targets.push(1);
+        if self.current_index.is_none() {
+            self.current_index = Some(0);
+            self.current_iteration = 1;
+        }
+    }
+
+    pub fn remove_at(&mut self, index: usize) -> Option<Track> {
+        if index >= self.items.len() {
+            return None;
+        }
+        let removed = self.items.remove(index);
+        self.repeat_targets.remove(index);
+        self.current_index = match self.current_index {
+            None => None,
+            Some(_) if self.items.is_empty() => None,
+            Some(cur) if index < cur => Some(cur - 1),
+            Some(cur) if index == cur => Some(cur.min(self.items.len() - 1)),
+            Some(cur) => Some(cur),
+        };
+        if index <= self.current_index.unwrap_or(0) {
+            self.current_iteration = 1;
+        }
+        Some(removed)
+    }
+
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        if from >= self.items.len() || to >= self.items.len() || from == to {
+            return;
+        }
+        let track = self.items.remove(from);
+        let rep = self.repeat_targets.remove(from);
+        self.items.insert(to, track);
+        self.repeat_targets.insert(to, rep);
+        self.current_index = self.current_index.map(|cur| {
+            if cur == from {
+                to
+            } else if from < cur && to >= cur {
+                cur - 1
+            } else if from > cur && to <= cur {
+                cur + 1
+            } else {
+                cur
+            }
+        });
+    }
+
+    pub fn skip_to(&mut self, index: usize) -> Option<&Track> {
+        if index >= self.items.len() {
+            return None;
+        }
+        self.current_index = Some(index);
+        self.current_iteration = 1;
+        self.current()
+    }
+
+    pub fn next(&mut self, auto_advance: bool) -> Option<&Track> {
+        let cur = self.current_index?;
+        if self.items.is_empty() {
+            return None;
+        }
+        if auto_advance {
+            if self.repeat_mode == RepeatMode::One {
+                return self.current();
+            }
+            let target = self.current_repeat_target();
+            if self.current_iteration < target {
+                self.current_iteration += 1;
+                return self.current();
+            }
+        }
+        self.current_iteration = 1;
+        let next_idx = if self.shuffle && self.items.len() > 1 {
+            let mut rng = rand::rng();
+            let mut candidate = cur;
+            while candidate == cur {
+                candidate = rng.random_range(0..self.items.len());
+            }
+            candidate
+        } else if cur + 1 < self.items.len() {
+            cur + 1
+        } else if self.repeat_mode == RepeatMode::All || !auto_advance {
+            0
+        } else {
+            return None;
+        };
+        self.current_index = Some(next_idx);
+        self.current()
+    }
+
+    pub fn previous(&mut self) -> Option<&Track> {
+        let cur = self.current_index?;
+        if self.items.is_empty() {
+            return None;
+        }
+        self.current_iteration = 1;
+        let prev_idx = if cur > 0 {
+            cur - 1
+        } else {
+            self.items.len() - 1
+        };
+        self.current_index = Some(prev_idx);
+        self.current()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.repeat_targets.clear();
+        self.current_index = None;
+        self.current_iteration = 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::models::TrackSource;
+
+    fn sample(id: &str) -> Track {
+        Track {
+            id: id.to_string(),
+            source: TrackSource::YouTube,
+            title: id.to_string(),
+            artist: "Artist".to_string(),
+            album: None,
+            duration_ms: 180_000,
+            artwork_uri: None,
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        }
+    }
+
+    #[test]
+    fn honors_per_track_repeat_count_before_advancing() {
+        let mut q = QueueManager::default();
+        q.set_queue(vec![sample("a"), sample("b")], 0, vec![3, 1]);
+        assert_eq!(q.next(true).unwrap().id, "a");
+        assert_eq!(q.current_iteration, 2);
+        assert_eq!(q.next(true).unwrap().id, "a");
+        assert_eq!(q.current_iteration, 3);
+        assert_eq!(q.next(true).unwrap().id, "b");
+        assert_eq!(q.current_iteration, 1);
+        assert!(q.next(true).is_none());
+    }
+
+    #[test]
+    fn move_item_tracks_current_index() {
+        let mut q = QueueManager::default();
+        q.set_queue(vec![sample("a"), sample("b"), sample("c")], 1, vec![]);
+        q.move_item(1, 0);
+        assert_eq!(q.current().unwrap().id, "b");
+        assert_eq!(q.current_index, Some(0));
+    }
+}

@@ -1,0 +1,83 @@
+name: Desktop Build & Test
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-build.yml"
+
+jobs:
+  desktop-build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: sonora-desktop-linux-x86_64
+          - os: windows-latest
+            artifact: sonora-desktop-windows-x86_64
+          - os: macos-latest
+            artifact: sonora-desktop-macos-arm64
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux audio & windowing libs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config libxkbcommon-dev libwayland-dev libfontconfig1-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Run Tests
+        working-directory: desktop
+        run: cargo test --locked
+
+      - name: Build Release Binary
+        working-directory: desktop
+        run: cargo build --release --locked
+
+      - name: Package Unix Binary
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist/${{ matrix.artifact }}
+          cp desktop/target/release/sonora dist/${{ matrix.artifact }}/
+          cp LICENSE NOTICE dist/${{ matrix.artifact }}/
+          tar -czf dist/${{ matrix.artifact }}.tar.gz -C dist ${{ matrix.artifact }}
+
+      - name: Package Windows Binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/${{ matrix.artifact }}" | Out-Null
+          Copy-Item "desktop/target/release/sonora.exe" "dist/${{ matrix.artifact }}/"
+          Copy-Item "LICENSE","NOTICE" "dist/${{ matrix.artifact }}/"
+          Compress-Archive -Path "dist/${{ matrix.artifact }}" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
+
+      - name: Upload Desktop Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip

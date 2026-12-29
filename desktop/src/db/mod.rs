@@ -1,0 +1,548 @@
+use crate::domain::models::{
+    AudioQuality, ListeningStat, Playlist, PlaylistEntry, StatsPeriod, Track, TrackSource,
+};
+use crate::theme::{AppTheme, Language};
+use chrono::{Datelike, Local, TimeZone};
+use rand::RngCore;
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct AppPrefs {
+    pub theme: AppTheme,
+    pub language: Language,
+    pub audio_quality: AudioQuality,
+    pub volume: f32,
+    pub user_hash_id: String,
+    pub local_folders: Vec<String>,
+}
+
+pub struct Database {
+    conn: Connection,
+}
+
+impl Database {
+    pub fn open_default() -> rusqlite::Result<(Self, PathBuf)> {
+        let base = dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("sonora");
+        std::fs::create_dir_all(&base).ok();
+        let db_path = base.join("sonora.db");
+        let db = Self::open(&db_path)?;
+        Ok((db, db_path))
+    }
+
+    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> rusqlite::Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    fn init_schema(&self) -> rusqlite::Result<()> {
+        self.conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+
+            CREATE TABLE IF NOT EXISTS tracks (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                artwork_uri TEXT,
+                local_path TEXT,
+                is_liked INTEGER NOT NULL DEFAULT 0,
+                liked_at INTEGER,
+                added_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS playlists (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS playlist_tracks (
+                playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                repeat_count INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (playlist_id, track_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS history (
+                track_id TEXT PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                played_at INTEGER NOT NULL,
+                position_ms INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS listening_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                artwork_uri TEXT,
+                source TEXT NOT NULL,
+                started_at INTEGER NOT NULL,
+                listened_ms INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cached_lyrics (
+                track_id TEXT PRIMARY KEY,
+                synced_lrc TEXT,
+                plain_lyrics TEXT,
+                fetched_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS prefs (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            ",
+        )?;
+        Ok(())
+    }
+
+    pub fn load_prefs(&self) -> AppPrefs {
+        let theme = match self.get_pref("theme").as_deref() {
+            Some("Amoled") => AppTheme::Amoled,
+            Some("Light") => AppTheme::Light,
+            _ => AppTheme::Dark,
+        };
+        let language = match self.get_pref("language").as_deref() {
+            Some("Id") => Language::Id,
+            _ => Language::En,
+        };
+        let audio_quality = self
+            .get_pref("audio_quality")
+            .map(|s| AudioQuality::from_str_lossy(&s))
+            .unwrap_or(AudioQuality::Medium);
+        let volume = self
+            .get_pref("volume")
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(0.85)
+            .clamp(0.0, 1.0);
+        let user_hash_id = match self.get_pref("user_hash_id") {
+            Some(id) if id.starts_with("SNR-") => id,
+            _ => {
+                let id = generate_user_hash_id();
+                let _ = self.set_pref("user_hash_id", &id);
+                id
+            }
+        };
+        let local_folders = self
+            .get_pref("local_folders")
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_default();
+        AppPrefs {
+            theme,
+            language,
+            audio_quality,
+            volume,
+            user_hash_id,
+            local_folders,
+        }
+    }
+
+    pub fn get_pref(&self, key: &str) -> Option<String> {
+        self.conn
+            .query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn set_pref(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO prefs (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_folders(&self, folders: &[String]) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(folders).unwrap_or_else(|_| "[]".to_string());
+        self.set_pref("local_folders", &json)
+    }
+
+    pub fn upsert_track(&self, track: &Track) -> rusqlite::Result<()> {
+        let now = now_ms();
+        self.conn.execute(
+            "INSERT INTO tracks (id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               artist = excluded.artist,
+               album = COALESCE(excluded.album, tracks.album),
+               duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tracks.duration_ms END,
+               artwork_uri = COALESCE(excluded.artwork_uri, tracks.artwork_uri),
+               local_path = COALESCE(excluded.local_path, tracks.local_path)",
+            params![
+                track.id,
+                track.source.as_str(),
+                track.title,
+                track.artist,
+                track.album,
+                track.duration_ms as i64,
+                track.artwork_uri,
+                track.local_path,
+                if track.is_liked { 1 } else { 0 },
+                track.liked_at,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn toggle_like(&self, track: &Track) -> rusqlite::Result<bool> {
+        self.upsert_track(track)?;
+        let current: i64 = self
+            .conn
+            .query_row("SELECT is_liked FROM tracks WHERE id = ?1", [&track.id], |r| r.get(0))
+            .unwrap_or(0);
+        let new_liked = current == 0;
+        let liked_at = if new_liked { Some(now_ms()) } else { None };
+        self.conn.execute(
+            "UPDATE tracks SET is_liked = ?1, liked_at = ?2 WHERE id = ?3",
+            params![if new_liked { 1 } else { 0 }, liked_at, track.id],
+        )?;
+        Ok(new_liked)
+    }
+
+    pub fn list_tracks(&self, filter_source: Option<TrackSource>, liked_only: bool) -> rusqlite::Result<Vec<Track>> {
+        let mut sql = String::from(
+            "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
+             FROM tracks WHERE 1=1",
+        );
+        if let Some(src) = filter_source {
+            sql.push_str(&format!(" AND source = '{}'", src.as_str()));
+        }
+        if liked_only {
+            sql.push_str(" AND is_liked = 1");
+        }
+        sql.push_str(if liked_only {
+            " ORDER BY COALESCE(liked_at, added_at) DESC"
+        } else {
+            " ORDER BY added_at DESC"
+        });
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], map_track_row)?;
+        rows.collect()
+    }
+
+    pub fn search_local(&self, query: &str) -> rusqlite::Result<Vec<Track>> {
+        let q = format!("%{}%", query.trim());
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
+             FROM tracks
+             WHERE title LIKE ?1 COLLATE NOCASE OR artist LIKE ?1 COLLATE NOCASE
+             ORDER BY added_at DESC LIMIT 50",
+        )?;
+        let rows = stmt.query_map([q], map_track_row)?;
+        rows.collect()
+    }
+
+    pub fn list_history(&self, limit: usize) -> rusqlite::Result<Vec<Track>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.source, t.title, t.artist, t.album, t.duration_ms, t.artwork_uri, t.local_path, t.is_liked, t.liked_at
+             FROM history h
+             JOIN tracks t ON t.id = h.track_id
+             ORDER BY h.played_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], map_track_row)?;
+        rows.collect()
+    }
+
+    pub fn record_play(&self, track: &Track, listened_ms: u64) -> rusqlite::Result<()> {
+        if listened_ms < 1000 {
+            return Ok(());
+        }
+        self.upsert_track(track)?;
+        let now = now_ms();
+        self.conn.execute(
+            "INSERT INTO history (track_id, played_at, position_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT(track_id) DO UPDATE SET played_at = excluded.played_at, position_ms = excluded.position_ms",
+            params![track.id, now, listened_ms as i64],
+        )?;
+        self.conn.execute(
+            "INSERT INTO listening_events (track_id, title, artist, artwork_uri, source, started_at, listened_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                track.id,
+                track.title,
+                track.artist,
+                track.artwork_uri,
+                track.source.as_str(),
+                now,
+                listened_ms as i64
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_stats(&self, period: StatsPeriod) -> rusqlite::Result<(u64, Vec<ListeningStat>)> {
+        let now = Local::now();
+        let since_ms: i64 = match period {
+            StatsPeriod::Today => Local
+                .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0),
+            StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
+            StatsPeriod::Month => Local
+                .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0),
+            StatsPeriod::AllTime => 0,
+        };
+        let total_ms: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1",
+                [since_ms],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let mut stmt = self.conn.prepare(
+            "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
+             FROM listening_events
+             WHERE started_at >= ?1
+             GROUP BY track_id
+             ORDER BY total DESC
+             LIMIT 25",
+        )?;
+        let rows = stmt.query_map([since_ms], |r| {
+            Ok(ListeningStat {
+                track_id: r.get(0)?,
+                title: r.get(1)?,
+                artist: r.get(2)?,
+                artwork_uri: r.get(3)?,
+                total_ms: r.get::<_, i64>(4)?.max(0) as u64,
+                play_count: r.get::<_, i64>(5)?.max(0) as u64,
+            })
+        })?;
+        let stats: Vec<ListeningStat> = rows.collect::<rusqlite::Result<_>>()?;
+        Ok((total_ms.max(0) as u64, stats))
+    }
+
+    pub fn create_playlist(&self, name: &str) -> rusqlite::Result<i64> {
+        let clean = name.trim();
+        self.conn.execute(
+            "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
+            params![clean, now_ms()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_playlist(&self, id: i64) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn list_playlists(&self) -> rusqlite::Result<Vec<Playlist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, COUNT(pt.track_id)
+             FROM playlists p
+             LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+             GROUP BY p.id
+             ORDER BY p.created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Playlist {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                track_count: r.get::<_, i64>(2)?.max(0) as usize,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn add_track_to_playlist(&self, playlist_id: i64, track: &Track) -> rusqlite::Result<()> {
+        self.upsert_track(track)?;
+        let next_pos: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?1",
+                [playlist_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, repeat_count)
+             VALUES (?1, ?2, ?3, 1)",
+            params![playlist_id, track.id, next_pos],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_playlist_entries(&self, playlist_id: i64) -> rusqlite::Result<Vec<PlaylistEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.source, t.title, t.artist, t.album, t.duration_ms, t.artwork_uri, t.local_path, t.is_liked, t.liked_at,
+                    pt.position, pt.repeat_count
+             FROM playlist_tracks pt
+             JOIN tracks t ON t.id = pt.track_id
+             WHERE pt.playlist_id = ?1
+             ORDER BY pt.position ASC",
+        )?;
+        let rows = stmt.query_map([playlist_id], |r| {
+            Ok(PlaylistEntry {
+                track: map_track_row(r)?,
+                position: r.get(10)?,
+                repeat_count: r.get::<_, i64>(11)?.clamp(1, 20) as u8,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn set_playlist_repeat(&self, playlist_id: i64, track_id: &str, count: u8) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE playlist_tracks SET repeat_count = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+            params![count.clamp(1, 20) as i64, playlist_id, track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_from_playlist(&self, playlist_id: i64, track_id: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2",
+            params![playlist_id, track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn move_playlist_track(&self, playlist_id: i64, from: usize, to: usize) -> rusqlite::Result<()> {
+        let mut entries = self.list_playlist_entries(playlist_id)?;
+        if from >= entries.len() || to >= entries.len() || from == to {
+            return Ok(());
+        }
+        let item = entries.remove(from);
+        entries.insert(to, item);
+        for (idx, entry) in entries.iter().enumerate() {
+            self.conn.execute(
+                "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                params![idx as i64, playlist_id, entry.track.id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn get_cached_lyrics(&self, track_id: &str) -> Option<(Option<String>, Option<String>)> {
+        self.conn
+            .query_row(
+                "SELECT synced_lrc, plain_lyrics FROM cached_lyrics WHERE track_id = ?1",
+                [track_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn save_cached_lyrics(
+        &self,
+        track_id: &str,
+        synced_lrc: Option<&str>,
+        plain_lyrics: Option<&str>,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO cached_lyrics (track_id, synced_lrc, plain_lyrics, fetched_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(track_id) DO UPDATE SET
+               synced_lrc = excluded.synced_lrc,
+               plain_lyrics = excluded.plain_lyrics,
+               fetched_at = excluded.fetched_at",
+            params![track_id, synced_lrc, plain_lyrics, now_ms()],
+        )?;
+        Ok(())
+    }
+}
+
+fn map_track_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
+    let source_str: String = r.get(1)?;
+    let is_liked_int: i64 = r.get(8)?;
+    Ok(Track {
+        id: r.get(0)?,
+        source: TrackSource::from_db(&source_str),
+        title: r.get(2)?,
+        artist: r.get(3)?,
+        album: r.get(4)?,
+        duration_ms: r.get::<_, i64>(5)?.max(0) as u64,
+        artwork_uri: r.get(6)?,
+        local_path: r.get(7)?,
+        is_liked: is_liked_int != 0,
+        liked_at: r.get(9)?,
+    })
+}
+
+fn generate_user_hash_id() -> String {
+    let mut bytes = [0u8; 16];
+    rand::rng().fill_bytes(&mut bytes);
+    let digest = Sha256::digest(bytes);
+    let hex: String = digest.iter().take(5).map(|b| format!("{b:02X}")).collect();
+    format!("SNR-{hex}")
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persists_playlists_with_repeat_counts_and_reorder() {
+        let db = Database::open_in_memory().unwrap();
+        let pid = db.create_playlist("Chill").unwrap();
+        let a = Track {
+            id: "yt:aaaaaaaaaaa".into(),
+            source: TrackSource::YouTube,
+            title: "Song A".into(),
+            artist: "Artist A".into(),
+            album: None,
+            duration_ms: 120_000,
+            artwork_uri: None,
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        let b = Track {
+            id: "yt:bbbbbbbbbbb".into(),
+            title: "Song B".into(),
+            ..a.clone()
+        };
+        db.add_track_to_playlist(pid, &a).unwrap();
+        db.add_track_to_playlist(pid, &b).unwrap();
+        db.set_playlist_repeat(pid, &a.id, 5).unwrap();
+        db.move_playlist_track(pid, 1, 0).unwrap();
+
+        let entries = db.list_playlist_entries(pid).unwrap();
+        assert_eq!(entries[0].track.id, b.id);
+        assert_eq!(entries[1].track.id, a.id);
+        assert_eq!(entries[1].repeat_count, 5);
+    }
+
+    #[test]
+    fn generates_snr_user_id() {
+        let db = Database::open_in_memory().unwrap();
+        let prefs = db.load_prefs();
+        assert!(prefs.user_hash_id.starts_with("SNR-"));
+        assert_eq!(prefs.user_hash_id.len(), 14);
+    }
+}

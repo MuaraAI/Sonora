@@ -28,6 +28,9 @@ captures/
 .externalNativeBuild/
 android/app/src/main/jniLibs/
 
+# Rust / Desktop
+desktop/target/
+
 # Secrets & local runtime data
 .env
 .env.*
