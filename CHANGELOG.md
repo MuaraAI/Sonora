@@ -4,20 +4,37 @@ All notable changes to Sonora will be documented in this file.
 
 ## [0.0.22] - Unreleased
 
-### Desktop (Windows · Linux · macOS)
-- **First Sonora Desktop release (`desktop/`, Rust + `iced 0.14`)**: lightweight native music player with zero Electron, WebView, Python, or FFmpeg and 100% Apache-2.0/MIT-compatible dependencies (`649` crates, zero GPLv3/AGPL).
-- **Full Android feature parity**: Spotify-inspired 3-panel UX with Android visual parity (Home shortcuts, 9 genre chips, Quick Picks, Artists, Discover; Search browse grid, local + YouTube dedup, suggestions; Library filters, grid/list, bulk select, metadata/cover editor; Playlists mosaic covers, pin up to 4, per-track repeat counts, Undo, batch offline downloads; Queue shuffle history & autoplay; sticky Now Playing with synced LRCLIB + YouTube `MPLYt_` lyrics; 5-band EQ with soft limiter; Stats with timezone, ISO week, YT/Local split bar, Top Artists & Share/Lyric Cards with QR; Encrypted v2 backup/restore; Local folder scanner; Dark/AMOLED/Light themes & EN/ID i18n).
-- **Playback & security hardening**: `VISIONOS` primary client with `hls_url` `#EXT-X-MAP` init segment fallback, strict HTTPS/video-ID allowlists, managed `file://` artwork checks, streaming size caps, and safe URL validation.
+### New Platform — Desktop (Windows · Linux · macOS)
+- **Sonora Desktop is here (`desktop/`, Rust + `iced 0.14`)**: a lightweight native desktop music player with zero Electron, WebView, Python, or FFmpeg and 100% Apache-2.0/MIT-compatible dependencies (`649` crates, zero GPLv3/AGPL).
+- **Measured footprint (Linux x86_64 release)**: `~31 MB` single binary, `~86.5 MB` PSS / `~95.8 MB` RSS (`~35 MB` app heap; the rest is shared GPU/Vulkan drivers & mapped binary pages).
+- **Distribution & one-line installers**:
+  - **Windows:** standalone `.exe` + portable `.zip`, plus PowerShell installer (`irm https://sonora.muaraai.com/install.ps1 | iex`) with SHA-256 verification, user `PATH`, and Start Menu shortcut; hides console window on release builds (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` for native pickers, and Named Pipe Discord IPC.
+  - **Linux:** `.deb` + `.tar.gz`, plus shell installer (`curl -fsSL https://sonora.muaraai.com/install.sh | sh`) with SHA-256 verification and `.desktop` launcher/icon; Wayland support and Flatpak/Snap Discord IPC socket paths.
+  - **macOS (`arm64`):** `.tar.gz` + shared `install.sh` installer, packaged via decoupled `.github/workflows/desktop-macos.yml` so Linux/Windows releases are never blocked by macOS runners (macOS assets auto-attach to the release).
+
+### Desktop — Added & Improved
+- **Full Android feature parity**: Spotify-inspired 3-panel UX with Android visual parity (Home shortcuts, 9 genre chips, Quick Picks, Artists, Discover; Search browse grid, local + YouTube dedup, live suggestions; Library filters, grid/list, bulk select, metadata/cover editor; Playlists mosaic covers, pin up to 4, per-track repeat counts, Undo, batch offline downloads; Queue shuffle history & autoplay; sticky Now Playing with synced LRCLIB + YouTube `MPLYt_` lyrics; 5-band EQ with soft limiter; Stats with timezone, ISO week, YT/Local split bar, Top Artists & Share/Lyric Cards with QR; Encrypted v2 backup/restore; Local folder scanner; Dark/AMOLED/Light themes & EN/ID i18n).
 - **Discord Rich Presence (default On)**: pure-Rust zero-dependency local IPC (`Listening` activity, toggleable in Settings → General, never leaks local `file://` paths).
-- **Memory & performance optimization**: eliminated `O(N²)` per-frame queue cloning (`QueueSource`), gated idle 250ms tick & Discord RPC updates, downscaled artwork cache (`320×320` max, real LRU, `spawn_blocking`, `image::Limits`), cached SVG icon handles, added 5 SQLite indexes + WAL tuning PRAGMAs + batched transactions, enabled `reqwest` `gzip`/`brotli` + single-flight `visitorData`, async `share_card` preview with `OnceLock<FontRef>` and polar ring rasterization, EQ flat bypass, `lto = true` + `panic = "abort"`, and async boot disk scans.
-- **Update & What's New notes**: reads GitHub Releases `body` in Settings update checks (zero extra API calls).
-- **Windows:** hides console window on release builds (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` for native pickers, Named Pipe Discord IPC.
-- **Linux:** Flatpak/Snap Discord IPC socket paths and Wayland support.
-- **macOS:** native build & packaging via CI matrix.
+- **Dual-tier HD square artwork & `CatmullRom` resampling**: strips query/fragment params before checking `i.ytimg.com` suffixes, tries `maxresdefault.jpg` → `sddefault.jpg` → `hqdefault.jpg`, adds `center_crop_square_rgba()`, and separates `256×256` list thumbnails from `720×720` Now Playing hero artwork (skipping tiny placeholders).
+- **Real audio RMS visualizer & smooth 20 FPS animations**: lock-free `AtomicU32` RMS metering in the audio EQ path drives a smooth `sin()` animated logo, `eq_bars`, and an 18-bar Now Playing visualizer **only while playing** (0% idle CPU).
+- **Now Playing UX polish**: added clickable **UP NEXT** card (next 3 tracks) under the visualizer on wide screens and a compact horizontal header (`96px` cover) on narrow windows (`<680px`).
+- **Auto-update check & modal**: single silent startup check against GitHub Releases when `!offline_mode`, opening an **Update available** modal (EN/ID) with release notes, `Later`, and `Download` (defers cleanly behind `What's New` and remembers per-session dismissal).
+- **Playlist & responsive UI fixes**: wired sidebar `+` and `+ Create playlist` CTA to `OpenNewPlaylist` with automatic input focus (`sonora-playlist-name-input`), added explicit empty/error/success toasts on creation, pinned the playlist picker modal header/input above scrolling chips, stacked Stats **Share Card** header below `460px`, and added `Wrapping::None` on buttons so labels never wrap awkwardly.
+- **Playback & security hardening**: `VISIONOS` primary client with `hls_url` `#EXT-X-MAP` init segment fallback, strict HTTPS/video-ID allowlists, managed `file://` artwork checks, streaming size caps, and safe external URL validation.
+- **Memory & performance optimization**: eliminated `O(N²)` per-frame queue cloning (`QueueSource`), gated idle 250ms tick & Discord RPC updates, LRU artwork cache with `spawn_blocking` & `image::Limits`, cached SVG icon handles, 5 SQLite indexes + WAL PRAGMAs + batched transactions, `reqwest` `gzip`/`brotli` + single-flight `visitorData`, async `share_card` preview with `OnceLock<FontRef>` and polar ring rasterization, EQ flat bypass, `lto = true` + `panic = "abort"`, and async boot disk scans.
 
 ### Android
 - **Notification & lockscreen cover fix (`SonoraApp.kt`, `SonoraPlaybackService.kt`)**: wired a `LetterboxCroppingBitmapLoader` into `MediaSession` so media notifications & lockscreen artwork reuse YouTube `4:3 → 16:9` dark letterbox cropping plus symmetric pure-black pillarbox cropping for `1:1` Topic covers.
 - **Search & Home bugfixes (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoized `searchLocal` Flow with `remember(searchQuery)`, ran `fetchSearchSuggestions` in parallel so slow suggestions never block live YouTube results, added `suppressSuggestions` so clicking a suggestion or submitting search keeps the dropdown closed, guarded startup `popularTracks` & artist avatar backfill (plus refresh) with `offlineMode`, kept the Home `Popular on YouTube` refresh/retry button visible when history is non-empty, and bumped to `v0.0.22` (`versionCode = 22`).
+
+### Website (`sonora.muaraai.com`)
+- **Multi-OS Android + Desktop landing page (EN/ID)**: updated hero, SEO/OG/Twitter metadata, features, and benchmarks with measured Desktop numbers alongside Android, plus a clean cropped Linux Desktop Home screenshot (`desktop_01_home.png`).
+- **Smart OS detection & quick installers**: auto-detects `Android`, `Windows`, `Linux`, `macOS`, and `iPhone`/`iPadOS 13+` in the hero CTA (showing a copyable `install.sh`/`install.ps1` strip for Desktop, highlighting the matching download card, and displaying a calm *"iOS isn't supported yet"* note on iPhone/iPad).
+- **Multi-OS downloads & counter**: separate Android (`.apk`) and Desktop (`.exe`, `.zip`, `.deb`, `.tar.gz`, `macOS arm64`) cards hydrated from GitHub Releases with safe URL allowlisting, graceful pre-release fallback, and total download counting across APK + Desktop packages.
+
+### CI & Maintenance
+- **Dependabot hygiene (`.github/dependabot.yml`)**: ignores `version-update:semver-major` (including `0.x -> 0.y` breaking RustCrypto upgrades) for `/desktop` and groups safe `minor`/`patch` updates into a single weekly `desktop-minor` PR.
+- **Release checksums**: publishes `DESKTOP_SHA256SUMS.txt` (`*.tar.gz *.deb *.zip *.exe`) and `MACOS_SHA256SUMS.txt` alongside Android `SHA256SUMS.txt`.
 
 ## [0.0.21] - 2026-12-29
 
