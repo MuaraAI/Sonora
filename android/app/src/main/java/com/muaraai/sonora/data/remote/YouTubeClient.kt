@@ -378,7 +378,7 @@ object YouTubeClient {
                 ?.replace(Regex("\\s+and\\s+\\d+\\s+more$", RegexOption.IGNORE_CASE), "")
                 ?.trim().orEmpty().ifBlank { "YouTube Music" }
             val durText = runs.firstOrNull { Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$").matches(it) }.orEmpty()
-            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
+            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht|i\\.ytimg)\\.com/[^\"\\\\]+)\"")
                 .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
             val thumb = upgradeYtmThumb(rawThumb, vid)
             results += YouTubeSearchItem(
@@ -411,7 +411,7 @@ object YouTubeClient {
                 ?.trim().orEmpty().ifBlank { "YouTube Music" }
             val durText = Regex("\"lengthText\":\\{\"runs\":\\[\\{\"text\":\"([0-9:]+)\"")
                 .find(block)?.groupValues?.getOrNull(1).orEmpty()
-            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht)\\.com/[^\"\\\\]+)\"")
+            val rawThumb = Regex("\"(https://(?:lh3\\.googleusercontent|yt3\\.ggpht|i\\.ytimg)\\.com/[^\"\\\\]+)\"")
                 .find(block)?.groupValues?.getOrNull(1)?.let(::unescapeJsonBasic)
             val thumb = upgradeYtmThumb(rawThumb, vid)
             results += YouTubeSearchItem(
@@ -425,12 +425,66 @@ object YouTubeClient {
         return results
     }
 
-    private fun upgradeYtmThumb(rawUrl: String?, videoId: String): String {
+    internal fun upgradeYtmThumb(rawUrl: String?, videoId: String): String {
         if (!rawUrl.isNullOrBlank()) {
-            val upgraded = rawUrl.replace(Regex("=w\\d+-h\\d+[^\"&]*"), "=w544-h544-l90-rj")
+            val clean = rawUrl.trim()
+            if (clean.startsWith("https://i.ytimg.com/vi/")) {
+                return com.muaraai.sonora.domain.model.normalizeArtworkUri(clean)
+                    ?: "https://i.ytimg.com/vi/$videoId/sddefault.jpg"
+            }
+            val upgraded = clean.replace(Regex("=w\\d+-h\\d+[^\"&]*"), "=w800-h800-l90-rj")
             if (upgraded.startsWith("https://")) return upgraded
         }
-        return "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+        return "https://i.ytimg.com/vi/$videoId/sddefault.jpg"
+    }
+
+    internal fun pickBestThumbnail(
+        thumbnails: kotlinx.serialization.json.JsonArray?,
+        videoId: String
+    ): String {
+        if (thumbnails != null) {
+            var bestUrl: String? = null
+            var bestArea = -1L
+            for (el in thumbnails) {
+                val obj = el as? JsonObject ?: continue
+                val url = obj["url"]?.jsonPrimitive?.content ?: continue
+                if (!url.startsWith("https://")) continue
+                val w = obj["width"]?.jsonPrimitive?.longOrNull ?: 0L
+                val h = obj["height"]?.jsonPrimitive?.longOrNull ?: 0L
+                val area = w * h
+                if (area >= bestArea) {
+                    bestArea = area
+                    bestUrl = url
+                }
+            }
+            if (!bestUrl.isNullOrBlank()) {
+                return upgradeYtmThumb(bestUrl, videoId)
+            }
+        }
+        return "https://i.ytimg.com/vi/$videoId/sddefault.jpg"
+    }
+
+    internal fun friendlyPlaybackError(raw: String?): String {
+        val msg = raw.orEmpty().trim()
+        if (msg.isEmpty()) return "Could not load audio stream"
+        val lower = msg.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("cooldown active") -> msg
+            lower.contains("http 429") -> "YouTube rate limit reached. Please wait a moment."
+            lower.contains("login_required") || lower.contains("not a bot") || lower.contains("bukan bot") ->
+                "This track is temporarily restricted by YouTube."
+            lower.contains("playability unplayable") || lower.contains("tidak tersedia") ->
+                "This track is unavailable on YouTube."
+            lower.contains("http 400") || lower.contains("precondition check") ->
+                "This track is temporarily restricted by YouTube."
+            lower.contains("http 403") ->
+                "YouTube blocked this stream request. Try another track or play offline."
+            lower.contains("timeout") || lower.contains("unable to resolve host") || lower.contains("network") ->
+                "Network error. Check your connection and try again."
+            msg.contains('{') || msg.contains('\n') ->
+                "Could not load audio stream"
+            else -> msg.take(72)
+        }
     }
 
     private const val YTM_CLIENT_VERSION = "1.20250101.01.00"
@@ -644,7 +698,8 @@ object YouTubeClient {
         val title = details?.get("title")?.jsonPrimitive?.content ?: videoId
         val author = details?.get("author")?.jsonPrimitive?.content ?: "YouTube"
         val durationSec = details?.get("lengthSeconds")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-        val thumb = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+        val thumbsArray = details?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray
+        val thumb = pickBestThumbnail(thumbsArray, videoId)
 
         val adaptive = root["streamingData"]?.jsonObject?.get("adaptiveFormats")?.jsonArray
             ?: error("No adaptive formats")
@@ -754,7 +809,7 @@ object YouTubeClient {
                 title = title,
                 author = author,
                 durationSec = durationSec,
-                thumbnailUrl = "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
+                thumbnailUrl = "https://i.ytimg.com/vi/$vid/sddefault.jpg"
             )
         }
         if (newAvatars.isNotEmpty()) {

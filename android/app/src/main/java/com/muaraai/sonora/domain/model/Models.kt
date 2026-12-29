@@ -32,12 +32,39 @@ data class Track(
         }
 }
 
-private fun normalizeArtworkUri(uri: String?): String? =
-    if (uri != null && uri.startsWith("https://i.ytimg.com/vi/") && uri.endsWith("/hqdefault.jpg")) {
-        uri.removeSuffix("/hqdefault.jpg") + "/mqdefault.jpg"
-    } else {
-        uri
+internal fun normalizeArtworkUri(uri: String?): String? {
+    val clean = uri?.trim().orEmpty()
+    if (clean.isEmpty()) return uri
+    if (clean.startsWith("https://i.ytimg.com/vi/")) {
+        return when {
+            clean.endsWith("/mqdefault.jpg") -> clean.removeSuffix("/mqdefault.jpg") + "/sddefault.jpg"
+            clean.endsWith("/hqdefault.jpg") -> clean.removeSuffix("/hqdefault.jpg") + "/sddefault.jpg"
+            else -> clean
+        }
     }
+    if (clean.startsWith("https://lh3.googleusercontent.com/") ||
+        clean.startsWith("https://yt3.ggpht.com/")
+    ) {
+        return clean.replace(Regex("=w\\d+-h\\d+[^\"&]*"), "=w800-h800-l90-rj")
+    }
+    return clean
+}
+
+fun hdArtworkCandidates(uri: String?): List<String> {
+    val normalized = normalizeArtworkUri(uri)?.trim().orEmpty()
+    if (normalized.isEmpty()) return emptyList()
+    val match = Regex("^(https://i\\.ytimg\\.com/vi/[A-Za-z0-9_-]{11})/[^/?#]+\\.jpg$")
+        .find(normalized)
+    if (match != null) {
+        val base = match.groupValues[1]
+        return listOf(
+            "$base/maxresdefault.jpg",
+            "$base/sddefault.jpg",
+            "$base/hqdefault.jpg"
+        )
+    }
+    return listOf(normalized)
+}
 
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
