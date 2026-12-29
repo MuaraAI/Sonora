@@ -196,7 +196,7 @@ fn render_sidebar<'a>(
         .align_x(Horizontal::Center);
 
         for (tab, icon_bytes, label) in nav_items {
-            let active = app.tab == tab || (app.tab == NavTab::NowPlaying && app.prev_tab == tab);
+            let active = app.tab == tab;
             let fg = if active { p.accent_ink } else { p.muted };
             let btn = button(container(icons::tinted(icon_bytes, 18.0, fg)).center_x(Length::Fill))
                 .width(Length::Fill)
@@ -236,15 +236,19 @@ fn render_sidebar<'a>(
         );
 
         return container(
-            column![nav_col, space().height(Length::Fill), footer]
-                .align_x(Horizontal::Center)
-                .padding(Padding {
-                    top: 14.0,
-                    right: 6.0,
-                    bottom: 10.0,
-                    left: 6.0,
-                })
-                .height(Length::Fill),
+            column![
+                styled_scroll(nav_col, p).height(Length::Fill),
+                footer,
+            ]
+            .spacing(4)
+            .align_x(Horizontal::Center)
+            .padding(Padding {
+                top: 12.0,
+                right: 6.0,
+                bottom: 8.0,
+                left: 6.0,
+            })
+            .height(Length::Fill),
         )
         .width(64)
         .height(Length::Fill)
@@ -253,7 +257,8 @@ fn render_sidebar<'a>(
     }
 
     let nav_item = |tab: NavTab, icon_bytes: &'static [u8], label: &'static str| {
-        let active = app.tab == tab || (app.tab == NavTab::NowPlaying && app.prev_tab == tab);
+        let active = app.tab == tab;
+        let subtle = app.tab == NavTab::NowPlaying && app.prev_tab == tab;
         let fg = if active { p.accent_ink } else { p.text };
         button(
             row![
@@ -268,7 +273,7 @@ fn render_sidebar<'a>(
         .style(move |_t: &Theme, st| button::Style {
             background: Some(Background::Color(if active {
                 p.accent
-            } else if matches!(st, button::Status::Hovered) {
+            } else if subtle || matches!(st, button::Status::Hovered) {
                 p.surface_alt
             } else {
                 Color::TRANSPARENT
@@ -377,12 +382,12 @@ fn render_sidebar<'a>(
     if app.playlists.is_empty() {
         pl_col = pl_col.push(
             button(
-                text(s.new_playlist)
+                text(s.create_playlist_cta)
                     .font(BODY_FONT)
                     .size(12)
-                    .color(p.muted),
+                    .color(p.accent),
             )
-            .padding([8, 6])
+            .padding([8, 8])
             .width(Length::Fill)
             .style(move |_t, st| ghost_style(p, st))
             .on_press(Message::Navigate(NavTab::Playlists)),
@@ -552,12 +557,15 @@ fn render_main<'a>(
         .push(tip(
             button(
                 row![
-                    render_artwork(app, app.profile_avatar_uri.as_deref(), 22.0, 11.0, p),
+                    if let Some(uri) = app.profile_avatar_uri.as_deref() {
+                        Element::from(render_artwork(app, Some(uri), 22.0, 11.0, p))
+                    } else {
+                        Element::from(icons::tinted(icons::SETTINGS_SVG, 15.0, p.accent))
+                    },
                     text(truncate_chars(profile_label, 14))
                         .font(BODY_FONT)
                         .size(12)
                         .color(p.text),
-                    icons::tinted(icons::SETTINGS_SVG, 13.0, p.muted),
                 ]
                 .spacing(6)
                 .align_y(Vertical::Center),
@@ -589,21 +597,27 @@ fn render_main<'a>(
             tooltip::Position::Bottom,
         ));
 
-    let body: Element<'_, Message> = match app.tab {
-        NavTab::Home => render_home(app, p, s, main_width),
-        NavTab::Search => render_search(app, p, s, main_width),
-        NavTab::Library => render_library(app, p, s, main_width),
-        NavTab::Playlists => render_playlists(app, p, s, main_width),
-        NavTab::Stats => render_stats(app, p, s, main_width),
-        NavTab::Settings => render_settings(app, p, s),
-        NavTab::NowPlaying => render_now_playing(app, p, s, main_width),
-        NavTab::ArtistDetail => render_artist_detail(app, p, s, main_width),
+    let content_area: Element<'_, Message> = if app.tab == NavTab::NowPlaying {
+        // Now Playing pins left album cover & scrolls ONLY lyrics column independently
+        render_now_playing(app, p, s, main_width)
+    } else {
+        let body: Element<'_, Message> = match app.tab {
+            NavTab::Home => render_home(app, p, s, main_width),
+            NavTab::Search => render_search(app, p, s, main_width),
+            NavTab::Library => render_library(app, p, s, main_width),
+            NavTab::Playlists => render_playlists(app, p, s, main_width),
+            NavTab::Stats => render_stats(app, p, s, main_width),
+            NavTab::Settings => render_settings(app, p, s),
+            NavTab::ArtistDetail => render_artist_detail(app, p, s, main_width),
+            NavTab::NowPlaying => unreachable!(),
+        };
+        styled_scroll(body, p).height(Length::Fill).into()
     };
 
     container(
         column![
             container(top_bar).height(44).center_y(44),
-            styled_scroll(body, p).height(Length::Fill),
+            content_area,
         ]
         .spacing(10)
         .padding(Padding {
@@ -642,7 +656,51 @@ fn render_home<'a>(
     ]
     .align_y(Vertical::Center);
 
-    let mut col = column![title_row].spacing(20);
+    let mut col = column![title_row].spacing(18);
+
+    // Android-parity Shortcut Cards: Offline Downloads & Local Audio
+    let shortcuts = row![
+        shortcut_card(
+            icons::DOWNLOAD_SVG,
+            s.downloads,
+            format!("{} {}", app.offline_count, s.tracks_label),
+            p,
+            Message::SetLibraryFilter(LibraryFilter::Downloads),
+        ),
+        shortcut_card(
+            icons::FOLDER_SVG,
+            s.local,
+            format!("{} {}", app.local_count, s.tracks_label),
+            p,
+            Message::SetLibraryFilter(LibraryFilter::Local),
+        ),
+    ]
+    .spacing(12);
+    col = col.push(shortcuts);
+
+    // Android-parity Genre / Mood filter chips right on Home
+    let genres = [
+        "Top Hits Indonesia",
+        "Pop",
+        "Lo-Fi",
+        "Chill",
+        "Acoustic",
+        "Rock",
+        "Jazz",
+        "EDM",
+    ];
+    let mut g_row = row![chip_btn(
+        s.all,
+        app.home_genre.is_none(),
+        p,
+        Message::SetHomeGenre(None),
+    )]
+    .spacing(6);
+    for g in genres {
+        let active = app.home_genre.as_deref() == Some(g);
+        g_row = g_row.push(chip_btn(g, active, p, Message::SetHomeGenre(Some(g.to_string()))));
+    }
+    col = col.push(g_row.wrap());
 
     // Spotify-style Quick Picks 2-row compact grid
     if !app.history.is_empty() {
@@ -721,7 +779,7 @@ fn render_home<'a>(
     }
 
     col = col.push(
-        text(s.discover)
+        text(s.popular_on_youtube)
             .font(DISPLAY_SEMIBOLD)
             .size(16)
             .color(p.text),
@@ -734,10 +792,12 @@ fn render_home<'a>(
                 column![
                     text(s.empty_home).font(BODY_FONT).size(14).color(p.muted),
                     row![
-                        accent_btn(s.search, p, Message::Navigate(NavTab::Search)),
+                        accent_btn(s.refresh, p, Message::RefreshDiscovery),
+                        ghost_btn(s.search, p, Message::Navigate(NavTab::Search)),
                         ghost_btn(s.scan_music, p, Message::AddDefaultMusicFolder),
                     ]
-                    .spacing(10),
+                    .spacing(10)
+                    .wrap(),
                 ]
                 .spacing(12),
             )
@@ -755,6 +815,19 @@ fn render_home<'a>(
         col = col.push(render_track_header(p, s, main_width >= 560.0));
         for (idx, t) in list.iter().take(14).enumerate() {
             col = col.push(render_track_row(app, t, queue_list.clone(), idx, p, s, main_width));
+        }
+    }
+
+    if app.history.len() > 6 {
+        col = col.push(
+            text(s.more_from_history)
+                .font(DISPLAY_SEMIBOLD)
+                .size(16)
+                .color(p.text),
+        );
+        let more_q: Vec<Track> = app.history.iter().skip(6).take(8).cloned().collect();
+        for (idx, t) in app.history.iter().skip(6).take(8).enumerate() {
+            col = col.push(render_track_row(app, t, more_q.clone(), idx, p, s, main_width));
         }
     }
 
@@ -905,11 +978,13 @@ fn render_search<'a>(
         "Jazz",
         "EDM",
     ];
-    let mut cat_row = row![].spacing(6);
-    for cat in categories {
-        cat_row = cat_row.push(chip_btn(cat, false, p, Message::UseSuggestion(cat.to_string())));
+    if !app.search_query.trim().is_empty() {
+        let mut cat_row = row![].spacing(6);
+        for cat in categories {
+            cat_row = cat_row.push(chip_btn(cat, false, p, Message::UseSuggestion(cat.to_string())));
+        }
+        col = col.push(cat_row.wrap());
     }
-    col = col.push(cat_row.wrap());
 
     if !app.search_history.is_empty() && app.suggestions.is_empty() {
         col = col.push(
@@ -938,7 +1013,93 @@ fn render_search<'a>(
         col = col.push(sug_row.wrap());
     }
 
-    if app.is_searching {
+    if app.search_query.trim().is_empty() {
+        // Android-parity blank Search: Browse 2-4 col tile grid + Popular Right Now
+        col = col.push(
+            text(s.browse_genres)
+                .font(DISPLAY_SEMIBOLD)
+                .size(16)
+                .color(p.text),
+        );
+        let cols = if main_width >= 760.0 {
+            4
+        } else if main_width >= 480.0 {
+            2
+        } else {
+            1
+        };
+        let mut grid = column![].spacing(8);
+        for chunk in categories.chunks(cols) {
+            let mut r = row![].spacing(8);
+            for cat in chunk {
+                r = r.push(
+                    button(
+                        row![
+                            icons::tinted(icons::EQ_SVG, 18.0, p.accent),
+                            text(*cat)
+                                .font(DISPLAY_SEMIBOLD)
+                                .size(13)
+                                .color(p.text),
+                        ]
+                        .spacing(10)
+                        .align_y(Vertical::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([16, 14])
+                    .style(move |_t, st| button::Style {
+                        background: Some(Background::Color(if matches!(st, button::Status::Hovered) {
+                            p.border
+                        } else {
+                            p.surface_alt
+                        })),
+                        border: Border {
+                            radius: 8.0.into(),
+                            color: p.border,
+                            width: 1.0,
+                        },
+                        text_color: p.text,
+                        ..Default::default()
+                    })
+                    .on_press(Message::UseSuggestion((*cat).to_string())),
+                );
+            }
+            for _ in chunk.len()..cols {
+                r = r.push(space().width(Length::Fill));
+            }
+            grid = grid.push(r);
+        }
+        col = col.push(grid);
+
+        col = col.push(
+            row![
+                text(s.popular_right_now)
+                    .font(DISPLAY_SEMIBOLD)
+                    .size(16)
+                    .color(p.text),
+                space().width(Length::Fill),
+                ghost_btn(s.refresh, p, Message::RefreshDiscovery),
+            ]
+            .align_y(Vertical::Center),
+        );
+        if app.discovery_loading && app.discovery_tracks.is_empty() {
+            col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
+        } else {
+            let fallback: &'a [Track] = if !app.discovery_tracks.is_empty() {
+                &app.discovery_tracks
+            } else {
+                &app.history
+            };
+            if fallback.is_empty() {
+                col = col.push(empty_state(icons::SEARCH_SVG, s.empty_home, p));
+            } else {
+                let fallback_q: Vec<Track> = fallback.iter().take(12).cloned().collect();
+                col = col.push(render_track_header(p, s, main_width >= 560.0));
+                for (idx, t) in fallback.iter().take(12).enumerate() {
+                    col = col.push(render_track_row(app, t, fallback_q.clone(), idx, p, s, main_width));
+                }
+            }
+        }
+    } else if app.is_searching {
         col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
     }
 
@@ -1495,10 +1656,11 @@ fn render_now_playing<'a>(
 
     let side_by_side = main_width >= 680.0;
     let art_size = if main_width >= 900.0 { 268.0 } else { 200.0 };
-    let engine_badge = app
-        .active_stream_client
-        .as_deref()
-        .unwrap_or(track.source.label());
+    let source_badge = match app.active_stream_client.as_deref() {
+        Some("OFFLINE") => "Offline",
+        Some("LOCAL") => "Local",
+        _ => track.source.label(),
+    };
 
     let left_col = column![
         render_artwork(app, track.artwork_uri.as_deref(), art_size, 14.0, p),
@@ -1511,7 +1673,7 @@ fn render_now_playing<'a>(
                 .font(BODY_FONT)
                 .size(14)
                 .color(p.muted),
-            container(text(engine_badge).font(MONO_FONT).size(10).color(p.accent))
+            container(text(source_badge).font(MONO_FONT).size(10).color(p.accent))
                 .padding([2, 8])
                 .style(move |_| card_style_alt(p)),
         ]
@@ -1577,54 +1739,72 @@ fn render_now_playing<'a>(
         Length::Fill
     });
 
-    let mut lyrics_col = column![
-        row![
-            text(s.lyrics)
-                .font(DISPLAY_SEMIBOLD)
-                .size(16)
-                .color(p.text),
-            space().width(Length::Fill),
-            ghost_btn(s.share_card, p, Message::ExportLyricCard),
-        ]
-        .align_y(Vertical::Center),
-    ]
-    .spacing(6);
-
+    let mut lyrics_list = column![].spacing(6);
     if app.lyrics_loading {
-        lyrics_col = lyrics_col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
+        lyrics_list = lyrics_list.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
     } else if app.lyrics_lines.is_empty() {
-        lyrics_col = lyrics_col.push(text(s.no_lyrics).font(BODY_FONT).size(13).color(p.muted));
+        lyrics_list = lyrics_list.push(empty_state(icons::LYRICS_SVG, s.no_lyrics, p));
     } else {
         let active_idx = app.active_lyric_index();
         for (idx, line) in app.lyrics_lines.iter().enumerate() {
             let is_active = active_idx == Some(idx);
             let txt = text(&line.text)
                 .font(if is_active { DISPLAY_FONT } else { BODY_FONT })
-                .size(if is_active { 18 } else { 15 })
+                .size(if is_active { 19 } else { 15 })
                 .color(if is_active { p.accent } else { p.muted });
             if let Some(ts) = line.time_ms {
-                lyrics_col = lyrics_col.push(
+                lyrics_list = lyrics_list.push(
                     button(txt)
                         .width(Length::Fill)
-                        .padding([4, 6])
+                        .padding([5, 8])
                         .style(move |_t, st| ghost_style(p, st))
                         .on_press(Message::SeekToMs(ts)),
                 );
             } else {
-                lyrics_col = lyrics_col.push(container(txt).padding([4, 6]));
+                lyrics_list = lyrics_list.push(container(txt).padding([5, 8]));
             }
         }
     }
 
-    let lyrics_card = container(lyrics_col)
-        .padding(18)
-        .width(Length::Fill)
-        .style(move |_| card_style(p));
+    let lyrics_pane = column![
+        row![
+            text(s.lyrics)
+                .font(DISPLAY_SEMIBOLD)
+                .size(16)
+                .color(p.text),
+            space().width(Length::Fill),
+            action_btn_enabled(s.share_card, !app.lyrics_lines.is_empty(), p, Message::ExportLyricCard),
+        ]
+        .align_y(Vertical::Center),
+        container(space().width(Length::Fill).height(1)).style(move |_| container::Style {
+            background: Some(Background::Color(p.border)),
+            ..Default::default()
+        }),
+        styled_scroll(lyrics_list, p)
+            .id(iced::widget::Id::new("sonora-lyrics-scroll"))
+            .height(Length::Fill),
+    ]
+    .spacing(10)
+    .width(Length::Fill)
+    .height(Length::Fill);
 
     let body: Element<'a, Message> = if side_by_side {
-        row![left_col, lyrics_card].spacing(24).into()
+        row![
+            left_col,
+            container(space().width(1).height(Length::Fill)).style(move |_| container::Style {
+                background: Some(Background::Color(p.border)),
+                ..Default::default()
+            }),
+            lyrics_pane,
+        ]
+        .spacing(24)
+        .height(Length::Fill)
+        .into()
     } else {
-        column![left_col, lyrics_card].spacing(20).into()
+        column![left_col, lyrics_pane]
+            .spacing(18)
+            .height(Length::Fill)
+            .into()
     };
 
     column![
@@ -1646,7 +1826,8 @@ fn render_now_playing<'a>(
         .align_y(Vertical::Center),
         body,
     ]
-    .spacing(16)
+    .spacing(14)
+    .height(Length::Fill)
     .into()
 }
 
@@ -2533,9 +2714,14 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
     }
 
     container(
-        column![tabs, styled_scroll(content, p).height(Length::Fill)]
-            .spacing(12)
-            .padding(14),
+        column![
+            tabs,
+            styled_scroll(content, p)
+                .id(iced::widget::Id::new("sonora-right-panel-scroll"))
+                .height(Length::Fill),
+        ]
+        .spacing(12)
+        .padding(14),
     )
     .width(292)
     .height(Length::Fill)
@@ -2552,15 +2738,19 @@ fn render_player_bar<'a>(
 ) -> Element<'a, Message> {
     let cur = app.queue.current();
     let title = truncate_chars(
-        cur.map(|t| t.title.as_str()).unwrap_or(s.nothing_playing),
-        if compact { 14 } else { 24 },
+        cur.map(|t| t.title.as_str()).unwrap_or(if compact {
+            "No track"
+        } else {
+            s.nothing_playing
+        }),
+        if compact { 12 } else { 24 },
     );
     let artist = if app.is_loading_stream {
         s.loading.to_string()
     } else {
         truncate_chars(
             cur.map(|t| t.artist.as_str()).unwrap_or("Sonora"),
-            if compact { 14 } else { 22 },
+            if compact { 12 } else { 22 },
         )
     };
 
@@ -2569,8 +2759,16 @@ fn render_player_bar<'a>(
             row![
                 render_artwork(app, cur.and_then(|t| t.artwork_uri.as_deref()), 48.0, 6.0, p),
                 column![
-                    text(title).font(DISPLAY_SEMIBOLD).size(13).color(p.text),
-                    text(artist).font(BODY_FONT).size(11).color(p.muted),
+                    text(title)
+                        .font(DISPLAY_SEMIBOLD)
+                        .size(13)
+                        .color(p.text)
+                        .wrapping(text::Wrapping::None),
+                    text(artist)
+                        .font(BODY_FONT)
+                        .size(11)
+                        .color(p.muted)
+                        .wrapping(text::Wrapping::None),
                 ]
                 .spacing(2),
             ]
@@ -3349,6 +3547,45 @@ fn render_artwork<'a>(
             ..Default::default()
         })
         .into()
+}
+
+fn shortcut_card<'a>(
+    icon: &'static [u8],
+    title: &'static str,
+    subtitle: String,
+    p: Palette,
+    msg: Message,
+) -> Element<'a, Message> {
+    button(
+        row![
+            icons::tinted(icon, 22.0, p.accent),
+            column![
+                text(title).font(DISPLAY_SEMIBOLD).size(14).color(p.text),
+                text(subtitle).font(MONO_FONT).size(11).color(p.muted),
+            ]
+            .spacing(2),
+        ]
+        .spacing(12)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .padding([14, 16])
+    .style(move |_t, st| button::Style {
+        background: Some(Background::Color(if matches!(st, button::Status::Hovered) {
+            p.border
+        } else {
+            p.surface_alt
+        })),
+        border: Border {
+            radius: 10.0.into(),
+            color: p.border,
+            width: 1.0,
+        },
+        text_color: p.text,
+        ..Default::default()
+    })
+    .on_press(msg)
+    .into()
 }
 
 fn empty_state<'a>(icon: &'static [u8], label: &'static str, p: Palette) -> Element<'a, Message> {

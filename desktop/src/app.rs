@@ -103,6 +103,7 @@ pub enum Message {
     CycleLibrarySort,
     ToggleLibraryGrid,
     RefreshDiscovery,
+    SetHomeGenre(Option<String>),
     DiscoveryLoaded(Vec<Track>),
     OpenArtist(String, Option<String>),
     ArtistTracksLoaded(String, Vec<Track>),
@@ -311,6 +312,10 @@ pub struct SonoraApp {
     pub local_search_results: Vec<Track>,
     pub discovery_tracks: Vec<Track>,
     pub discovery_loading: bool,
+    pub home_genre: Option<String>,
+    pub last_scrolled_lyric: Option<usize>,
+    pub offline_count: usize,
+    pub local_count: usize,
     pub is_searching: bool,
     pub is_loading_stream: bool,
     pub active_stream_client: Option<String>,
@@ -360,6 +365,11 @@ impl SonoraApp {
         let (stats_total_ms, stats_streak_days, stats_items) = db
             .list_stats(StatsPeriod::Week, None, prefs.timezone_offset_min)
             .unwrap_or_default();
+        let offline_count = db.list_downloads().map(|v| v.len()).unwrap_or(0);
+        let local_count = tracks
+            .iter()
+            .filter(|t| t.source == TrackSource::Local)
+            .count();
         let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
         let cache_bytes = stream_cache_size_bytes();
         let downloads_bytes = downloads_size_bytes();
@@ -439,6 +449,10 @@ impl SonoraApp {
             local_search_results: Vec::new(),
             discovery_tracks: Vec::new(),
             discovery_loading: false,
+            home_genre: None,
+            last_scrolled_lyric: None,
+            offline_count,
+            local_count,
             is_searching: false,
             is_loading_stream: false,
             active_stream_client: None,
@@ -575,6 +589,14 @@ impl SonoraApp {
                     self.refresh_library();
                 } else if tab == NavTab::Playlists {
                     self.refresh_playlists();
+                } else if (tab == NavTab::Search || tab == NavTab::Home)
+                    && self.discovery_tracks.is_empty()
+                    && !self.discovery_loading
+                    && !self.offline_mode
+                {
+                    let d = self.load_discovery();
+                    let a = self.queue_visible_artworks();
+                    return Task::batch([d, a]);
                 }
                 self.queue_visible_artworks()
             }
@@ -699,6 +721,15 @@ impl SonoraApp {
                 Task::none()
             }
             Message::RefreshDiscovery => {
+                if self.offline_mode {
+                    self.status_message = Some("Offline mode is on".to_string());
+                    Task::none()
+                } else {
+                    self.load_discovery()
+                }
+            }
+            Message::SetHomeGenre(genre) => {
+                self.home_genre = genre;
                 if self.offline_mode {
                     self.status_message = Some("Offline mode is on".to_string());
                     Task::none()
@@ -1250,6 +1281,7 @@ impl SonoraApp {
                 }
                 if self.lyrics_track_id.as_deref() == Some(track_id.as_str()) {
                     self.lyrics_loading = false;
+                    self.last_scrolled_lyric = None;
                     let raw = synced.or(plain).unwrap_or_default();
                     self.lyrics_lines = parse_lrc(&raw);
                 }
@@ -1963,6 +1995,27 @@ impl SonoraApp {
                 if self.is_playing {
                     self.eq_anim_phase = self.eq_anim_phase.wrapping_add(1);
                     self.session_accum_ms += 250;
+                    if self.tab == NavTab::NowPlaying || self.right_panel == RightPanel::Lyrics {
+                        if let Some(active) = self.active_lyric_index() {
+                            if self.last_scrolled_lyric != Some(active) && self.lyrics_lines.len() > 4 {
+                                self.last_scrolled_lyric = Some(active);
+                                let denom = (self.lyrics_lines.len() - 1) as f32;
+                                let ratio = ((active as f32 - 2.0).max(0.0) / denom).clamp(0.0, 1.0);
+                                let scroll_id = if self.tab == NavTab::NowPlaying {
+                                    "sonora-lyrics-scroll"
+                                } else {
+                                    "sonora-right-panel-scroll"
+                                };
+                                return iced::widget::operation::snap_to(
+                                    iced::widget::Id::new(scroll_id),
+                                    iced::widget::scrollable::RelativeOffset {
+                                        x: Some(0.0),
+                                        y: Some(ratio),
+                                    },
+                                );
+                            }
+                        }
+                    }
                     if self.duration_ms > 10_000 && self.position_ms >= (self.duration_ms * 7) / 10 {
                         let cur_id = self.queue.current().map(|t| t.id.clone());
                         if cur_id.is_some() && self.prefetched_for_track_id != cur_id && !self.offline_mode {
@@ -2061,25 +2114,29 @@ impl SonoraApp {
 
     fn load_discovery(&mut self) -> Task<Message> {
         self.discovery_loading = true;
-        let top_artists = self
-            .db
-            .lock()
-            .ok()
-            .map(|db| db.top_artists_for_discovery())
-            .unwrap_or_default();
-        let liked_artists: Vec<String> = self
-            .tracks
-            .iter()
-            .filter(|t| t.is_liked)
-            .map(|t| t.artist.clone())
-            .collect();
-        let queries = build_discovery_queries(&top_artists, &liked_artists);
+        let queries = if let Some(genre) = self.home_genre.clone() {
+            vec![genre]
+        } else {
+            let top_artists = self
+                .db
+                .lock()
+                .ok()
+                .map(|db| db.top_artists_for_discovery())
+                .unwrap_or_default();
+            let liked_artists: Vec<String> = self
+                .tracks
+                .iter()
+                .filter(|t| t.is_liked)
+                .map(|t| t.artist.clone())
+                .collect();
+            build_discovery_queries(&top_artists, &liked_artists)
+        };
         let client = self.http.clone();
         Task::perform(
             async move {
                 let mut combined = Vec::new();
                 for q in queries {
-                    if let Ok(items) = youtube::search(&client, &q, 10).await {
+                    if let Ok(items) = youtube::search(&client, &q, 14).await {
                         combined.extend(items);
                     }
                 }
@@ -2367,6 +2424,11 @@ impl SonoraApp {
                 }
             };
             self.history = db.list_history(30).unwrap_or_default();
+            self.offline_count = db.list_downloads().map(|v| v.len()).unwrap_or(0);
+            self.local_count = db
+                .list_tracks(Some(TrackSource::Local), false)
+                .map(|v| v.len())
+                .unwrap_or(0);
         }
         self.apply_library_sort();
     }
