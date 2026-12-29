@@ -378,6 +378,28 @@ fn render_home<'a>(
         }
     }
 
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
+    }
+
     col.into()
 }
 
@@ -430,7 +452,39 @@ fn render_search<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a,
     .spacing(10)
     .align_y(Vertical::Center);
 
-    let mut col = column![text(s.search).font(DISPLAY_FONT).size(26).color(p.text), bar].spacing(14);
+    let mut col = column![text(s.search).font(DISPLAY_FONT).size(26).color(p.text), bar].spacing(12);
+
+    let categories = [
+        "Top Hits Indonesia",
+        "Pop",
+        "Lo-Fi",
+        "Chill",
+        "Acoustic",
+        "Rock",
+        "Jazz",
+        "EDM",
+    ];
+    let mut cat_row = row![].spacing(6);
+    for cat in categories.iter().take(6) {
+        cat_row = cat_row.push(chip_btn(cat, false, p, Message::UseSuggestion((*cat).to_string())));
+    }
+    col = col.push(cat_row);
+
+    if !app.search_history.is_empty() && app.suggestions.is_empty() {
+        let mut hist_row = row![
+            text(s.recent_searches).font(BODY_FONT).size(12).color(p.muted),
+            space().width(Length::Fill),
+            ghost_btn(s.clear_cache, p, Message::ClearSearchHistory),
+        ]
+        .align_y(Vertical::Center);
+        let _ = &mut hist_row;
+        col = col.push(hist_row);
+        let mut hchips = row![].spacing(6);
+        for h in app.search_history.iter().take(5) {
+            hchips = hchips.push(chip_btn(h, false, p, Message::UseSuggestion(h.clone())));
+        }
+        col = col.push(hchips);
+    }
 
     if !app.suggestions.is_empty() {
         let mut sug_row = row![].spacing(8);
@@ -458,6 +512,28 @@ fn render_search<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a,
         for (idx, t) in app.search_results.iter().enumerate() {
             col = col.push(render_track_row(app, t, queue_list.clone(), idx, p));
         }
+    }
+
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
     }
 
     col.into()
@@ -489,7 +565,7 @@ fn render_library<'a>(
             Message::SetLibraryFilter(LibraryFilter::History)
         ),
         chip_btn(
-            "Downloads",
+            s.downloads,
             app.library_filter == LibraryFilter::Downloads,
             p,
             Message::SetLibraryFilter(LibraryFilter::Downloads)
@@ -541,6 +617,28 @@ fn render_library<'a>(
             col = col.push(render_track_row(app, t, queue_list.clone(), idx, p));
         }
     }
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
+    }
+
     col.into()
 }
 
@@ -571,27 +669,56 @@ fn render_playlists<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<
             .align_y(Vertical::Center),
         );
 
-        col = col.push(
-            row![
-                accent_btn(
-                    s.play_all,
-                    p,
-                    Message::PlayPlaylistEntry {
-                        index: 0,
-                        shuffle: false
-                    }
-                ),
-                ghost_btn(
-                    s.shuffle,
-                    p,
-                    Message::PlayPlaylistEntry {
-                        index: 0,
-                        shuffle: true
-                    }
-                ),
-            ]
-            .spacing(10),
-        );
+        let mut top_bar = row![
+            accent_btn(
+                s.play_all,
+                p,
+                Message::PlayPlaylistEntry {
+                    index: 0,
+                    shuffle: false
+                }
+            ),
+            ghost_btn(
+                s.shuffle,
+                p,
+                Message::PlayPlaylistEntry {
+                    index: 0,
+                    shuffle: true
+                }
+            ),
+            ghost_btn(s.download_all, p, Message::DownloadPlaylistAll),
+            ghost_btn(
+                if app.pinned_playlist_ids.contains(&pid) {
+                    s.unpin
+                } else {
+                    s.pin
+                },
+                p,
+                Message::TogglePinPlaylist(pid)
+            ),
+        ]
+        .spacing(8);
+        if app.last_removed_playlist.is_some() {
+            top_bar = top_bar.push(chip_btn("Undo", true, p, Message::UndoPlaylistRemove));
+        }
+        col = col.push(top_bar);
+
+        if app.confirm_delete_playlist == Some(pid) {
+            col = col.push(
+                container(
+                    row![
+                        text("Delete this playlist?").font(BODY_FONT).size(13).color(p.text),
+                        space().width(Length::Fill),
+                        chip_btn("Confirm", true, p, Message::ConfirmDeletePlaylist(pid)),
+                        ghost_btn("Cancel", p, Message::CancelConfirmDelete),
+                    ]
+                    .spacing(8)
+                    .align_y(Vertical::Center),
+                )
+                .padding([8, 12])
+                .style(move |_| card_style_alt(p)),
+            );
+        }
 
         let len = app.playlist_entries.len();
         if len == 0 {
@@ -692,11 +819,19 @@ fn render_playlists<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<
     col = col.push(create_row);
 
     for pl in &app.playlists {
+        let pinned = app.pinned_playlist_ids.contains(&pl.id);
         col = col.push(
             button(
                 row![
                     render_playlist_cover(app, &pl.artworks, 48.0, 8.0, p),
-                    text(&pl.name).font(BODY_FONT).size(15).color(p.text),
+                    text(if pinned {
+                        format!("★ {}", pl.name)
+                    } else {
+                        pl.name.clone()
+                    })
+                    .font(BODY_FONT)
+                    .size(15)
+                    .color(p.text),
                     space().width(Length::Fill),
                     text(format!("{} tracks", pl.track_count))
                         .font(MONO_FONT)
@@ -724,6 +859,28 @@ fn render_playlists<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<
             })
             .on_press(Message::OpenPlaylist(Some(pl.id))),
         );
+    }
+
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
     }
 
     col.into()
@@ -997,6 +1154,28 @@ fn render_stats<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, 
         );
     }
 
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
+    }
+
     col.into()
 }
 
@@ -1079,10 +1258,24 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 p
             ),
             setting_row(
+                s.data_usage,
+                row![
+                    text(format!("{:.1} MB", (app.data_usage_bytes as f64) / (1024.0 * 1024.0)))
+                        .font(MONO_FONT)
+                        .size(13)
+                        .color(p.muted),
+                    ghost_btn("Reset", p, Message::ResetDataUsage),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center)
+                .into(),
+                p
+            ),
+            setting_row(
                 s.user_id,
-                text(&app.user_hash_id)
+                text(format!("{} · {}", app.user_hash_id, app.user_number_id))
                     .font(MONO_FONT)
-                    .size(13)
+                    .size(12)
                     .color(p.accent)
                     .into(),
                 p
@@ -1221,6 +1414,8 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 p,
                 Message::OpenUrl(crate::app::FEATURE_REQUEST_URL)
             ),
+            ghost_btn("Saweria", p, Message::OpenUrl(crate::app::SAWERIA_URL)),
+            ghost_btn("SociaBuzz", p, Message::OpenUrl(crate::app::SOCIABUZZ_URL)),
         ]
         .spacing(6),
         text(s.sync_soon).font(BODY_FONT).size(13).color(p.accent),
@@ -1272,7 +1467,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
         column![
             row![
                 icons::tinted(icons::EQ_SVG, 18.0, p.accent),
-                text("5-Band Equalizer")
+                text(s.equalizer)
                     .font(DISPLAY_FONT)
                     .size(16)
                     .color(p.text),
@@ -1297,7 +1492,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
 
     let backup_card = container(
         column![
-            text("Encrypted Backup (.sonora v2)")
+            text(s.backup)
                 .font(DISPLAY_FONT)
                 .size(16)
                 .color(p.text),
@@ -1715,21 +1910,31 @@ fn render_track_row<'a>(
     }
 
     if app.tab == NavTab::Library {
-        actions = actions
-            .push(icon_btn(
-                icons::EDIT_SVG,
-                14.0,
-                p.muted,
-                p,
-                Message::OpenEditTrack(Some(track.clone())),
-            ))
-            .push(icon_btn(
+        if app.library_filter == LibraryFilter::Downloads {
+            actions = actions.push(icon_btn(
                 icons::TRASH_SVG,
                 15.0,
-                p.muted,
+                p.warn,
                 p,
-                Message::DeleteLibraryTrack(track.id.clone()),
+                Message::RemoveSingleDownload(track.id.clone()),
             ));
+        } else {
+            actions = actions
+                .push(icon_btn(
+                    icons::EDIT_SVG,
+                    14.0,
+                    p.muted,
+                    p,
+                    Message::OpenEditTrack(Some(track.clone())),
+                ))
+                .push(icon_btn(
+                    icons::TRASH_SVG,
+                    15.0,
+                    p.muted,
+                    p,
+                    Message::DeleteLibraryTrack(track.id.clone()),
+                ));
+        }
     }
 
     container(
@@ -1858,6 +2063,28 @@ fn render_artist_detail<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elem
     for (idx, t) in app.artist_tracks.iter().enumerate() {
         col = col.push(render_track_row(app, t, queue_list.clone(), idx, p));
     }
+    if !app.stats_top_artists.is_empty() {
+        col = col.push(text(s.top_artists).font(DISPLAY_FONT).size(17).color(p.text));
+        let mut arow = row![].spacing(8);
+        for (artist, ms, plays) in app.stats_top_artists.iter().take(4) {
+            arow = arow.push(
+                container(
+                    column![
+                        text(truncate_chars(artist, 18)).font(BODY_FONT).size(13).color(p.text),
+                        text(format!("{plays}× · {}", format_duration_ms(*ms)))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(2),
+                )
+                .padding([10, 12])
+                .style(move |_| card_style(p)),
+            );
+        }
+        col = col.push(arow);
+    }
+
     col.into()
 }
 

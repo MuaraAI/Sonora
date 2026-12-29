@@ -16,6 +16,7 @@ pub struct AppPrefs {
     pub audio_quality: AudioQuality,
     pub volume: f32,
     pub user_hash_id: String,
+    pub user_number_id: String,
     pub profile_name: String,
     pub autoplay_enabled: bool,
     pub offline_mode: bool,
@@ -23,6 +24,9 @@ pub struct AppPrefs {
     pub min_size_kb: u64,
     pub excluded_folders: Vec<String>,
     pub eq: EqSettings,
+    pub search_history: Vec<String>,
+    pub pinned_playlist_ids: Vec<i64>,
+    pub data_usage_bytes: u64,
 }
 
 pub struct Database {
@@ -171,16 +175,37 @@ impl Database {
             .get_pref("excluded_folders")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
             .unwrap_or_default();
+        let user_number_id = match self.get_pref("user_number_id") {
+            Some(id) if id.len() == 10 && id.chars().all(|c| c.is_ascii_digit()) => id,
+            _ => {
+                let id = generate_user_number_id();
+                let _ = self.set_pref("user_number_id", &id);
+                id
+            }
+        };
         let eq = self
             .get_pref("eq_settings")
             .and_then(|raw| serde_json::from_str::<EqSettings>(&raw).ok())
             .unwrap_or_default();
+        let search_history = self
+            .get_pref("search_history")
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_default();
+        let pinned_playlist_ids = self
+            .get_pref("pinned_playlist_ids")
+            .and_then(|raw| serde_json::from_str::<Vec<i64>>(&raw).ok())
+            .unwrap_or_default();
+        let data_usage_bytes = self
+            .get_pref("data_usage_bytes")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
         AppPrefs {
             theme,
             language,
             audio_quality,
             volume,
             user_hash_id,
+            user_number_id,
             profile_name,
             autoplay_enabled,
             offline_mode,
@@ -188,6 +213,9 @@ impl Database {
             min_size_kb,
             excluded_folders,
             eq,
+            search_history,
+            pinned_playlist_ids,
+            data_usage_bytes,
         }
     }
 
@@ -216,6 +244,63 @@ impl Database {
     pub fn save_excluded_folders(&self, folders: &[String]) -> rusqlite::Result<()> {
         let json = serde_json::to_string(folders).unwrap_or_else(|_| "[]".to_string());
         self.set_pref("excluded_folders", &json)
+    }
+
+    pub fn save_search_history(&self, items: &[String]) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(items).unwrap_or_else(|_| "[]".to_string());
+        self.set_pref("search_history", &json)
+    }
+
+    pub fn save_pinned_playlists(&self, ids: &[i64]) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_string());
+        self.set_pref("pinned_playlist_ids", &json)
+    }
+
+    pub fn top_artists_stats(
+        &self,
+        period: StatsPeriod,
+        source_filter: Option<TrackSource>,
+    ) -> Vec<(String, u64, u64)> {
+        let now = Local::now();
+        let since_ms: i64 = match period {
+            StatsPeriod::Today => Local
+                .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0),
+            StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
+            StatsPeriod::Month => Local
+                .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0),
+            StatsPeriod::AllTime => 0,
+        };
+        let src_clause = match source_filter {
+            Some(s) => format!(" AND source = '{}'", s.as_str()),
+            None => String::new(),
+        };
+        let sql = format!(
+            "SELECT artist, SUM(listened_ms) as total, COUNT(*) as plays
+             FROM listening_events
+             WHERE started_at >= ?1{src_clause}
+             GROUP BY artist
+             ORDER BY total DESC
+             LIMIT 8"
+        );
+        let Ok(mut stmt) = self.conn.prepare(&sql) else {
+            return Vec::new();
+        };
+        stmt.query_map([since_ms], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?.max(0) as u64,
+                r.get::<_, i64>(2)?.max(0) as u64,
+            ))
+        })
+        .ok()
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
     }
 
     pub fn save_eq(&self, eq: &EqSettings) -> rusqlite::Result<()> {
@@ -726,6 +811,13 @@ fn generate_user_hash_id() -> String {
     let digest = Sha256::digest(bytes);
     let hex: String = digest.iter().take(5).map(|b| format!("{b:02X}")).collect();
     format!("SNR-{hex}")
+}
+
+fn generate_user_number_id() -> String {
+    let mut bytes = [0u8; 8];
+    rand::rng().fill_bytes(&mut bytes);
+    let n = u64::from_be_bytes(bytes) % 10_000_000_000u64;
+    format!("{n:010}")
 }
 
 fn now_ms() -> i64 {

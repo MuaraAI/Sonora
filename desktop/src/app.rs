@@ -155,8 +155,17 @@ pub enum Message {
     RenameActivePlaylist,
     OpenPlaylist(Option<i64>),
     DeletePlaylist(i64),
+    ConfirmDeletePlaylist(i64),
+    CancelConfirmDelete,
+    TogglePinPlaylist(i64),
     AddTrackToPlaylist(i64, Track),
     RemoveFromPlaylist(i64, String),
+    UndoPlaylistRemove,
+    DownloadPlaylistAll,
+    RemoveSingleDownload(String),
+    ClearSearchHistory,
+    ResetDataUsage,
+    PrefetchNextDone(String, bool),
     MovePlaylistItem(i64, usize, usize),
     ChangePlaylistRepeat(i64, String, u8),
     PlayPlaylistEntry { index: usize, shuffle: bool },
@@ -220,6 +229,14 @@ pub struct SonoraApp {
     pub sleep_remaining_sec: Option<u64>,
     pub sleep_end_of_track: bool,
     pub user_hash_id: String,
+    pub user_number_id: String,
+    pub data_usage_bytes: u64,
+    pub search_history: Vec<String>,
+    pub pinned_playlist_ids: Vec<i64>,
+    pub last_removed_playlist: Option<(i64, Track)>,
+    pub confirm_delete_playlist: Option<i64>,
+    pub stats_top_artists: Vec<(String, u64, u64)>,
+    pub prefetched_for_track_id: Option<String>,
     pub profile_name: String,
     pub autoplay_enabled: bool,
     pub offline_mode: bool,
@@ -313,6 +330,14 @@ impl SonoraApp {
             sleep_remaining_sec: None,
             sleep_end_of_track: false,
             user_hash_id: prefs.user_hash_id,
+            user_number_id: prefs.user_number_id,
+            data_usage_bytes: prefs.data_usage_bytes,
+            search_history: prefs.search_history,
+            pinned_playlist_ids: prefs.pinned_playlist_ids,
+            last_removed_playlist: None,
+            confirm_delete_playlist: None,
+            stats_top_artists: Vec::new(),
+            prefetched_for_track_id: None,
             profile_name: prefs.profile_name,
             autoplay_enabled: prefs.autoplay_enabled,
             offline_mode: prefs.offline_mode,
@@ -409,7 +434,39 @@ impl SonoraApp {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
+        let tick = iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick);
+        let keys = iced::event::listen_with(|event, _status, _window| {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            }) = event
+            {
+                if modifiers.control() {
+                    return match key {
+                        iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("f") => {
+                            Some(Message::Navigate(NavTab::Search))
+                        }
+                        iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("l") => {
+                            Some(Message::TogglePanel(RightPanel::Lyrics))
+                        }
+                        iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("q") => {
+                            Some(Message::TogglePanel(RightPanel::Queue))
+                        }
+                        iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("p") => {
+                            Some(Message::TogglePlayPause)
+                        }
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight) => {
+                            Some(Message::SkipNext)
+                        }
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowLeft) => {
+                            Some(Message::SkipPrevious)
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            None
+        });
+        Subscription::batch([tick, keys])
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
@@ -956,12 +1013,39 @@ impl SonoraApp {
                 self.queue_visible_artworks()
             }
             Message::DeletePlaylist(id) => {
+                self.confirm_delete_playlist = Some(id);
+                Task::none()
+            }
+            Message::CancelConfirmDelete => {
+                self.confirm_delete_playlist = None;
+                Task::none()
+            }
+            Message::ConfirmDeletePlaylist(id) => {
+                self.confirm_delete_playlist = None;
                 if let Ok(db) = self.db.lock() {
                     let _ = db.delete_playlist(id);
+                }
+                self.pinned_playlist_ids.retain(|x| *x != id);
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.save_pinned_playlists(&self.pinned_playlist_ids);
                 }
                 if self.active_playlist_id == Some(id) {
                     self.active_playlist_id = None;
                     self.playlist_entries.clear();
+                }
+                self.refresh_playlists();
+                Task::none()
+            }
+            Message::TogglePinPlaylist(id) => {
+                if let Some(pos) = self.pinned_playlist_ids.iter().position(|x| *x == id) {
+                    self.pinned_playlist_ids.remove(pos);
+                } else if self.pinned_playlist_ids.len() < 4 {
+                    self.pinned_playlist_ids.push(id);
+                } else {
+                    self.status_message = Some("Max 4 pinned playlists".to_string());
+                }
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.save_pinned_playlists(&self.pinned_playlist_ids);
                 }
                 self.refresh_playlists();
                 Task::none()
@@ -979,13 +1063,75 @@ impl SonoraApp {
                 Task::none()
             }
             Message::RemoveFromPlaylist(pid, track_id) => {
+                let removed = self
+                    .playlist_entries
+                    .iter()
+                    .find(|e| e.track.id == track_id)
+                    .map(|e| e.track.clone());
                 if let Ok(db) = self.db.lock() {
                     let _ = db.remove_from_playlist(pid, &track_id);
+                }
+                if let Some(t) = removed {
+                    self.last_removed_playlist = Some((pid, t));
                 }
                 self.refresh_playlists();
                 self.refresh_active_playlist();
                 Task::none()
             }
+            Message::UndoPlaylistRemove => {
+                if let Some((pid, track)) = self.last_removed_playlist.take() {
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.add_track_to_playlist(pid, &track);
+                    }
+                    self.refresh_playlists();
+                    if self.active_playlist_id == Some(pid) {
+                        self.refresh_active_playlist();
+                    }
+                }
+                Task::none()
+            }
+            Message::DownloadPlaylistAll => {
+                let mut tasks = Vec::new();
+                let yt_tracks: Vec<Track> = self
+                    .playlist_entries
+                    .iter()
+                    .map(|e| e.track.clone())
+                    .filter(|t| t.source == TrackSource::YouTube && !self.downloading_ids.contains(&t.id))
+                    .take(10)
+                    .collect();
+                for t in yt_tracks {
+                    tasks.push(self.update(Message::DownloadTrackOffline(t)));
+                }
+                Task::batch(tasks)
+            }
+            Message::RemoveSingleDownload(track_id) => {
+                if let Ok(db) = self.db.lock() {
+                    if let Some(path) = db.get_downloaded_path(&track_id) {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    let _ = db.set_downloaded_path(&track_id, None);
+                }
+                self.downloads_bytes = downloads_size_bytes();
+                self.refresh_library();
+                self.status_message = Some("Offline download removed".to_string());
+                Task::none()
+            }
+            Message::ClearSearchHistory => {
+                self.search_history.clear();
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.save_search_history(&self.search_history);
+                }
+                Task::none()
+            }
+            Message::ResetDataUsage => {
+                self.data_usage_bytes = 0;
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("data_usage_bytes", "0");
+                }
+                self.status_message = Some("Data usage counter reset".to_string());
+                Task::none()
+            }
+            Message::PrefetchNextDone(_, _) => Task::none(),
             Message::MovePlaylistItem(pid, from, to) => {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.move_playlist_track(pid, from, to);
@@ -1405,6 +1551,31 @@ impl SonoraApp {
                 }
                 if self.is_playing {
                     self.session_accum_ms += 250;
+                    if self.duration_ms > 10_000 && self.position_ms >= (self.duration_ms * 7) / 10 {
+                        let cur_id = self.queue.current().map(|t| t.id.clone());
+                        if cur_id.is_some() && self.prefetched_for_track_id != cur_id && !self.offline_mode {
+                            if let Some(next_idx) = self.queue.current_index.map(|i| i + 1) {
+                                if let Some(next_track) = self.queue.items.get(next_idx).cloned() {
+                                    if let Some(vid) = next_track.video_id().map(String::from) {
+                                        self.prefetched_for_track_id = cur_id;
+                                        let client = self.http.clone();
+                                        let q = self.quality;
+                                        let cid = format!("{vid}|{}", q.as_str());
+                                        return Task::perform(
+                                            async move {
+                                                let ok = match youtube::extract_audio_excluding(&client, &vid, q, &[]).await {
+                                                    Ok(st) => download_stream_cached(&client, &cid, &st.stream_url, &st.user_agent, &st.ext).await.is_ok(),
+                                                    Err(_) => false,
+                                                };
+                                                (vid, ok)
+                                            },
+                                            |(v, ok)| Message::PrefetchNextDone(v, ok),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if snap.ended_seq != self.last_ended_seq {
@@ -1506,6 +1677,12 @@ impl SonoraApp {
             return Task::none();
         }
         self.tab = NavTab::Search;
+        self.search_history.retain(|h| !h.eq_ignore_ascii_case(&q));
+        self.search_history.insert(0, q.clone());
+        self.search_history.truncate(8);
+        if let Ok(db) = self.db.lock() {
+            let _ = db.save_search_history(&self.search_history);
+        }
         if self.offline_mode {
             self.search_results.clear();
             return Task::none();
@@ -1702,6 +1879,17 @@ impl SonoraApp {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.record_play(&track, ms);
                 }
+                if track.source == TrackSource::YouTube {
+                    let kbps = match self.quality {
+                        AudioQuality::Low => 64u64,
+                        AudioQuality::Medium => 128u64,
+                        AudioQuality::High => 160u64,
+                    };
+                    self.data_usage_bytes = self.data_usage_bytes.saturating_add((ms * kbps) / 8);
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.set_pref("data_usage_bytes", &self.data_usage_bytes.to_string());
+                    }
+                }
                 self.history = self
                     .db
                     .lock()
@@ -1764,7 +1952,16 @@ impl SonoraApp {
 
     fn refresh_playlists(&mut self) {
         if let Ok(db) = self.db.lock() {
-            self.playlists = db.list_playlists().unwrap_or_default();
+            let mut list = db.list_playlists().unwrap_or_default();
+            let pinned = &self.pinned_playlist_ids;
+            list.sort_by_key(|pl| {
+                if let Some(idx) = pinned.iter().position(|x| *x == pl.id) {
+                    (0usize, idx)
+                } else {
+                    (1usize, 0usize)
+                }
+            });
+            self.playlists = list;
         }
     }
 
@@ -1789,6 +1986,7 @@ impl SonoraApp {
             self.stats_total_ms = total;
             self.stats_streak_days = streak;
             self.stats_items = items;
+            self.stats_top_artists = db.top_artists_stats(self.stats_period, src);
         }
     }
 
@@ -1864,10 +2062,14 @@ pub const GITHUB_URL: &str = "https://github.com/MuaraAI/Sonora";
 pub const BUG_REPORT_URL: &str = "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml";
 pub const FEATURE_REQUEST_URL: &str =
     "https://github.com/MuaraAI/Sonora/issues/new?template=feature_request.yml";
+pub const SAWERIA_URL: &str = "https://saweria.co/MuaraAI";
+pub const SOCIABUZZ_URL: &str = "https://sociabuzz.com/muaraai";
 
 fn open_safe_https_url(url: &str) {
     if !url.starts_with("https://github.com/MuaraAI/Sonora")
         && !url.starts_with("https://sonora.muaraai.com")
+        && !url.starts_with("https://saweria.co/MuaraAI")
+        && !url.starts_with("https://sociabuzz.com/muaraai")
     {
         return;
     }
