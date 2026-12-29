@@ -3,6 +3,8 @@ package com.muaraai.sonora.domain.model
 import com.muaraai.sonora.data.remote.YouTubeClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtworkAndErrorTest {
@@ -63,5 +65,19 @@ class ArtworkAndErrorTest {
             "YouTube rate limit reached. Please wait a moment.",
             YouTubeClient.friendlyPlaybackError("InnerTube HTTP 429")
         )
+    }
+
+    @Test
+    fun letterboxCropHelpers_detect4x3YtimgThumbnailsOnly() {
+        assertTrue(isLetterboxCandidateYtimgUrl("https://i.ytimg.com/vi/M0gHZvLTJyI/sddefault.jpg"))
+        assertTrue(isLetterboxCandidateYtimgUrl("https://i.ytimg.com/vi/M0gHZvLTJyI/hqdefault.jpg"))
+        assertFalse(isLetterboxCandidateYtimgUrl("https://i.ytimg.com/vi/M0gHZvLTJyI/maxresdefault.jpg"))
+        assertFalse(isLetterboxCandidateYtimgUrl("https://lh3.googleusercontent.com/abc=w800-h800-l90-rj"))
+
+        assertEquals(360, letterboxCropHeight4x3(640, 480))
+        assertEquals(270, letterboxCropHeight4x3(480, 360))
+        assertEquals(54, letterboxCropHeight4x3(96, 72))
+        assertNull(letterboxCropHeight4x3(1280, 720))
+        assertNull(letterboxCropHeight4x3(800, 800))
     }
 }
