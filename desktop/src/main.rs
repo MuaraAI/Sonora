@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod backup;
 mod db;
 mod domain;
 mod icons;

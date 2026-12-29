@@ -306,6 +306,31 @@ impl Database {
         Ok(())
     }
 
+    pub fn set_liked(&self, track_id: &str, liked: bool, liked_at: Option<i64>) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET is_liked = ?1, liked_at = ?2 WHERE id = ?3",
+            params![if liked { 1 } else { 0 }, liked_at, track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_raw_listening_event(
+        &self,
+        track_id: &str,
+        title: &str,
+        artist: &str,
+        source: &str,
+        started_at: i64,
+        listened_ms: i64,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO listening_events (track_id, title, artist, artwork_uri, source, started_at, listened_ms)
+             VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6)",
+            params![track_id, title, artist, source, started_at, listened_ms.max(0)],
+        )?;
+        Ok(())
+    }
+
     pub fn toggle_like(&self, track: &Track) -> rusqlite::Result<bool> {
         self.upsert_track(track)?;
         let current: i64 = self

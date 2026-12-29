@@ -115,13 +115,26 @@ fn render_sidebar<'a>(
     }
 
     let footer: Element<'a, Message> = if compact {
-        text("0.22").font(MONO_FONT).size(10).color(p.muted).into()
-    } else {
-        text("v0.0.22 · Apache-2.0")
-            .font(MONO_FONT)
-            .size(11)
-            .color(p.muted)
+        button(text("0.22").font(MONO_FONT).size(10).color(p.muted))
+            .padding([2, 4])
+            .style(move |_t, st| ghost_style(p, st))
+            .on_press(Message::OpenUrl(crate::app::RELEASES_URL))
             .into()
+    } else {
+        row![
+            button(text("v0.0.22").font(MONO_FONT).size(11).color(p.muted))
+                .padding([2, 4])
+                .style(move |_t, st| ghost_style(p, st))
+                .on_press(Message::OpenUrl(crate::app::RELEASES_URL)),
+            text("·").font(MONO_FONT).size(11).color(p.muted),
+            button(text("Apache-2.0").font(MONO_FONT).size(11).color(p.muted))
+                .padding([2, 4])
+                .style(move |_t, st| ghost_style(p, st))
+                .on_press(Message::OpenUrl(crate::app::LICENSE_URL)),
+        ]
+        .spacing(2)
+        .align_y(Vertical::Center)
+        .into()
     };
 
     container(
@@ -1178,29 +1191,50 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
         .width(Length::Fill)
         .style(move |_| card_style(p));
 
-    let about_card = container(
-        column![
-            row![
-                icons::logo_mark(28.0),
-                text(s.about).font(DISPLAY_FONT).size(16).color(p.text),
-            ]
-            .spacing(10)
-            .align_y(Vertical::Center),
-            text("Sonora Desktop v0.0.22 · Apache-2.0 · Rust + iced 0.14")
-                .font(BODY_FONT)
-                .size(13)
-                .color(p.muted),
-            text("YouTube engine: VISIONOS 1.02 (mediora v0.6.4 parity) · LRCLIB + MPLYt_")
-                .font(MONO_FONT)
-                .size(11)
-                .color(p.muted),
-            text(s.sync_soon).font(BODY_FONT).size(13).color(p.accent),
+    let mut about_col = column![
+        row![
+            icons::logo_mark(28.0),
+            text(s.about).font(DISPLAY_FONT).size(16).color(p.text),
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
+        text("Sonora Desktop v0.0.22 · Apache-2.0 · Rust + iced 0.14")
+            .font(BODY_FONT)
+            .size(13)
+            .color(p.muted),
+        text("YouTube engine: VISIONOS 1.02 (mediora v0.6.4 parity) · LRCLIB + MPLYt_")
+            .font(MONO_FONT)
+            .size(11)
+            .color(p.muted),
+        row![
+            accent_btn("Check updates", p, Message::CheckUpdates),
+            ghost_btn("Releases", p, Message::OpenUrl(crate::app::RELEASES_URL)),
+            ghost_btn("License", p, Message::OpenUrl(crate::app::LICENSE_URL)),
+            ghost_btn("Website", p, Message::OpenUrl(crate::app::WEBSITE_URL)),
+            ghost_btn("GitHub", p, Message::OpenUrl(crate::app::GITHUB_URL)),
         ]
         .spacing(6),
-    )
-    .padding(18)
-    .width(Length::Fill)
-    .style(move |_| card_style(p));
+        row![
+            ghost_btn("Report a bug", p, Message::OpenUrl(crate::app::BUG_REPORT_URL)),
+            ghost_btn(
+                "Request a feature",
+                p,
+                Message::OpenUrl(crate::app::FEATURE_REQUEST_URL)
+            ),
+        ]
+        .spacing(6),
+        text(s.sync_soon).font(BODY_FONT).size(13).color(p.accent),
+    ]
+    .spacing(8);
+
+    if let Some(upd) = app.update_status.as_deref() {
+        about_col = about_col.push(text(upd).font(MONO_FONT).size(12).color(p.accent));
+    }
+
+    let about_card = container(about_col)
+        .padding(18)
+        .width(Length::Fill)
+        .style(move |_| card_style(p));
 
     let mut eq_preset_row = row![].spacing(6);
     for preset in EqPreset::ALL {
@@ -1261,10 +1295,45 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
     .width(Length::Fill)
     .style(move |_| card_style(p));
 
+    let backup_card = container(
+        column![
+            text("Encrypted Backup (.sonora v2)")
+                .font(DISPLAY_FONT)
+                .size(16)
+                .color(p.text),
+            text("Compatible with Android .sonora backups (PBKDF2 210k + AES-256-GCM).")
+                .font(BODY_FONT)
+                .size(12)
+                .color(p.muted),
+            styled_input(
+                "/path/to/sonora-backup.sonora",
+                &app.backup_path,
+                p,
+                Message::BackupPathInput,
+                Message::ExportBackup
+            ),
+            text_input("Passphrase (min 6 chars)", &app.backup_passphrase)
+                .secure(true)
+                .on_input(Message::BackupPassphraseInput)
+                .padding([9, 14])
+                .size(13),
+            row![
+                accent_btn("Export Backup", p, Message::ExportBackup),
+                ghost_btn("Restore Backup", p, Message::ImportBackup),
+            ]
+            .spacing(10),
+        ]
+        .spacing(10),
+    )
+    .padding(18)
+    .width(Length::Fill)
+    .style(move |_| card_style(p));
+
     column![
         text(s.settings).font(DISPLAY_FONT).size(26).color(p.text),
         general,
         eq_card,
+        backup_card,
         folders_card,
         about_card
     ]

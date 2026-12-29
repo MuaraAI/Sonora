@@ -190,6 +190,13 @@ pub enum Message {
     ToggleEqEnabled,
     SelectEqPreset(EqPreset),
     SetEqBand(usize, f32),
+    BackupPassphraseInput(String),
+    BackupPathInput(String),
+    ExportBackup,
+    ImportBackup,
+    OpenUrl(&'static str),
+    CheckUpdates,
+    UpdateCheckFinished(Result<(String, String), String>),
     Tick,
     DismissStatus,
 }
@@ -225,6 +232,10 @@ pub struct SonoraApp {
     pub downloads_bytes: u64,
     pub eq: EqSettings,
     pub downloading_ids: HashSet<String>,
+    pub backup_passphrase: String,
+    pub backup_path: String,
+    pub update_status: Option<String>,
+    pub latest_release_url: Option<String>,
     pub search_query: String,
     pub suggestions: Vec<String>,
     pub search_results: Vec<Track>,
@@ -314,6 +325,14 @@ impl SonoraApp {
             downloads_bytes,
             eq: prefs.eq,
             downloading_ids: HashSet::new(),
+            backup_passphrase: String::new(),
+            backup_path: dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("sonora-backup.sonora")
+                .to_string_lossy()
+                .to_string(),
+            update_status: None,
+            latest_release_url: None,
             search_query: String::new(),
             suggestions: Vec::new(),
             search_results: Vec::new(),
@@ -1274,6 +1293,87 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::BackupPassphraseInput(v) => {
+                self.backup_passphrase = v;
+                Task::none()
+            }
+            Message::BackupPathInput(v) => {
+                self.backup_path = v;
+                Task::none()
+            }
+            Message::ExportBackup => {
+                let path = PathBuf::from(self.backup_path.trim());
+                let res = self
+                    .db
+                    .lock()
+                    .ok()
+                    .map(|db| crate::backup::export_to_file(&db, &path, &self.backup_passphrase))
+                    .unwrap_or_else(|| Err("Database busy".to_string()));
+                match res {
+                    Ok(n) => {
+                        self.backup_passphrase.clear();
+                        self.status_message = Some(format!("Exported {n} tracks to encrypted backup"));
+                    }
+                    Err(e) => self.status_message = Some(e),
+                }
+                Task::none()
+            }
+            Message::ImportBackup => {
+                let path = PathBuf::from(self.backup_path.trim());
+                let res = self
+                    .db
+                    .lock()
+                    .ok()
+                    .map(|db| crate::backup::import_from_file(&db, &path, &self.backup_passphrase))
+                    .unwrap_or_else(|| Err("Database busy".to_string()));
+                match res {
+                    Ok(n) => {
+                        self.backup_passphrase.clear();
+                        if let Ok(db) = self.db.lock() {
+                            let prefs = db.load_prefs();
+                            self.user_hash_id = prefs.user_hash_id;
+                            self.profile_name = prefs.profile_name;
+                        }
+                        self.refresh_library();
+                        self.refresh_playlists();
+                        self.refresh_stats();
+                        self.status_message = Some(format!("Restored {n} tracks from backup"));
+                    }
+                    Err(e) => self.status_message = Some(e),
+                }
+                Task::none()
+            }
+            Message::OpenUrl(url) => {
+                open_safe_https_url(url);
+                Task::none()
+            }
+            Message::CheckUpdates => {
+                self.update_status = Some("Checking GitHub Releases...".to_string());
+                let client = self.http.clone();
+                Task::perform(
+                    async move { check_latest_release(&client).await },
+                    Message::UpdateCheckFinished,
+                )
+            }
+            Message::UpdateCheckFinished(res) => {
+                match res {
+                    Ok((tag, html_url)) => {
+                        let current = env!("CARGO_PKG_VERSION");
+                        let remote = tag.trim_start_matches('v');
+                        if remote != current {
+                            self.update_status = Some(format!("Latest release: {tag} (current: v{current})"));
+                            self.latest_release_url = Some(html_url);
+                        } else {
+                            self.update_status = Some(format!("Up to date (v{current})"));
+                            self.latest_release_url = None;
+                        }
+                    }
+                    Err(e) => {
+                        self.update_status = Some(format!("Update check failed: {e}"));
+                    }
+                }
+                Task::none()
+            }
             Message::Tick => {
                 if let Some(rem) = self.sleep_remaining_sec {
                     if rem > 0 && self.is_playing {
@@ -1755,4 +1855,53 @@ impl SonoraApp {
             Task::batch(tasks)
         }
     }
+}
+
+pub const RELEASES_URL: &str = "https://github.com/MuaraAI/Sonora/releases/";
+pub const LICENSE_URL: &str = "https://github.com/MuaraAI/Sonora/blob/main/LICENSE";
+pub const WEBSITE_URL: &str = "https://sonora.muaraai.com";
+pub const GITHUB_URL: &str = "https://github.com/MuaraAI/Sonora";
+pub const BUG_REPORT_URL: &str = "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml";
+pub const FEATURE_REQUEST_URL: &str =
+    "https://github.com/MuaraAI/Sonora/issues/new?template=feature_request.yml";
+
+fn open_safe_https_url(url: &str) {
+    if !url.starts_with("https://github.com/MuaraAI/Sonora")
+        && !url.starts_with("https://sonora.muaraai.com")
+    {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
+}
+
+async fn check_latest_release(client: &reqwest::Client) -> Result<(String, String), String> {
+    let resp = client
+        .get("https://api.github.com/repos/MuaraAI/Sonora/releases/latest")
+        .header("User-Agent", format!("Sonora-Desktop/{}", env!("CARGO_PKG_VERSION")))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let val: serde_json::Value = resp.json().await.map_err(|e| format!("JSON error: {e}"))?;
+    let tag = val
+        .get("tag_name")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "Missing tag_name".to_string())?
+        .to_string();
+    let html_url = val
+        .get("html_url")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(RELEASES_URL)
+        .to_string();
+    Ok((tag, html_url))
 }
