@@ -165,6 +165,11 @@ impl<I: Source> Iterator for EqSource<I> {
         if self.sample_counter == 0 {
             if let Ok(latest) = self.shared.try_lock() {
                 if latest.enabled != self.cached.enabled || latest.bands_db != self.cached.bands_db {
+                    if latest.enabled != self.cached.enabled {
+                        for st in &mut self.states {
+                            *st = [BiquadState::default(); 5];
+                        }
+                    }
                     self.cached = latest.clone();
                     self.coeffs = compute_coeffs(self.sample_rate, &self.cached.bands_db);
                 }
@@ -180,7 +185,8 @@ impl<I: Source> Iterator for EqSource<I> {
                         s = ch_states[i].process(self.coeffs[i], s);
                     }
                 }
-                s = s.clamp(-1.0, 1.0);
+                // Soft limiter avoids harsh digital clipping on high EQ boosts
+                s = s.tanh();
             }
         }
         self.ch_idx += 1;

@@ -11,13 +11,21 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some((ts, text)) = parse_timestamp_prefix(trimmed) {
-            let clean = text.trim();
+        let mut rest = trimmed;
+        let mut stamps = Vec::new();
+        while let Some((ts, after)) = parse_timestamp_prefix(rest) {
+            stamps.push(ts);
+            rest = after;
+        }
+        if !stamps.is_empty() {
+            let clean = rest.trim();
             if !clean.is_empty() {
-                lines.push(LyricLine {
-                    time_ms: Some(ts),
-                    text: clean.to_string(),
-                });
+                for ts in stamps {
+                    lines.push(LyricLine {
+                        time_ms: Some(ts),
+                        text: clean.to_string(),
+                    });
+                }
             }
         } else if !(trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.contains(':')) {
             lines.push(LyricLine {
@@ -81,5 +89,16 @@ mod tests {
         assert_eq!(active_line_index(&lines, 9_000), None);
         assert_eq!(active_line_index(&lines, 12_000), Some(0));
         assert_eq!(active_line_index(&lines, 25_000), Some(1));
+    }
+
+    #[test]
+    fn parses_multi_timestamp_lrc_lines() {
+        let sample = "[00:12.00][01:30.50]Chorus line\n";
+        let lines = parse_lrc(sample);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].time_ms, Some(12_000));
+        assert_eq!(lines[0].text, "Chorus line");
+        assert_eq!(lines[1].time_ms, Some(90_500));
+        assert_eq!(lines[1].text, "Chorus line");
     }
 }

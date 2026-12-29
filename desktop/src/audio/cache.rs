@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_IMAGE_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES: u64 = 120 * 1024 * 1024;
 
 pub fn cache_root() -> PathBuf {
@@ -61,14 +62,29 @@ pub fn stream_cache_size_bytes() -> u64 {
     };
     entries
         .flatten()
+        .filter(|e| e.path().extension().and_then(|x| x.to_str()) != Some("part"))
         .filter_map(|e| e.metadata().ok())
         .filter(|m| m.is_file())
         .map(|m| m.len())
         .sum()
 }
 
+pub fn cleanup_stale_part_files() {
+    let dir = stream_cache_dir();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("part") {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 pub fn clear_stream_cache() {
     let _ = std::fs::remove_dir_all(stream_cache_dir());
+    let _ = std::fs::remove_dir_all(image_cache_dir());
 }
 
 fn cache_key(raw: &str) -> String {
@@ -85,7 +101,9 @@ pub async fn download_stream_cached(
 ) -> Result<PathBuf, String> {
     let dir = stream_cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Cache dir error: {e}"))?;
-    let safe_ext = if ext.eq_ignore_ascii_case("webm") || ext.eq_ignore_ascii_case("ogg") {
+    let safe_ext = if ext.eq_ignore_ascii_case("webm") {
+        "webm"
+    } else if ext.eq_ignore_ascii_case("ogg") {
         "ogg"
     } else {
         "m4a"
@@ -217,7 +235,7 @@ pub async fn download_stream_cached(
     drop(file);
 
     std::fs::rename(&part_path, &final_path).map_err(|e| format!("Rename error: {e}"))?;
-    evict_lru_if_needed(&dir);
+    evict_lru_if_needed(&dir, MAX_CACHE_BYTES);
     Ok(final_path)
 }
 
@@ -264,13 +282,24 @@ pub fn pick_m3u8_media_playlist(master: &str) -> Option<String> {
 }
 
 pub fn parse_m3u8_segments(playlist: &str) -> Vec<String> {
-    playlist
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter(|u| crate::remote::youtube::is_allowed_stream_url(u))
-        .map(String::from)
-        .collect()
+    let mut out = Vec::new();
+    for raw in playlist.lines() {
+        let line = raw.trim();
+        if line.starts_with("#EXT-X-MAP:") {
+            if let Some(uri_part) = line.split("URI=\"").nth(1) {
+                if let Some(uri) = uri_part.split('"').next() {
+                    if crate::remote::youtube::is_allowed_stream_url(uri) {
+                        out.push(uri.to_string());
+                    }
+                }
+            }
+            continue;
+        }
+        if !line.is_empty() && !line.starts_with('#') && crate::remote::youtube::is_allowed_stream_url(line) {
+            out.push(line.to_string());
+        }
+    }
+    out
 }
 
 pub async fn download_hls_cached(
@@ -366,11 +395,11 @@ pub async fn download_hls_cached(
         .map_err(|e| format!("Flush error: {e}"))?;
     drop(file);
     std::fs::rename(&part_path, &final_path).map_err(|e| format!("Rename error: {e}"))?;
-    evict_lru_if_needed(&dir);
+    evict_lru_if_needed(&dir, MAX_CACHE_BYTES);
     Ok(final_path)
 }
 
-fn evict_lru_if_needed(dir: &Path) {
+fn evict_lru_if_needed(dir: &Path, limit_bytes: u64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -386,12 +415,12 @@ fn evict_lru_if_needed(dir: &Path) {
         })
         .collect();
     let mut total: u64 = files.iter().map(|(_, len, _)| *len).sum();
-    if total <= MAX_CACHE_BYTES {
+    if total <= limit_bytes {
         return;
     }
     files.sort_by_key(|(_, _, modified)| *modified);
     for (path, len, _) in files {
-        if total <= MAX_CACHE_BYTES {
+        if total <= limit_bytes {
             break;
         }
         if std::fs::remove_file(path).is_ok() {
@@ -432,6 +461,7 @@ pub async fn fetch_artwork_rgba(
             return None;
         }
         let _ = std::fs::write(&cached, &body);
+        evict_lru_if_needed(&dir, MAX_IMAGE_CACHE_BYTES);
         body
     };
 
@@ -455,8 +485,14 @@ mod tests {
             pick_m3u8_media_playlist(master).as_deref(),
             Some("https://manifest.googlevideo.com/api/manifest/hls_playlist/audio.m3u8")
         );
-        let media = "#EXTM3U\n#EXTINF:5.0,\nhttps://rr1.googlevideo.com/seg1\n#EXTINF:5.0,\nhttps://evil.example.com/seg2\n";
+        let media = "#EXTM3U\n#EXT-X-MAP:URI=\"https://rr1.googlevideo.com/init.mp4\"\n#EXTINF:5.0,\nhttps://rr1.googlevideo.com/seg1\n#EXTINF:5.0,\nhttps://evil.example.com/seg2\n";
         let segs = parse_m3u8_segments(media);
-        assert_eq!(segs, vec!["https://rr1.googlevideo.com/seg1"]);
+        assert_eq!(
+            segs,
+            vec![
+                "https://rr1.googlevideo.com/init.mp4",
+                "https://rr1.googlevideo.com/seg1"
+            ]
+        );
     }
 }

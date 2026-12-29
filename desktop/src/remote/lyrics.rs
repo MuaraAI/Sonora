@@ -50,10 +50,11 @@ pub async fn fetch_lyrics(
         if resp.status().is_success() {
             if let Ok(items) = resp.json::<Vec<LrcLibResponse>>().await {
                 if let Some(best) = items
-                    .into_iter()
-                    .find(|i| i.synced_lyrics.is_some() || i.plain_lyrics.is_some())
+                    .iter()
+                    .find(|i| i.synced_lyrics.is_some())
+                    .or_else(|| items.iter().find(|i| i.plain_lyrics.is_some()))
                 {
-                    return Some((best.synced_lyrics, best.plain_lyrics));
+                    return Some((best.synced_lyrics.clone(), best.plain_lyrics.clone()));
                 }
             }
         }
@@ -71,17 +72,35 @@ pub async fn fetch_lyrics(
 
 fn clean_query_title(raw: &str) -> String {
     let mut out = raw.to_string();
-    for noise in [
-        "(Official Video)",
-        "(Official Audio)",
-        "(Official Music Video)",
-        "(Lyrics)",
-        "(Lyric Video)",
-        "[Official Video]",
-        "[Official Audio]",
-        "[Lyrics]",
-    ] {
-        out = out.replace(noise, "");
+    let lower_noise = [
+        "(official video)",
+        "(official audio)",
+        "(official music video)",
+        "(official lyric video)",
+        "(lyrics)",
+        "(lyric video)",
+        "(lirik)",
+        "(audio)",
+        "(mv)",
+        "[official video]",
+        "[official audio]",
+        "[official music video]",
+        "[lyrics]",
+        "[mv]",
+    ];
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let mut changed = false;
+        for noise in lower_noise {
+            if let Some(pos) = lower.find(noise) {
+                out.replace_range(pos..pos + noise.len(), "");
+                changed = true;
+                break;
+            }
+        }
+        if !changed {
+            break;
+        }
     }
     out.trim().to_string()
 }

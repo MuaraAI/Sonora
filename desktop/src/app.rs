@@ -135,6 +135,7 @@ pub enum Message {
     SkipPrevious,
     Seek(f32),
     VolumeChanged(f32),
+    VolumeStep(f32),
     ToggleShuffle,
     CycleRepeat,
     CycleSpeed,
@@ -387,6 +388,7 @@ impl SonoraApp {
             .filter(|t| t.source == TrackSource::Local)
             .count();
         let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
+        crate::audio::cache::cleanup_stale_part_files();
         let cache_bytes = stream_cache_size_bytes();
         let downloads_bytes = downloads_size_bytes();
 
@@ -544,13 +546,23 @@ impl SonoraApp {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let tick = iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick);
-        let keys = iced::event::listen_with(|event, _status, _window| {
+        let keys = iced::event::listen_with(|event, status, _window| {
             if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key, modifiers, ..
             }) = event
             {
                 if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) {
                     return Some(Message::CloseModals);
+                }
+                if status == iced::event::Status::Ignored && !modifiers.control() && !modifiers.alt() {
+                    if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Space) {
+                        return Some(Message::TogglePlayPause);
+                    }
+                    if let iced::keyboard::Key::Character(ref c) = key {
+                        if c.eq_ignore_ascii_case("m") {
+                            return Some(Message::ToggleMute);
+                        }
+                    }
                 }
                 if modifiers.control() {
                     return match key {
@@ -573,6 +585,12 @@ impl SonoraApp {
                         }
                         iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowLeft) => {
                             Some(Message::SkipPrevious)
+                        }
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowUp) => {
+                            Some(Message::VolumeStep(0.05))
+                        }
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown) => {
+                            Some(Message::VolumeStep(-0.05))
                         }
                         _ => None,
                     };
@@ -1015,6 +1033,10 @@ impl SonoraApp {
                     let _ = db.set_pref("volume", &format!("{clamped:.2}"));
                 }
                 Task::none()
+            }
+            Message::VolumeStep(delta) => {
+                let target = (self.volume + delta).clamp(0.0, 1.0);
+                self.update(Message::VolumeChanged(target))
             }
             Message::ToggleShuffle => {
                 self.queue.shuffle = !self.queue.shuffle;
@@ -2303,6 +2325,7 @@ impl SonoraApp {
         self.position_ms = 0;
         self.session_accum_ms = 0;
         self.active_stream_client = None;
+        self.prefetched_for_track_id = None;
         self.status_message = None;
 
         let art_task = self.queue_visible_artworks();

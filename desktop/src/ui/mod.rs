@@ -1708,6 +1708,24 @@ fn render_now_playing<'a>(
             container(text(source_badge).font(MONO_FONT).size(10).color(p.accent))
                 .padding([2, 8])
                 .style(move |_| card_style_alt(p)),
+            if app.queue.current_repeat_target() > 1 {
+                Element::from(
+                    container(
+                        text(format!(
+                            "Repeat {}/{}",
+                            app.queue.current_iteration,
+                            app.queue.current_repeat_target()
+                        ))
+                        .font(MONO_FONT)
+                        .size(10)
+                        .color(p.accent),
+                    )
+                    .padding([2, 8])
+                    .style(move |_| card_style_alt(p)),
+                )
+            } else {
+                Element::from(space().width(0))
+            },
         ]
         .spacing(8)
         .align_y(Vertical::Center),
@@ -1732,6 +1750,22 @@ fn render_now_playing<'a>(
                 s.add_to_playlist,
                 Message::OpenPlaylistPicker(Some(track.clone())),
             ),
+            if track.source == TrackSource::YouTube {
+                icon_btn_tip(
+                    icons::DOWNLOAD_SVG,
+                    18.0,
+                    if app.downloading_ids.contains(&track.id) {
+                        p.accent
+                    } else {
+                        p.muted
+                    },
+                    p,
+                    s.download_offline,
+                    Message::DownloadTrackOffline(track.clone()),
+                )
+            } else {
+                space().width(0).into()
+            },
             ghost_btn(format_speed_label(app.speed), p, Message::CycleSpeed),
             button(
                 row![
@@ -2803,8 +2837,26 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
             }
             content = content.push(action_bar);
             let qlen = app.queue.items.len();
+            let cur_idx = app.queue.current_index;
+            let mut printed_up_next = false;
             for (idx, t) in app.queue.items.iter().enumerate() {
-                let is_cur = app.queue.current_index == Some(idx);
+                let is_cur = cur_idx == Some(idx);
+                if is_cur {
+                    content = content.push(
+                        text(s.now_playing.to_ascii_uppercase())
+                            .font(MONO_FONT)
+                            .size(10)
+                            .color(p.accent),
+                    );
+                } else if !printed_up_next && cur_idx.map(|c| idx > c).unwrap_or(true) {
+                    printed_up_next = true;
+                    content = content.push(
+                        text("UP NEXT")
+                            .font(MONO_FONT)
+                            .size(10)
+                            .color(p.muted),
+                    );
+                }
                 let target_rep = app.queue.repeat_targets.get(idx).copied().unwrap_or(1);
                 let row_el = container(
                     row![

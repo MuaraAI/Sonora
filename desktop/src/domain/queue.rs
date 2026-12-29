@@ -9,6 +9,7 @@ pub struct QueueManager {
     pub current_iteration: u8,
     pub shuffle: bool,
     pub repeat_mode: RepeatMode,
+    shuffle_history: Vec<usize>,
 }
 
 impl QueueManager {
@@ -24,6 +25,7 @@ impl QueueManager {
             Some(start_index.min(len - 1))
         };
         self.current_iteration = 1;
+        self.shuffle_history.clear();
     }
 
     pub fn current(&self) -> Option<&Track> {
@@ -77,8 +79,15 @@ impl QueueManager {
         if index >= self.items.len() {
             return None;
         }
+        let was_current = self.current_index == Some(index);
         let removed = self.items.remove(index);
         self.repeat_targets.remove(index);
+        self.shuffle_history.retain(|&h| h != index);
+        for h in &mut self.shuffle_history {
+            if *h > index {
+                *h -= 1;
+            }
+        }
         self.current_index = match self.current_index {
             None => None,
             Some(_) if self.items.is_empty() => None,
@@ -86,7 +95,7 @@ impl QueueManager {
             Some(cur) if index == cur => Some(cur.min(self.items.len() - 1)),
             Some(cur) => Some(cur),
         };
-        if index <= self.current_index.unwrap_or(0) {
+        if was_current {
             self.current_iteration = 1;
         }
         Some(removed)
@@ -139,6 +148,10 @@ impl QueueManager {
         }
         self.current_iteration = 1;
         let next_idx = if self.shuffle && self.items.len() > 1 {
+            self.shuffle_history.push(cur);
+            if self.shuffle_history.len() > 50 {
+                self.shuffle_history.remove(0);
+            }
             let mut rng = rand::rng();
             let mut candidate = cur;
             while candidate == cur {
@@ -162,7 +175,19 @@ impl QueueManager {
             return None;
         }
         self.current_iteration = 1;
-        let prev_idx = if cur > 0 {
+        let prev_idx = if self.shuffle {
+            if let Some(prev) = self.shuffle_history.pop() {
+                if prev < self.items.len() {
+                    prev
+                } else {
+                    cur.saturating_sub(1)
+                }
+            } else if cur > 0 {
+                cur - 1
+            } else {
+                self.items.len() - 1
+            }
+        } else if cur > 0 {
             cur - 1
         } else {
             self.items.len() - 1
@@ -174,6 +199,7 @@ impl QueueManager {
     pub fn clear(&mut self) {
         self.items.clear();
         self.repeat_targets.clear();
+        self.shuffle_history.clear();
         self.current_index = None;
         self.current_iteration = 1;
     }
@@ -219,5 +245,26 @@ mod tests {
         q.move_item(1, 0);
         assert_eq!(q.current().unwrap().id, "b");
         assert_eq!(q.current_index, Some(0));
+    }
+
+    #[test]
+    fn remove_before_current_preserves_iteration() {
+        let mut q = QueueManager::default();
+        q.set_queue(vec![sample("a"), sample("b")], 1, vec![1, 3]);
+        assert_eq!(q.next(true).unwrap().id, "b");
+        assert_eq!(q.current_iteration, 2);
+        q.remove_at(0);
+        assert_eq!(q.current().unwrap().id, "b");
+        assert_eq!(q.current_iteration, 2);
+    }
+
+    #[test]
+    fn shuffle_previous_uses_history() {
+        let mut q = QueueManager::default();
+        q.set_queue(vec![sample("a"), sample("b"), sample("c"), sample("d")], 0, vec![]);
+        q.shuffle = true;
+        let next_id = q.next(false).unwrap().id.clone();
+        assert_ne!(next_id, "a");
+        assert_eq!(q.previous().unwrap().id, "a");
     }
 }
