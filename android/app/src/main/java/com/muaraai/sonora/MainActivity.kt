@@ -163,6 +163,7 @@ private fun SonoraRoot(
 
     var searchQuery by remember { mutableStateOf("") }
     var searchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var suppressSuggestions by remember { mutableStateOf(false) }
     var youtubeResults by remember { mutableStateOf<List<Track>>(emptyList()) }
     var popularTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var isLoadingPopular by remember { mutableStateOf(true) }
@@ -192,7 +193,9 @@ private fun SonoraRoot(
     val historyTracks by container.trackRepository.observeRecent(limit = 150).collectAsState(initial = emptyList())
     val playlists by container.playlistRepository.observeAll().collectAsState(initial = emptyList())
     val listeningEvents by container.trackRepository.observeListeningEvents().collectAsState(initial = emptyList())
-    val localSearchResults by container.searchRepository.searchLocal(searchQuery).collectAsState(initial = emptyList())
+    val localSearchResults by remember(searchQuery) {
+        container.searchRepository.searchLocal(searchQuery)
+    }.collectAsState(initial = emptyList())
     val allDownloadStates by container.downloadRepository.observeAllDownloads().collectAsState(initial = emptyMap())
     val activeDownloads = remember(allDownloadStates) { allDownloadStates.filterValues { it.isActive } }
     var previousActiveDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -438,16 +441,18 @@ private fun SonoraRoot(
             container.trackRepository.syncLocalMediaStore(loadedPrefs.localFolderUris, startupFilter)
         }
         downloadedBytes = container.downloadRepository.totalDownloadedBytes()
-        isLoadingPopular = true
-        val seedEvents = runCatching { container.trackRepository.observeListeningEvents().first() }.getOrDefault(emptyList())
-        val seedLiked = runCatching { container.trackRepository.observeLiked().first() }.getOrDefault(emptyList())
-        val discoveryQueries = SmartDiscovery.buildQueries(seedEvents, seedLiked, loadedPrefs.searchHistory)
-        val discovered = mutableListOf<Track>()
-        discoveryQueries.forEach { q ->
-            container.searchRepository.searchYouTube(q, limit = 8)
-                .onSuccess { discovered += it }
+        if (!loadedPrefs.offlineMode) {
+            isLoadingPopular = true
+            val seedEvents = runCatching { container.trackRepository.observeListeningEvents().first() }.getOrDefault(emptyList())
+            val seedLiked = runCatching { container.trackRepository.observeLiked().first() }.getOrDefault(emptyList())
+            val discoveryQueries = SmartDiscovery.buildQueries(seedEvents, seedLiked, loadedPrefs.searchHistory)
+            val discovered = mutableListOf<Track>()
+            discoveryQueries.forEach { q ->
+                container.searchRepository.searchYouTube(q, limit = 8)
+                    .onSuccess { discovered += it }
+            }
+            popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         }
-        popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         isLoadingPopular = false
     }
 
@@ -507,7 +512,8 @@ private fun SonoraRoot(
             YouTubeClient.loadAvatarCache(context.filesDir)
         }
     }
-    LaunchedEffect(recentTracks) {
+    LaunchedEffect(recentTracks, prefs.offlineMode) {
+        if (prefs.offlineMode) return@LaunchedEffect
         val cached = YouTubeClient.artistAvatars.value
         val missing = recentTracks
             .filter { it.source == com.muaraai.sonora.data.db.TrackSource.YOUTUBE }
@@ -549,7 +555,7 @@ private fun SonoraRoot(
         isLoadingLyrics = false
     }
 
-    // Debounced live YouTube search (350ms) and suggestions (220ms). History is saved ONLY on submit/tap.
+    // Debounced live YouTube search (350ms) and suggestions (220ms, in parallel so slow suggestions never block results).
     LaunchedEffect(searchQuery, searchTrigger, prefs.offlineMode) {
         val trimmed = searchQuery.trim()
         searchError = null
@@ -559,13 +565,19 @@ private fun SonoraRoot(
             isSearchingYt = false
             return@LaunchedEffect
         }
-        if (trimmed.length >= 2) {
-            delay(220L)
-            searchSuggestions = YouTubeClient.fetchSearchSuggestions(trimmed, limit = 5)
+        val showSuggestions = !suppressSuggestions && trimmed.length >= 2
+        if (showSuggestions) {
+            launch {
+                delay(220L)
+                val items = YouTubeClient.fetchSearchSuggestions(trimmed, limit = 5)
+                if (!suppressSuggestions && searchQuery.trim() == trimmed) {
+                    searchSuggestions = items
+                }
+            }
         } else {
             searchSuggestions = emptyList()
         }
-        delay(130L)
+        delay(350L)
         isSearchingYt = true
         container.searchRepository.searchYouTube(trimmed)
             .onSuccess { youtubeResults = it }
@@ -1068,22 +1080,26 @@ private fun SonoraRoot(
                                     previousSubScreen = SubScreen.NONE
                                     subScreen = SubScreen.ARTIST
                                 },
-                                onRefreshPopular = {
-                                    scope.launch {
-                                        isLoadingPopular = true
-                                        val queries = SmartDiscovery.buildQueries(
-                                            listeningEvents,
-                                            likedTracks,
-                                            prefs.searchHistory
-                                        )
-                                        val discovered = mutableListOf<Track>()
-                                        queries.forEach { q ->
-                                            container.searchRepository.searchYouTube(q, limit = 8)
-                                                .onSuccess { discovered += it }
+                                onRefreshPopular = if (prefs.offlineMode) {
+                                    null
+                                } else {
+                                    {
+                                        scope.launch {
+                                            isLoadingPopular = true
+                                            val queries = SmartDiscovery.buildQueries(
+                                                listeningEvents,
+                                                likedTracks,
+                                                prefs.searchHistory
+                                            )
+                                            val discovered = mutableListOf<Track>()
+                                            queries.forEach { q ->
+                                                container.searchRepository.searchYouTube(q, limit = 8)
+                                                    .onSuccess { discovered += it }
+                                            }
+                                            val fresh = SmartDiscovery.filterSingleTracks(discovered)
+                                            if (fresh.isNotEmpty()) popularTracks = fresh.take(12)
+                                            isLoadingPopular = false
                                         }
-                                        val fresh = SmartDiscovery.filterSingleTracks(discovered)
-                                        if (fresh.isNotEmpty()) popularTracks = fresh.take(12)
-                                        isLoadingPopular = false
                                     }
                                 }
                             )
@@ -1096,14 +1112,19 @@ private fun SonoraRoot(
                                 isSearchingYouTube = isSearchingYt,
                                 errorMessage = searchError,
                                 currentTrackId = playbackState.currentTrack?.id,
-                                onQueryChange = { searchQuery = it },
+                                onQueryChange = {
+                                    suppressSuggestions = false
+                                    searchQuery = it
+                                },
                                 onSubmitQuery = { submitted ->
+                                    suppressSuggestions = true
                                     searchSuggestions = emptyList()
                                     searchTrigger += 1
                                     scope.launch { container.userPreferences.addSearchHistory(submitted) }
                                 },
                                 suggestions = searchSuggestions,
                                 onSuggestionClick = { suggestion ->
+                                    suppressSuggestions = true
                                     searchSuggestions = emptyList()
                                     searchQuery = suggestion
                                     searchTrigger += 1

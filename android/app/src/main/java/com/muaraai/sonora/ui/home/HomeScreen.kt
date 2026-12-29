@@ -284,7 +284,7 @@ fun HomeScreen(
             items(4) {
                 TrackRowSkeleton()
             }
-        } else if (popularTracks.isNotEmpty()) {
+        } else if (popularTracks.isNotEmpty() || onRefreshPopular != null) {
             item {
                 Row(
                     modifier = Modifier
@@ -315,6 +315,16 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+            if (popularTracks.isEmpty()) {
+                item {
+                    Text(
+                        text = strings.noRecommendationsYet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
                 }
             }
             items(popularTracks, key = { "pop_${it.id}" }) { track ->
