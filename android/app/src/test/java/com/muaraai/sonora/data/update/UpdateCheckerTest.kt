@@ -34,4 +34,22 @@ class UpdateCheckerTest {
         val picked = UpdateVersionRules.pickApkAsset(assets, arrayOf("arm64-v8a", "armeabi-v7a"))
         assertEquals("sonora-arm64-v8a.apk", picked?.name)
     }
+
+    @Test
+    fun parseReleaseJson_handlesNullBodyAndOptionalFields() {
+        val raw = """
+            {
+              "tag_name": "v0.0.17",
+              "name": null,
+              "body": null,
+              "html_url": null,
+              "assets": []
+            }
+        """.trimIndent()
+        val parsed = UpdateChecker.parseReleaseJson(raw)
+        assertEquals("v0.0.17", parsed.tagName)
+        assertEquals(null, parsed.body)
+        assertEquals(null, parsed.name)
+        assertEquals(null, parsed.htmlUrl)
+    }
 }

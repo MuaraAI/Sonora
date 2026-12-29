@@ -25,9 +25,9 @@ data class GitHubAsset(
 @Serializable
 data class GitHubRelease(
     @SerialName("tag_name") val tagName: String,
-    val name: String = "",
-    val body: String = "",
-    @SerialName("html_url") val htmlUrl: String = "",
+    val name: String? = null,
+    val body: String? = null,
+    @SerialName("html_url") val htmlUrl: String? = null,
     val assets: List<GitHubAsset> = emptyList()
 )
 
@@ -114,7 +114,13 @@ object UpdateChecker {
     private const val MAX_API_BYTES = 1024 * 1024
     private const val MAX_APK_BYTES = 100L * 1024L * 1024L
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
+
+    internal fun parseReleaseJson(raw: String): GitHubRelease =
+        json.decodeFromString<GitHubRelease>(raw)
 
     private fun readTextBounded(conn: HttpURLConnection, maxBytes: Int): String {
         val out = java.io.ByteArrayOutputStream()
@@ -158,17 +164,17 @@ object UpdateChecker {
                 conn.disconnect()
             }
 
-            val release = json.decodeFromString<GitHubRelease>(body)
+            val release = parseReleaseJson(body)
             if (!UpdateVersionRules.isNewerVersion(currentVersion, release.tagName)) {
                 return@runCatching null
             }
             val asset = UpdateVersionRules.pickApkAsset(release.assets, Build.SUPPORTED_ABIS)
             val safeReleaseUrl = release.htmlUrl
-                .takeIf { UpdateVersionRules.isAllowedGitHubUrl(it) }
+                ?.takeIf { UpdateVersionRules.isAllowedGitHubUrl(it) }
                 ?: "https://github.com/MuaraAI/Sonora/releases/latest"
             AppUpdateInfo(
                 versionTag = release.tagName,
-                releaseNotes = release.body.trim().ifBlank { "A new version of Sonora is available." },
+                releaseNotes = release.body?.trim().orEmpty().ifBlank { "A new version of Sonora is available." },
                 apkDownloadUrl = asset?.downloadUrl,
                 releasePageUrl = safeReleaseUrl
             )

@@ -8,6 +8,12 @@ updates:
       time: "09:00"
       timezone: "Asia/Jakarta"
     open-pull-requests-limit: 5
+    ignore:
+      # core-ktx >= 1.16 requires newer AGP / compileSdk than AGP 8.7.3 + compileSdk 35.
+      - dependency-name: "androidx.core:core-ktx"
+        versions: [">=1.16.0"]
+      - dependency-name: "androidx.core:core"
+        versions: [">=1.16.0"]
     commit-message:
       prefix: "chore(deps)"
     labels:
