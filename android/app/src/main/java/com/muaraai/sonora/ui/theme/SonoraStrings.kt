@@ -182,7 +182,11 @@ data class SonoraStrings(
     val wifiOnlyDownloadsSubtitle: String,
     val offlineModeSearchHint: String,
     val onLabel: String,
-    val offLabel: String
+    val offLabel: String,
+    val reportBug: String,
+    val reportBugSubtitle: String,
+    val requestFeature: String,
+    val requestFeatureSubtitle: String
 )
 
 val EnStrings = SonoraStrings(
@@ -358,7 +362,11 @@ val EnStrings = SonoraStrings(
     wifiOnlyDownloadsSubtitle = "Pause offline downloads on cellular data",
     offlineModeSearchHint = "Offline mode is on — showing local & downloaded tracks only.",
     onLabel = "On",
-    offLabel = "Off"
+    offLabel = "Off",
+    reportBug = "Report a bug",
+    reportBugSubtitle = "Open GitHub Issues with device info prefilled",
+    requestFeature = "Request a feature",
+    requestFeatureSubtitle = "Suggest improvements on GitHub Issues"
 )
 
 val IdStrings = SonoraStrings(
@@ -534,7 +542,11 @@ val IdStrings = SonoraStrings(
     wifiOnlyDownloadsSubtitle = "Tunda unduhan offline di data seluler",
     offlineModeSearchHint = "Mode offline aktif — hanya menampilkan lagu lokal & unduhan.",
     onLabel = "Aktif",
-    offLabel = "Nonaktif"
+    offLabel = "Nonaktif",
+    reportBug = "Lapor bug",
+    reportBugSubtitle = "Buka GitHub Issues dengan info HP & versi terisi",
+    requestFeature = "Usulkan fitur",
+    requestFeatureSubtitle = "Kirim saran & ide di GitHub Issues"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

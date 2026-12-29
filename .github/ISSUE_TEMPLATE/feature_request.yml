@@ -1,0 +1,48 @@
+name: Feature Request
+description: Suggest a new feature, enhancement, or UI/UX improvement for Sonora.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea that would make Sonora better while keeping it lightweight? Tell us about it!
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Playback / Queue / Equalizer
+        - Offline Downloads / Local Audio
+        - Search / Home / Library / Playlists
+        - Lyrics / Stats / Share Cards
+        - Settings / Theme / Accessibility
+        - Desktop v2
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      placeholder: Describe the friction or gap you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      placeholder: Describe how you'd like this feature to work or look.
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context or references (optional)
+      placeholder: Optional screenshots, examples, or links.
+    validations:
+      required: false
