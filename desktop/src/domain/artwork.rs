@@ -5,13 +5,14 @@ use std::sync::OnceLock;
 pub fn normalize_artwork_uri(uri: &str) -> String {
     let clean = uri.trim();
     if clean.starts_with("https://i.ytimg.com/vi/") {
-        if let Some(prefix) = clean.strip_suffix("/mqdefault.jpg") {
+        let base = clean.split(['?', '#']).next().unwrap_or(clean);
+        if let Some(prefix) = base.strip_suffix("/mqdefault.jpg") {
             return format!("{prefix}/sddefault.jpg");
         }
-        if let Some(prefix) = clean.strip_suffix("/hqdefault.jpg") {
+        if let Some(prefix) = base.strip_suffix("/hqdefault.jpg") {
             return format!("{prefix}/sddefault.jpg");
         }
-        return clean.to_string();
+        return base.to_string();
     }
     if clean.starts_with("https://lh3.googleusercontent.com/")
         || clean.starts_with("https://yt3.ggpht.com/")
@@ -23,10 +24,37 @@ pub fn normalize_artwork_uri(uri: &str) -> String {
     clean.to_string()
 }
 
+pub fn hd_artwork_candidates(uri: &str) -> Vec<String> {
+    let clean = uri.trim();
+    if clean.starts_with("https://i.ytimg.com/vi/") {
+        let base = clean.split(['?', '#']).next().unwrap_or(clean);
+        if let Some((prefix, _)) = base.rsplit_once('/') {
+            return vec![
+                format!("{prefix}/maxresdefault.jpg"),
+                format!("{prefix}/sddefault.jpg"),
+                format!("{prefix}/hqdefault.jpg"),
+            ];
+        }
+    }
+    vec![clean.to_string()]
+}
+
 pub fn is_letterbox_candidate_ytimg_url(url: &str) -> bool {
     let clean = url.trim();
-    clean.starts_with("https://i.ytimg.com/vi/")
-        && (clean.ends_with("/sddefault.jpg") || clean.ends_with("/hqdefault.jpg"))
+    let base = clean.split(['?', '#']).next().unwrap_or(clean);
+    base.starts_with("https://i.ytimg.com/vi/")
+        && (base.ends_with("/sddefault.jpg") || base.ends_with("/hqdefault.jpg"))
+}
+
+pub fn center_crop_square_rgba(img: RgbaImage) -> RgbaImage {
+    let (w, h) = img.dimensions();
+    if w == h || w == 0 || h == 0 {
+        return img;
+    }
+    let side = w.min(h);
+    let x = (w - side) / 2;
+    let y = (h - side) / 2;
+    image::imageops::crop_imm(&img, x, y, side, side).to_image()
 }
 
 pub fn letterbox_crop_height_4x3(width: u32, height: u32) -> Option<u32> {
@@ -88,9 +116,23 @@ mod tests {
             "https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg"
         );
         assert_eq!(
+            normalize_artwork_uri("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg?sqp=abc"),
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg"
+        );
+        assert_eq!(
             normalize_artwork_uri("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj"),
             "https://lh3.googleusercontent.com/abc=w800-h800-l90-rj"
         );
+        assert_eq!(
+            hd_artwork_candidates("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg"),
+            vec![
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg",
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            ]
+        );
+        let sq = center_crop_square_rgba(RgbaImage::from_pixel(64, 36, Rgba([1, 2, 3, 255])));
+        assert_eq!(sq.dimensions(), (36, 36));
     }
 
     #[test]
