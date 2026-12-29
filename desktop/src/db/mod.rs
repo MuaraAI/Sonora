@@ -29,6 +29,7 @@ pub struct AppPrefs {
     pub search_history: Vec<String>,
     pub pinned_playlist_ids: Vec<i64>,
     pub data_usage_bytes: u64,
+    pub timezone_offset_min: Option<i32>,
 }
 
 pub struct Database {
@@ -206,6 +207,9 @@ impl Database {
             .get_pref("data_usage_bytes")
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
+        let timezone_offset_min = self
+            .get_pref("timezone_offset_min")
+            .and_then(|s| s.parse::<i32>().ok());
         AppPrefs {
             theme,
             language,
@@ -225,6 +229,7 @@ impl Database {
             search_history,
             pinned_playlist_ids,
             data_usage_bytes,
+            timezone_offset_min,
         }
     }
 
@@ -547,21 +552,43 @@ impl Database {
         &self,
         period: StatsPeriod,
         source_filter: Option<TrackSource>,
+        tz_offset_min: Option<i32>,
     ) -> rusqlite::Result<(u64, u64, Vec<ListeningStat>)> {
-        let now = Local::now();
-        let since_ms: i64 = match period {
-            StatsPeriod::Today => Local
-                .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
-                .single()
-                .map(|dt| dt.timestamp_millis())
-                .unwrap_or(0),
-            StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
-            StatsPeriod::Month => Local
-                .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-                .single()
-                .map(|dt| dt.timestamp_millis())
-                .unwrap_or(0),
-            StatsPeriod::AllTime => 0,
+        let now_utc = chrono::Utc::now();
+        let since_ms: i64 = if let Some(offset_min) = tz_offset_min {
+            let offset = chrono::FixedOffset::east_opt(offset_min * 60)
+                .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
+            let now_tz = now_utc.with_timezone(&offset);
+            match period {
+                StatsPeriod::Today => offset
+                    .with_ymd_and_hms(now_tz.year(), now_tz.month(), now_tz.day(), 0, 0, 0)
+                    .single()
+                    .map(|dt| dt.timestamp_millis())
+                    .unwrap_or(0),
+                StatsPeriod::Week => (now_tz - chrono::Duration::days(7)).timestamp_millis(),
+                StatsPeriod::Month => offset
+                    .with_ymd_and_hms(now_tz.year(), now_tz.month(), 1, 0, 0, 0)
+                    .single()
+                    .map(|dt| dt.timestamp_millis())
+                    .unwrap_or(0),
+                StatsPeriod::AllTime => 0,
+            }
+        } else {
+            let now = Local::now();
+            match period {
+                StatsPeriod::Today => Local
+                    .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
+                    .single()
+                    .map(|dt| dt.timestamp_millis())
+                    .unwrap_or(0),
+                StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
+                StatsPeriod::Month => Local
+                    .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+                    .single()
+                    .map(|dt| dt.timestamp_millis())
+                    .unwrap_or(0),
+                StatsPeriod::AllTime => 0,
+            }
         };
         let src_clause = match source_filter {
             Some(s) => format!(" AND source = '{}'", s.as_str()),

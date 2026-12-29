@@ -796,6 +796,12 @@ fn render_library<'a>(
             Message::SetLibraryFilter(LibraryFilter::Local)
         ),
         space().width(Length::Fill),
+        chip_btn(
+            if app.select_mode { "Done" } else { "Select" },
+            app.select_mode,
+            p,
+            Message::ToggleSelectMode
+        ),
         ghost_btn(app.library_sort.label(), p, Message::CycleLibrarySort),
         icon_btn(
             if app.library_grid {
@@ -814,6 +820,45 @@ fn render_library<'a>(
 
     let mut col =
         column![text(s.library).font(DISPLAY_FONT).size(26).color(p.text), chips].spacing(14);
+    if app.select_mode {
+        let count = app.selected_track_ids.len();
+        col = col.push(
+            container(
+                row![
+                    text(format!("{count} selected"))
+                        .font(MONO_FONT)
+                        .size(12)
+                        .color(p.text),
+                    space().width(Length::Fill),
+                    chip_btn("Like", count > 0, p, Message::BulkLikeSelected),
+                    ghost_btn("Delete", p, Message::BulkDeleteSelected),
+                ]
+                .spacing(8)
+                .align_y(Vertical::Center),
+            )
+            .padding([8, 12])
+            .style(move |_| card_style_alt(p)),
+        );
+    }
+    if let Some(tid) = app.confirm_delete_track.clone() {
+        col = col.push(
+            container(
+                row![
+                    text("Delete this track from library?")
+                        .font(BODY_FONT)
+                        .size(13)
+                        .color(p.text),
+                    space().width(Length::Fill),
+                    chip_btn("Confirm", true, p, Message::ConfirmDeleteTrack(tid)),
+                    ghost_btn("Cancel", p, Message::CancelConfirmDeleteTrack),
+                ]
+                .spacing(8)
+                .align_y(Vertical::Center),
+            )
+            .padding([8, 12])
+            .style(move |_| card_style_alt(p)),
+        );
+    }
     if app.tracks.is_empty() {
         col = col.push(text(s.empty_library).font(BODY_FONT).size(14).color(p.muted));
     } else if app.library_grid {
@@ -1341,17 +1386,26 @@ fn render_stats<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, 
         source_chips,
         row![
             accent_btn(
-                "Share 9:16",
+                if app.card_preview_open {
+                    "Close Preview"
+                } else {
+                    "Share Card"
+                },
+                p,
+                Message::ToggleCardPreview
+            ),
+            ghost_btn(
+                "9:16",
                 p,
                 Message::ExportWrappedCard(crate::share_card::CardFormat::Story9x16)
             ),
             ghost_btn(
-                "Share 4:5",
+                "4:5",
                 p,
                 Message::ExportWrappedCard(crate::share_card::CardFormat::Portrait4x5)
             ),
             ghost_btn(
-                "Share 1:1",
+                "1:1",
                 p,
                 Message::ExportWrappedCard(crate::share_card::CardFormat::Square1x1)
             ),
@@ -1360,6 +1414,79 @@ fn render_stats<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, 
         total_card
     ]
     .spacing(12);
+
+    if app.card_preview_open {
+        let preview_controls = column![
+            row![
+                chip_btn(
+                    "9:16",
+                    app.card_format == crate::share_card::CardFormat::Story9x16,
+                    p,
+                    Message::SetCardFormat(crate::share_card::CardFormat::Story9x16)
+                ),
+                chip_btn(
+                    "4:5",
+                    app.card_format == crate::share_card::CardFormat::Portrait4x5,
+                    p,
+                    Message::SetCardFormat(crate::share_card::CardFormat::Portrait4x5)
+                ),
+                chip_btn(
+                    "1:1",
+                    app.card_format == crate::share_card::CardFormat::Square1x1,
+                    p,
+                    Message::SetCardFormat(crate::share_card::CardFormat::Square1x1)
+                ),
+                chip_btn(
+                    if app.card_top_n == 5 { "Top 5" } else { "Top 3" },
+                    false,
+                    p,
+                    Message::ToggleCardTopN
+                ),
+            ]
+            .spacing(6),
+            row![
+                chip_btn(
+                    app.card_backdrop.label(),
+                    false,
+                    p,
+                    Message::CycleCardBackdrop
+                ),
+                chip_btn("User ID", app.card_show_id, p, Message::ToggleCardShowId),
+                chip_btn(
+                    "Data Usage",
+                    app.card_show_data,
+                    p,
+                    Message::ToggleCardShowData
+                ),
+            ]
+            .spacing(6),
+            row![
+                accent_btn("Save PNG", p, Message::SaveWrappedPreview),
+                ghost_btn("Close", p, Message::ToggleCardPreview),
+            ]
+            .spacing(8),
+        ]
+        .spacing(10);
+
+        let mut preview_row = row![preview_controls].spacing(18).align_y(Vertical::Center);
+        if let Some(handle) = app.card_preview_handle.clone() {
+            preview_row = preview_row.push(
+                container(
+                    iced_image::Image::new(handle)
+                        .width(Length::Fixed(210.0))
+                        .border_radius(10.0),
+                )
+                .padding(4)
+                .style(move |_| card_style_alt(p)),
+            );
+        }
+        col = col.push(
+            container(preview_row)
+                .padding(16)
+                .width(Length::Fill)
+                .style(move |_| card_style(p)),
+        );
+    }
 
     for (idx, item) in app.stats_items.iter().enumerate() {
         col = col.push(
@@ -1453,6 +1580,11 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
             setting_row(
                 s.language,
                 ghost_btn(app.lang.code(), p, Message::ToggleLanguage),
+                p
+            ),
+            setting_row(
+                "Stats timezone",
+                ghost_btn(app.timezone_label(), p, Message::CycleTimezone),
                 p
             ),
             setting_row(
@@ -2247,9 +2379,22 @@ fn render_track_row<'a>(
         }
     }
 
-    container(
-        row![
-            render_artwork(app, track.artwork_uri.as_deref(), 44.0, 6.0, p),
+    let mut row_items = row![].spacing(10).align_y(Vertical::Center);
+    if app.tab == NavTab::Library && app.select_mode {
+        let checked = app.selected_track_ids.contains(&track.id);
+        row_items = row_items.push(chip_btn(
+            if checked { "✓" } else { " " },
+            checked,
+            p,
+            Message::ToggleSelectTrack(track.id.clone()),
+        ));
+    }
+    row_items = row_items.push(render_artwork(app, track.artwork_uri.as_deref(), 44.0, 6.0, p));
+    if is_active && app.is_playing {
+        row_items = row_items.push(eq_bars(app.eq_anim_phase, p.accent));
+    }
+    row_items = row_items
+        .push(
             button(
                 column![
                     text(truncate_chars(&track.title, 44))
@@ -2265,20 +2410,21 @@ fn render_track_row<'a>(
                     .size(12)
                     .color(p.muted),
                 ]
-                .spacing(2)
+                .spacing(2),
             )
             .width(Length::Fill)
             .style(transparent_btn)
             .on_press(play_msg),
+        )
+        .push(
             text(format_duration_ms(track.duration_ms))
                 .font(MONO_FONT)
                 .size(12)
                 .color(p.muted),
-            actions,
-        ]
-        .spacing(10)
-        .align_y(Vertical::Center),
-    )
+        )
+        .push(actions);
+
+    container(row_items)
     .padding([6, 10])
     .style(move |_| container::Style {
         background: Some(Background::Color(if is_active {
@@ -2718,6 +2864,30 @@ fn chip_btn<'a>(label: &'a str, active: bool, p: Palette, msg: Message) -> Eleme
     })
     .on_press(msg)
     .into()
+}
+
+fn eq_bars<'a>(phase: u8, color: Color) -> Element<'a, Message> {
+    let heights = [
+        [6.0_f32, 13.0, 9.0, 15.0, 7.0],
+        [12.0, 7.0, 15.0, 8.0, 11.0],
+        [15.0, 11.0, 6.0, 12.0, 14.0],
+        [8.0, 15.0, 12.0, 6.0, 9.0],
+    ][(phase as usize) % 4];
+    let mut r = row![].spacing(2).align_y(Vertical::Bottom).height(16);
+    for h in heights {
+        r = r.push(
+            container(space().width(2.5).height(h))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(color)),
+                    border: Border {
+                        radius: 1.5.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+        );
+    }
+    r.into()
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {

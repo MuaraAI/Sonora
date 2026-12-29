@@ -137,6 +137,20 @@ pub enum Message {
     PlayNext(Track),
     AddToQueue(Track),
     DeleteLibraryTrack(String),
+    ConfirmDeleteTrack(String),
+    CancelConfirmDeleteTrack,
+    ToggleSelectMode,
+    ToggleSelectTrack(String),
+    BulkLikeSelected,
+    BulkDeleteSelected,
+    CycleTimezone,
+    ToggleCardPreview,
+    SetCardFormat(crate::share_card::CardFormat),
+    ToggleCardTopN,
+    CycleCardBackdrop,
+    ToggleCardShowId,
+    ToggleCardShowData,
+    SaveWrappedPreview,
     OpenPlaylistPicker(Option<Track>),
     ArtworkLoaded {
         url: String,
@@ -242,6 +256,18 @@ pub struct SonoraApp {
     pub pinned_playlist_ids: Vec<i64>,
     pub last_removed_playlist: Option<(i64, Track)>,
     pub confirm_delete_playlist: Option<i64>,
+    pub confirm_delete_track: Option<String>,
+    pub select_mode: bool,
+    pub selected_track_ids: HashSet<String>,
+    pub timezone_offset_min: Option<i32>,
+    pub card_preview_open: bool,
+    pub card_format: crate::share_card::CardFormat,
+    pub card_top_n: usize,
+    pub card_backdrop: crate::share_card::CardBackdrop,
+    pub card_show_id: bool,
+    pub card_show_data: bool,
+    pub card_preview_handle: Option<ImageHandle>,
+    pub eq_anim_phase: u8,
     pub stats_top_artists: Vec<(String, u64, u64)>,
     pub prefetched_for_track_id: Option<String>,
     pub profile_name: String,
@@ -314,8 +340,9 @@ impl SonoraApp {
         let tracks = db.list_tracks(None, false).unwrap_or_default();
         let history = db.list_history(30).unwrap_or_default();
         let playlists = db.list_playlists().unwrap_or_default();
-        let (stats_total_ms, stats_streak_days, stats_items) =
-            db.list_stats(StatsPeriod::Week, None).unwrap_or_default();
+        let (stats_total_ms, stats_streak_days, stats_items) = db
+            .list_stats(StatsPeriod::Week, None, prefs.timezone_offset_min)
+            .unwrap_or_default();
         let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
         let cache_bytes = stream_cache_size_bytes();
         let downloads_bytes = downloads_size_bytes();
@@ -345,6 +372,18 @@ impl SonoraApp {
             pinned_playlist_ids: prefs.pinned_playlist_ids,
             last_removed_playlist: None,
             confirm_delete_playlist: None,
+            confirm_delete_track: None,
+            select_mode: false,
+            selected_track_ids: HashSet::new(),
+            timezone_offset_min: prefs.timezone_offset_min,
+            card_preview_open: false,
+            card_format: crate::share_card::CardFormat::Story9x16,
+            card_top_n: 5,
+            card_backdrop: crate::share_card::CardBackdrop::Rings,
+            card_show_id: true,
+            card_show_data: false,
+            card_preview_handle: None,
+            eq_anim_phase: 0,
             stats_top_artists: Vec::new(),
             prefetched_for_track_id: None,
             profile_name: prefs.profile_name,
@@ -489,6 +528,11 @@ impl SonoraApp {
                 self.tab = tab;
                 self.picker_track = None;
                 self.edit_track_id = None;
+                self.confirm_delete_track = None;
+                if tab != NavTab::Library {
+                    self.select_mode = false;
+                    self.selected_track_ids.clear();
+                }
                 if tab == NavTab::Stats {
                     self.refresh_stats();
                 } else if tab == NavTab::Library {
@@ -515,6 +559,8 @@ impl SonoraApp {
             Message::SetLibraryFilter(f) => {
                 self.tab = NavTab::Library;
                 self.library_filter = f;
+                self.confirm_delete_track = None;
+                self.selected_track_ids.clear();
                 self.refresh_library();
                 self.queue_visible_artworks()
             }
@@ -903,11 +949,141 @@ impl SonoraApp {
                 Task::none()
             }
             Message::DeleteLibraryTrack(track_id) => {
+                self.confirm_delete_track = Some(track_id);
+                Task::none()
+            }
+            Message::CancelConfirmDeleteTrack => {
+                self.confirm_delete_track = None;
+                Task::none()
+            }
+            Message::ConfirmDeleteTrack(track_id) => {
+                self.confirm_delete_track = None;
+                self.selected_track_ids.remove(&track_id);
                 if let Ok(db) = self.db.lock() {
                     let _ = db.delete_track(&track_id);
                 }
                 self.refresh_library();
                 self.status_message = Some("Removed from library".to_string());
+                Task::none()
+            }
+            Message::ToggleSelectMode => {
+                self.select_mode = !self.select_mode;
+                if !self.select_mode {
+                    self.selected_track_ids.clear();
+                }
+                Task::none()
+            }
+            Message::ToggleSelectTrack(track_id) => {
+                if !self.selected_track_ids.remove(&track_id) {
+                    self.selected_track_ids.insert(track_id);
+                }
+                Task::none()
+            }
+            Message::BulkLikeSelected => {
+                let ids: Vec<String> = self.selected_track_ids.iter().cloned().collect();
+                let to_like: Vec<Track> = self
+                    .tracks
+                    .iter()
+                    .filter(|t| ids.contains(&t.id) && !t.is_liked)
+                    .cloned()
+                    .collect();
+                let mut count = 0usize;
+                for t in to_like {
+                    let liked = self.db.lock().ok().and_then(|db| db.toggle_like(&t).ok());
+                    if let Some(flag) = liked {
+                        self.sync_like_flag(&t.id, flag);
+                        count += 1;
+                    }
+                }
+                self.selected_track_ids.clear();
+                self.select_mode = false;
+                self.refresh_library();
+                self.status_message = Some(format!("Liked {count} selected tracks"));
+                Task::none()
+            }
+            Message::BulkDeleteSelected => {
+                let ids: Vec<String> = self.selected_track_ids.drain().collect();
+                let count = ids.len();
+                if let Ok(db) = self.db.lock() {
+                    for id in ids {
+                        let _ = db.delete_track(&id);
+                    }
+                }
+                self.select_mode = false;
+                self.confirm_delete_track = None;
+                self.refresh_library();
+                self.status_message = Some(format!("Removed {count} tracks from library"));
+                Task::none()
+            }
+            Message::CycleTimezone => {
+                let next = match self.timezone_offset_min {
+                    None => Some(420),
+                    Some(420) => Some(480),
+                    Some(480) => Some(540),
+                    Some(540) => Some(0),
+                    Some(0) => Some(-300),
+                    Some(-300) => Some(-480),
+                    _ => None,
+                };
+                self.timezone_offset_min = next;
+                if let Ok(db) = self.db.lock() {
+                    let val = next.map(|m| m.to_string()).unwrap_or_default();
+                    let _ = db.set_pref("timezone_offset_min", &val);
+                }
+                self.refresh_stats();
+                Task::none()
+            }
+            Message::ToggleCardPreview => {
+                self.card_preview_open = !self.card_preview_open;
+                if self.card_preview_open {
+                    self.rebuild_card_preview();
+                } else {
+                    self.card_preview_handle = None;
+                }
+                Task::none()
+            }
+            Message::SetCardFormat(fmt) => {
+                self.card_format = fmt;
+                self.rebuild_card_preview();
+                Task::none()
+            }
+            Message::ToggleCardTopN => {
+                self.card_top_n = if self.card_top_n == 5 { 3 } else { 5 };
+                self.rebuild_card_preview();
+                Task::none()
+            }
+            Message::CycleCardBackdrop => {
+                self.card_backdrop = self.card_backdrop.next();
+                self.rebuild_card_preview();
+                Task::none()
+            }
+            Message::ToggleCardShowId => {
+                self.card_show_id = !self.card_show_id;
+                self.rebuild_card_preview();
+                Task::none()
+            }
+            Message::ToggleCardShowData => {
+                self.card_show_data = !self.card_show_data;
+                self.rebuild_card_preview();
+                Task::none()
+            }
+            Message::SaveWrappedPreview => {
+                let fmt = self.card_format;
+                let opts = self.wrapped_options(fmt);
+                let img = crate::share_card::render_wrapped_png(
+                    &opts,
+                    self.stats_period_label(),
+                    self.stats_total_ms,
+                    self.stats_streak_days,
+                    &self.user_hash_id,
+                    &self.stats_items,
+                );
+                match crate::share_card::save_card_png(&img, &format!("wrapped_{}", fmt.slug())) {
+                    Ok(p) => {
+                        self.status_message = Some(format!("Saved share card: {}", p.display()));
+                    }
+                    Err(e) => self.status_message = Some(e),
+                }
                 Task::none()
             }
             Message::OpenPlaylistPicker(track) => {
@@ -1602,15 +1778,10 @@ impl SonoraApp {
                 Task::none()
             }
             Message::ExportWrappedCard(fmt) => {
-                let label = match self.stats_period {
-                    StatsPeriod::Today => "Today",
-                    StatsPeriod::Week => "This Week",
-                    StatsPeriod::Month => "This Month",
-                    StatsPeriod::AllTime => "All Time",
-                };
+                let opts = self.wrapped_options(fmt);
                 let img = crate::share_card::render_wrapped_png(
-                    fmt,
-                    label,
+                    &opts,
+                    self.stats_period_label(),
                     self.stats_total_ms,
                     self.stats_streak_days,
                     &self.user_hash_id,
@@ -1678,6 +1849,7 @@ impl SonoraApp {
                     self.duration_ms = snap.duration_ms;
                 }
                 if self.is_playing {
+                    self.eq_anim_phase = self.eq_anim_phase.wrapping_add(1);
                     self.session_accum_ms += 250;
                     if self.duration_ms > 10_000 && self.position_ms >= (self.duration_ms * 7) / 10 {
                         let cur_id = self.queue.current().map(|t| t.id.clone());
@@ -2112,12 +2284,65 @@ impl SonoraApp {
             StatsSourceFilter::Local => Some(TrackSource::Local),
         };
         if let Ok(db) = self.db.lock() {
-            let (total, streak, items) = db.list_stats(self.stats_period, src).unwrap_or_default();
+            let (total, streak, items) = db
+                .list_stats(self.stats_period, src, self.timezone_offset_min)
+                .unwrap_or_default();
             self.stats_total_ms = total;
             self.stats_streak_days = streak;
             self.stats_items = items;
             self.stats_top_artists = db.top_artists_stats(self.stats_period, src);
         }
+        if self.card_preview_open {
+            self.rebuild_card_preview();
+        }
+    }
+
+    pub fn timezone_label(&self) -> &'static str {
+        match self.timezone_offset_min {
+            None => "Local",
+            Some(420) => "WIB (+7)",
+            Some(480) => "WITA (+8)",
+            Some(540) => "WIT (+9)",
+            Some(0) => "UTC",
+            Some(-300) => "US-E (-5)",
+            Some(-480) => "US-W (-8)",
+            Some(_) => "Custom",
+        }
+    }
+
+    fn stats_period_label(&self) -> &'static str {
+        match self.stats_period {
+            StatsPeriod::Today => "Today",
+            StatsPeriod::Week => "This Week",
+            StatsPeriod::Month => "This Month",
+            StatsPeriod::AllTime => "All Time",
+        }
+    }
+
+    fn wrapped_options(&self, format: crate::share_card::CardFormat) -> crate::share_card::WrappedOptions {
+        crate::share_card::WrappedOptions {
+            format,
+            top_n: self.card_top_n,
+            backdrop: self.card_backdrop,
+            show_user_id: self.card_show_id,
+            show_data_usage_mb: self
+                .card_show_data
+                .then_some((self.data_usage_bytes as f64) / (1024.0 * 1024.0)),
+        }
+    }
+
+    fn rebuild_card_preview(&mut self) {
+        let opts = self.wrapped_options(self.card_format);
+        let img = crate::share_card::render_wrapped_png(
+            &opts,
+            self.stats_period_label(),
+            self.stats_total_ms,
+            self.stats_streak_days,
+            &self.user_hash_id,
+            &self.stats_items,
+        );
+        let (w, h, rgba) = crate::share_card::preview_rgba(&img, 300);
+        self.card_preview_handle = Some(ImageHandle::from_rgba(w, h, rgba));
     }
 
     fn queue_visible_artworks(&mut self) -> Task<Message> {

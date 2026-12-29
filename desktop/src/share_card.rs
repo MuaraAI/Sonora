@@ -38,17 +38,67 @@ impl CardFormat {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CardBackdrop {
+    #[default]
+    Rings,
+    Bars,
+    Diagonal,
+    Dots,
+}
+
+impl CardBackdrop {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Rings => Self::Bars,
+            Self::Bars => Self::Diagonal,
+            Self::Diagonal => Self::Dots,
+            Self::Dots => Self::Rings,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rings => "Rings",
+            Self::Bars => "Bars",
+            Self::Diagonal => "Diagonal",
+            Self::Dots => "Dots",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WrappedOptions {
+    pub format: CardFormat,
+    pub top_n: usize,
+    pub backdrop: CardBackdrop,
+    pub show_user_id: bool,
+    pub show_data_usage_mb: Option<f64>,
+}
+
+impl Default for WrappedOptions {
+    fn default() -> Self {
+        Self {
+            format: CardFormat::Story9x16,
+            top_n: 5,
+            backdrop: CardBackdrop::Rings,
+            show_user_id: true,
+            show_data_usage_mb: None,
+        }
+    }
+}
+
 pub fn render_wrapped_png(
-    format: CardFormat,
+    opts: &WrappedOptions,
     period_label: &str,
     total_ms: u64,
     streak_days: u64,
     user_id: &str,
     items: &[ListeningStat],
 ) -> RgbaImage {
-    let (w, h) = format.dimensions();
+    let (w, h) = opts.format.dimensions();
     let mut img = RgbaImage::from_pixel(w, h, Rgba(BG));
-    draw_acoustic_rings(&mut img);
+    draw_backdrop(&mut img, opts.backdrop);
 
     let bold = FontRef::try_from_slice(FONT_DISPLAY_BOLD).expect("bold font");
     let body = FontRef::try_from_slice(FONT_BODY).expect("body font");
@@ -77,15 +127,11 @@ pub fn render_wrapped_png(
         pad + 236,
         TEXT,
     );
-    draw_text(
-        &mut img,
-        &body,
-        28.0,
-        &format!("Active listening · {streak_days} day streak"),
-        pad,
-        pad + 286,
-        MUTED,
-    );
+    let subtitle = match opts.show_data_usage_mb {
+        Some(mb) => format!("Active listening · {streak_days}d streak · {mb:.1} MB"),
+        None => format!("Active listening · {streak_days} day streak"),
+    };
+    draw_text(&mut img, &body, 28.0, &subtitle, pad, pad + 286, MUTED);
 
     let list_top = pad + 350;
     let row_h = if h >= 1900 {
@@ -95,7 +141,7 @@ pub fn render_wrapped_png(
     } else {
         96
     };
-    let take_n = if h >= 1350 { 5 } else { 3 };
+    let take_n = opts.top_n.clamp(1, 5);
     for (idx, item) in items.iter().take(take_n).enumerate() {
         let y = list_top + (idx as i32) * row_h;
         draw_rounded_rect(
@@ -145,7 +191,8 @@ pub fn render_wrapped_png(
         );
     }
 
-    draw_footer(&mut img, &mono, w, h, pad, user_id);
+    let foot_user = if opts.show_user_id { user_id } else { "" };
+    draw_footer(&mut img, &mono, w, h, pad, foot_user);
     img
 }
 
@@ -184,6 +231,18 @@ pub fn render_lyric_png(quote: &str, title: &str, artist: &str, user_id: &str) -
     img
 }
 
+pub fn preview_rgba(img: &RgbaImage, max_w: u32) -> (u32, u32, Vec<u8>) {
+    let (w, h) = img.dimensions();
+    if w <= max_w {
+        return (w, h, img.clone().into_raw());
+    }
+    let new_w = max_w.max(1);
+    let new_h = ((h as f32) * (new_w as f32 / w as f32)).round().max(1.0) as u32;
+    let resized =
+        image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
+    (new_w, new_h, resized.into_raw())
+}
+
 pub fn save_card_png(img: &RgbaImage, prefix: &str) -> Result<PathBuf, String> {
     let dir = dirs::picture_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(std::env::temp_dir))
@@ -197,15 +256,12 @@ pub fn save_card_png(img: &RgbaImage, prefix: &str) -> Result<PathBuf, String> {
 
 fn draw_footer(img: &mut RgbaImage, mono: &FontRef<'_>, w: u32, h: u32, pad: i32, user_id: &str) {
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
-    draw_text(
-        img,
-        mono,
-        22.0,
-        &format!("{date} · {user_id}"),
-        pad,
-        h as i32 - pad - 18,
-        MUTED,
-    );
+    let label = if user_id.is_empty() {
+        date
+    } else {
+        format!("{date} · {user_id}")
+    };
+    draw_text(img, mono, 22.0, &label, pad, h as i32 - pad - 18, MUTED);
     let qr_size = 156u32;
     let qr_x = w - pad as u32 - qr_size;
     let qr_y = h - pad as u32 - qr_size - 28;
@@ -219,6 +275,40 @@ fn draw_footer(img: &mut RgbaImage, mono: &FontRef<'_>, w: u32, h: u32, pad: i32
         h as i32 - pad - 2,
         MUTED,
     );
+}
+
+fn draw_backdrop(img: &mut RgbaImage, backdrop: CardBackdrop) {
+    let (w, h) = img.dimensions();
+    match backdrop {
+        CardBackdrop::Rings => draw_acoustic_rings(img),
+        CardBackdrop::Bars => {
+            let count = 18u32;
+            let gap = w / count;
+            for i in 0..count {
+                let bh = 180 + ((i * 97) % 420);
+                let x = i * gap + gap / 4;
+                let bw = (gap / 3).max(8);
+                draw_rounded_rect(img, x, 0, bw, bh.min(h), bw / 2, [0x2D, 0xC4, 0x9A, 18]);
+            }
+        }
+        CardBackdrop::Diagonal => {
+            for y in (0..h).step_by(2) {
+                for x in (0..w).step_by(2) {
+                    if ((x + y) % 90) < 3 {
+                        blend_pixel(img, x, y, [0x2D, 0xC4, 0x9A, 20]);
+                    }
+                }
+            }
+        }
+        CardBackdrop::Dots => {
+            let step = 48u32;
+            for y in (24..h).step_by(step as usize) {
+                for x in (24..w).step_by(step as usize) {
+                    draw_rounded_rect(img, x, y, 5, 5, 2, [0x2D, 0xC4, 0x9A, 24]);
+                }
+            }
+        }
+    }
 }
 
 fn draw_acoustic_rings(img: &mut RgbaImage) {
@@ -418,8 +508,30 @@ mod tests {
             total_ms: 840_000,
             play_count: 3,
         }];
-        let wrapped = render_wrapped_png(CardFormat::Story9x16, "This Week", 840_000, 4, "SNR-TEST", &items);
+        let wrapped = render_wrapped_png(
+            &WrappedOptions::default(),
+            "This Week",
+            840_000,
+            4,
+            "SNR-TEST",
+            &items,
+        );
         assert_eq!(wrapped.dimensions(), (1080, 1920));
+        let bars = render_wrapped_png(
+            &WrappedOptions {
+                format: CardFormat::Square1x1,
+                top_n: 3,
+                backdrop: CardBackdrop::Bars,
+                show_user_id: false,
+                show_data_usage_mb: Some(12.4),
+            },
+            "All Time",
+            840_000,
+            4,
+            "SNR-TEST",
+            &items,
+        );
+        assert_eq!(bars.dimensions(), (1080, 1080));
         let lyric = render_lyric_png("Bawa aku kembali ke rumah", "Rumah Ke Rumah", "Hindia", "SNR-TEST");
         assert_eq!(lyric.dimensions(), (1080, 1350));
     }

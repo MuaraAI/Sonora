@@ -48,7 +48,12 @@ impl AudioEngine {
         thread::Builder::new()
             .name("sonora-audio".to_string())
             .spawn(move || {
-                let mut stream_handle = DeviceSinkBuilder::open_default_sink().ok();
+                let mut stream_handle = DeviceSinkBuilder::open_default_sink()
+                    .ok()
+                    .map(|mut h| {
+                        h.log_on_drop(false);
+                        h
+                    });
                 if stream_handle.is_none() {
                     if let Ok(mut s) = snap_bg.lock() {
                         s.error = Some("No audio output device found".to_string());
@@ -69,7 +74,12 @@ impl AudioEngine {
                         Ok(AudioCmd::PlayFile { path, start_ms, speed }) => {
                             let speed = speed.clamp(0.5, 2.5);
                             if stream_handle.is_none() {
-                                stream_handle = DeviceSinkBuilder::open_default_sink().ok();
+                                stream_handle = DeviceSinkBuilder::open_default_sink()
+                                    .ok()
+                                    .map(|mut h| {
+                                        h.log_on_drop(false);
+                                        h
+                                    });
                             }
                             let Some(handle) = stream_handle.as_ref() else {
                                 if let Ok(mut s) = snap_bg.lock() {
