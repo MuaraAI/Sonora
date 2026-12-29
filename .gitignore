@@ -28,6 +28,19 @@ captures/
 .externalNativeBuild/
 android/app/src/main/jniLibs/
 
+# Rust / Desktop
+desktop/target/
+desktop/dist/
+dist/
+target/
+*.db
+*.db-wal
+*.db-shm
+*.part
+*.sonora
+.DS_Store
+Thumbs.db
+
 # Secrets & local runtime data
 .env
 .env.*

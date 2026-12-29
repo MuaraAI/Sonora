@@ -42,6 +42,22 @@ Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 ## Unduh
 
+### Installer Desktop 1-Baris (v0.0.22+)
+
+```bash
+# Linux (x86_64) / macOS (arm64)
+curl -fsSL https://raw.githubusercontent.com/MuaraAI/Sonora/main/install.sh | sh
+```
+
+```powershell
+# Windows (x86_64, PowerShell)
+irm https://raw.githubusercontent.com/MuaraAI/Sonora/main/install.ps1 | iex
+```
+
+*(Tersedia juga lewat redirect Vercel: `https://sonora.muaraai.com/install.sh` dan `https://sonora.muaraai.com/install.ps1`.)*
+
+### APK Android
+
 - **Website:** [sonora.muaraai.com/download](https://sonora.muaraai.com/download)
 - **APK Terbaru (GitHub Releases):** [github.com/MuaraAI/Sonora/releases/latest](https://github.com/MuaraAI/Sonora/releases/latest)
   - Pilih `app-arm64-v8a-release.apk` untuk HP Android modern (`Android 8.0+ / API 26`).

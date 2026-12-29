@@ -42,6 +42,22 @@ Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
 ## Download
 
+### Desktop One-Line Installer (v0.0.22+)
+
+```bash
+# Linux (x86_64) / macOS (arm64)
+curl -fsSL https://raw.githubusercontent.com/MuaraAI/Sonora/main/install.sh | sh
+```
+
+```powershell
+# Windows (x86_64, PowerShell)
+irm https://raw.githubusercontent.com/MuaraAI/Sonora/main/install.ps1 | iex
+```
+
+*(Also available via Vercel redirect: `https://sonora.muaraai.com/install.sh` and `https://sonora.muaraai.com/install.ps1`.)*
+
+### Android APK
+
 - **Landing page:** [sonora.muaraai.com/download](https://sonora.muaraai.com/download)
 - **Latest APK (GitHub Releases):** [github.com/MuaraAI/Sonora/releases/latest](https://github.com/MuaraAI/Sonora/releases/latest)
   - Choose `app-arm64-v8a-release.apk` for modern Android phones (`Android 8.0+ / API 26`).

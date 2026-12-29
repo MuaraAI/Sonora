@@ -2,6 +2,23 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.22] - Unreleased
+
+### Desktop (Windows · Linux · macOS)
+- **First Sonora Desktop release (`desktop/`, Rust + `iced 0.14`)**: lightweight native music player with zero Electron, WebView, Python, or FFmpeg and 100% Apache-2.0/MIT-compatible dependencies (`649` crates, zero GPLv3/AGPL).
+- **Full Android feature parity**: Spotify-inspired 3-panel UX with Android visual parity (Home shortcuts, 9 genre chips, Quick Picks, Artists, Discover; Search browse grid, local + YouTube dedup, suggestions; Library filters, grid/list, bulk select, metadata/cover editor; Playlists mosaic covers, pin up to 4, per-track repeat counts, Undo, batch offline downloads; Queue shuffle history & autoplay; sticky Now Playing with synced LRCLIB + YouTube `MPLYt_` lyrics; 5-band EQ with soft limiter; Stats with timezone, ISO week, YT/Local split bar, Top Artists & Share/Lyric Cards with QR; Encrypted v2 backup/restore; Local folder scanner; Dark/AMOLED/Light themes & EN/ID i18n).
+- **Playback & security hardening**: `VISIONOS` primary client with `hls_url` `#EXT-X-MAP` init segment fallback, strict HTTPS/video-ID allowlists, managed `file://` artwork checks, streaming size caps, and safe URL validation.
+- **Discord Rich Presence (default On)**: pure-Rust zero-dependency local IPC (`Listening` activity, toggleable in Settings → General, never leaks local `file://` paths).
+- **Memory & performance optimization**: eliminated `O(N²)` per-frame queue cloning (`QueueSource`), gated idle 250ms tick & Discord RPC updates, downscaled artwork cache (`320×320` max, real LRU, `spawn_blocking`, `image::Limits`), cached SVG icon handles, added 5 SQLite indexes + WAL tuning PRAGMAs + batched transactions, enabled `reqwest` `gzip`/`brotli` + single-flight `visitorData`, async `share_card` preview with `OnceLock<FontRef>` and polar ring rasterization, EQ flat bypass, `lto = true` + `panic = "abort"`, and async boot disk scans.
+- **Update & What's New notes**: reads GitHub Releases `body` in Settings update checks (zero extra API calls).
+- **Windows:** hides console window on release builds (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` for native pickers, Named Pipe Discord IPC.
+- **Linux:** Flatpak/Snap Discord IPC socket paths and Wayland support.
+- **macOS:** native build & packaging via CI matrix.
+
+### Android
+- **Notification & lockscreen cover fix (`SonoraApp.kt`, `SonoraPlaybackService.kt`)**: wired a `LetterboxCroppingBitmapLoader` into `MediaSession` so media notifications & lockscreen artwork reuse YouTube `4:3 → 16:9` dark letterbox cropping plus symmetric pure-black pillarbox cropping for `1:1` Topic covers.
+- **Search & Home bugfixes (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoized `searchLocal` Flow with `remember(searchQuery)`, ran `fetchSearchSuggestions` in parallel so slow suggestions never block live YouTube results, added `suppressSuggestions` so clicking a suggestion or submitting search keeps the dropdown closed, guarded startup `popularTracks` & artist avatar backfill (plus refresh) with `offlineMode`, kept the Home `Popular on YouTube` refresh/retry button visible when history is non-empty, and bumped to `v0.0.22` (`versionCode = 22`).
+
 ## [0.0.21] - 2026-12-29
 
 ### Fixed
