@@ -165,7 +165,12 @@ pub enum Message {
     RemoveSingleDownload(String),
     ClearSearchHistory,
     ResetDataUsage,
-    PrefetchNextDone(String, bool),
+    PrefetchNextDone,
+    CycleMinDurationSec,
+    PickProfileAvatar,
+    ProfileAvatarPicked(Option<String>),
+    PickTrackCover,
+    TrackCoverPicked(Option<String>),
     MovePlaylistItem(i64, usize, usize),
     ChangePlaylistRepeat(i64, String, u8),
     PlayPlaylistEntry { index: usize, shuffle: bool },
@@ -243,8 +248,10 @@ pub struct SonoraApp {
     pub local_folders: Vec<String>,
     pub folder_input: String,
     pub min_size_kb: u64,
+    pub min_duration_sec: u64,
     pub excluded_folders: Vec<String>,
     pub exclude_input: String,
+    pub profile_avatar_uri: Option<String>,
     pub cache_bytes: u64,
     pub downloads_bytes: u64,
     pub eq: EqSettings,
@@ -344,8 +351,10 @@ impl SonoraApp {
             local_folders: prefs.local_folders,
             folder_input: String::new(),
             min_size_kb: prefs.min_size_kb,
+            min_duration_sec: prefs.min_duration_sec,
             excluded_folders: prefs.excluded_folders,
             exclude_input: String::new(),
+            profile_avatar_uri: prefs.profile_avatar_uri,
             cache_bytes,
             downloads_bytes,
             eq: prefs.eq,
@@ -1131,7 +1140,73 @@ impl SonoraApp {
                 self.status_message = Some("Data usage counter reset".to_string());
                 Task::none()
             }
-            Message::PrefetchNextDone(_, _) => Task::none(),
+            Message::PrefetchNextDone => Task::none(),
+            Message::CycleMinDurationSec => {
+                self.min_duration_sec = match self.min_duration_sec {
+                    0 => 30,
+                    30 => 60,
+                    60 => 120,
+                    _ => 0,
+                };
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("min_duration_sec", &self.min_duration_sec.to_string());
+                }
+                self.trigger_scan()
+            }
+            Message::PickProfileAvatar => Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(scanner::pick_image_native)
+                        .await
+                        .ok()
+                        .flatten()
+                },
+                Message::ProfileAvatarPicked,
+            ),
+            Message::ProfileAvatarPicked(Some(src)) => {
+                match scanner::save_square_image(&src, "profile_avatar") {
+                    Ok(uri) => {
+                        if let Ok(db) = self.db.lock() {
+                            let _ = db.set_pref("profile_avatar_uri", &uri);
+                        }
+                        self.profile_avatar_uri = Some(uri.clone());
+                        self.artwork_cache.remove(&uri);
+                        self.status_message = Some("Profile avatar updated".to_string());
+                        return self.queue_visible_artworks();
+                    }
+                    Err(e) => self.status_message = Some(e),
+                }
+                Task::none()
+            }
+            Message::ProfileAvatarPicked(None) => Task::none(),
+            Message::PickTrackCover => Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(scanner::pick_image_native)
+                        .await
+                        .ok()
+                        .flatten()
+                },
+                Message::TrackCoverPicked,
+            ),
+            Message::TrackCoverPicked(Some(src)) => {
+                if let Some(tid) = self.edit_track_id.clone() {
+                    let key = format!("cover_{}", tid.replace(':', "_"));
+                    match scanner::save_square_image(&src, &key) {
+                        Ok(uri) => {
+                            if let Ok(db) = self.db.lock() {
+                                let _ = db.update_track_artwork(&tid, &uri);
+                            }
+                            self.artwork_cache.remove(&uri);
+                            self.refresh_library();
+                            self.refresh_active_playlist();
+                            self.status_message = Some("Custom track cover saved".to_string());
+                            return self.queue_visible_artworks();
+                        }
+                        Err(e) => self.status_message = Some(e),
+                    }
+                }
+                Task::none()
+            }
+            Message::TrackCoverPicked(None) => Task::none(),
             Message::MovePlaylistItem(pid, from, to) => {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.move_playlist_track(pid, from, to);
@@ -1563,13 +1638,12 @@ impl SonoraApp {
                                         let cid = format!("{vid}|{}", q.as_str());
                                         return Task::perform(
                                             async move {
-                                                let ok = match youtube::extract_audio_excluding(&client, &vid, q, &[]).await {
+                                                let _ok = match youtube::extract_audio_excluding(&client, &vid, q, &[]).await {
                                                     Ok(st) => download_stream_cached(&client, &cid, &st.stream_url, &st.user_agent, &st.ext).await.is_ok(),
                                                     Err(_) => false,
                                                 };
-                                                (vid, ok)
                                             },
-                                            |(v, ok)| Message::PrefetchNextDone(v, ok),
+                                            |_| Message::PrefetchNextDone,
                                         );
                                     }
                                 }
@@ -1698,12 +1772,15 @@ impl SonoraApp {
     fn trigger_scan(&self) -> Task<Message> {
         let folders = self.local_folders.clone();
         let min_kb = self.min_size_kb;
+        let min_dur = self.min_duration_sec;
         let excluded = self.excluded_folders.clone();
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || scanner::scan_folders(&folders, min_kb, &excluded))
-                    .await
-                    .unwrap_or_default()
+                tokio::task::spawn_blocking(move || {
+                    scanner::scan_folders(&folders, min_kb, min_dur, &excluded)
+                })
+                .await
+                .unwrap_or_default()
             },
             Message::ScanFinished,
         )
@@ -1994,11 +2071,12 @@ impl SonoraApp {
         let mut urls = Vec::new();
         let push_opt = |u: &Option<String>, list: &mut Vec<String>| {
             if let Some(s) = u.as_deref() {
-                if s.starts_with("https://") {
+                if s.starts_with("https://") || s.starts_with("file://") {
                     list.push(s.to_string());
                 }
             }
         };
+        push_opt(&self.profile_avatar_uri, &mut urls);
         if let Some(cur) = self.queue.current() {
             push_opt(&cur.artwork_uri, &mut urls);
         }

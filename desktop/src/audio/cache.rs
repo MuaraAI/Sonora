@@ -400,12 +400,20 @@ fn evict_lru_if_needed(dir: &Path) {
     }
 }
 
-/// Fetches a cover image, crops 4:3 YouTube letterbox bars to 16:9,
-/// and returns RGBA pixels ready for `iced::widget::image::Handle::from_rgba`.
+/// Fetches a cover image (supports both `https://` and managed local `file://`),
+/// crops 4:3 YouTube letterbox bars to 16:9, and returns RGBA pixels.
 pub async fn fetch_artwork_rgba(
     client: &reqwest::Client,
     url: &str,
 ) -> Option<(u32, u32, Vec<u8>)> {
+    if let Some(raw_path) = url.strip_prefix("file://") {
+        let p = Path::new(raw_path);
+        let bytes = std::fs::read(p).ok()?;
+        let decoded = image::load_from_memory(&bytes).ok()?;
+        let rgba = decoded.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        return Some((w, h, rgba.into_raw()));
+    }
     if !url.starts_with("https://") {
         return None;
     }

@@ -22,7 +22,9 @@ pub struct AppPrefs {
     pub offline_mode: bool,
     pub local_folders: Vec<String>,
     pub min_size_kb: u64,
+    pub min_duration_sec: u64,
     pub excluded_folders: Vec<String>,
+    pub profile_avatar_uri: Option<String>,
     pub eq: EqSettings,
     pub search_history: Vec<String>,
     pub pinned_playlist_ids: Vec<i64>,
@@ -171,6 +173,11 @@ impl Database {
             .get_pref("min_size_kb")
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(100);
+        let min_duration_sec = self
+            .get_pref("min_duration_sec")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(60);
+        let profile_avatar_uri = self.get_pref("profile_avatar_uri").filter(|s| !s.is_empty());
         let excluded_folders = self
             .get_pref("excluded_folders")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
@@ -211,7 +218,9 @@ impl Database {
             offline_mode,
             local_folders,
             min_size_kb,
+            min_duration_sec,
             excluded_folders,
+            profile_avatar_uri,
             eq,
             search_history,
             pinned_playlist_ids,
@@ -373,6 +382,14 @@ impl Database {
                 track.liked_at,
                 now
             ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_track_artwork(&self, track_id: &str, artwork_uri: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET artwork_uri = ?1 WHERE id = ?2",
+            params![artwork_uri, track_id],
         )?;
         Ok(())
     }

@@ -1186,12 +1186,18 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
         column![
             setting_row(
                 s.profile_name,
-                text_input("Sonora User", &app.profile_name)
-                    .on_input(Message::ProfileNameInput)
-                    .padding([6, 12])
-                    .size(13)
-                    .width(180)
-                    .into(),
+                row![
+                    render_artwork(app, app.profile_avatar_uri.as_deref(), 32.0, 16.0, p),
+                    ghost_btn("Avatar", p, Message::PickProfileAvatar),
+                    text_input("Sonora User", &app.profile_name)
+                        .on_input(Message::ProfileNameInput)
+                        .padding([6, 12])
+                        .size(13)
+                        .width(150),
+                ]
+                .spacing(8)
+                .align_y(Vertical::Center)
+                .into(),
                 p
             ),
             setting_row(
@@ -1312,6 +1318,23 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
             ghost_btn(s.rescan, p, Message::RescanFolders),
         ]
         .spacing(8),
+        setting_row(
+            "Skip tracks shorter than",
+            ghost_btn(
+                if app.min_duration_sec == 0 {
+                    "Off"
+                } else if app.min_duration_sec == 30 {
+                    "30s"
+                } else if app.min_duration_sec == 60 {
+                    "60s"
+                } else {
+                    "120s"
+                },
+                p,
+                Message::CycleMinDurationSec
+            ),
+            p
+        ),
         setting_row(
             "Skip files smaller than",
             ghost_btn(
@@ -1999,6 +2022,7 @@ fn render_edit_track_card<'a>(app: &'a SonoraApp, p: Palette) -> Element<'a, Mes
             styled_input("Album (optional)", &app.edit_album, p, Message::EditAlbumInput, Message::SaveEditTrack),
             row![
                 accent_btn("Save", p, Message::SaveEditTrack),
+                ghost_btn("Pick cover…", p, Message::PickTrackCover),
                 ghost_btn("Cancel", p, Message::OpenEditTrack(None)),
             ]
             .spacing(8),
