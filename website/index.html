@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sonora | Lightweight Native Android Music Player</title>
-  <meta name="description" content="Open-source Android music player by MuaraAI. Stream YouTube, save offline without FFmpeg, play local folders, and export offline Wrapped stats cards." />
-  <meta property="og:title" content="Sonora | Lightweight Native Android Music Player" />
-  <meta property="og:description" content="Stream YouTube, save offline as native .m4a/.opus, sync lyrics, play local audio, and export Wrapped stats in one ~3.6 MB Android app." />
+  <title>Sonora | Lightweight Native Android &amp; Desktop Music Player</title>
+  <meta name="description" content="Open-source Android &amp; Desktop music player by MuaraAI. Stream YouTube, save offline without FFmpeg, play local folders, and export offline Wrapped stats cards." />
+  <meta property="og:title" content="Sonora | Lightweight Native Android &amp; Desktop Music Player" />
+  <meta property="og:description" content="Stream YouTube, save offline as native .m4a/.opus, sync lyrics, and play local audio across Android, Windows, Linux, and macOS — no Electron, no Python, no FFmpeg." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://sonora.muaraai.com" />
   <meta property="og:image" content="https://sonora.muaraai.com/assets/og-image.png?v=2" />
@@ -14,8 +14,8 @@
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Sonora | Lightweight Native Android Music Player" />
-  <meta name="twitter:description" content="Stream YouTube, save offline as native .m4a/.opus, sync lyrics, play local audio, and export Wrapped stats in one ~3.6 MB Android app." />
+  <meta name="twitter:title" content="Sonora | Lightweight Native Android &amp; Desktop Music Player" />
+  <meta name="twitter:description" content="Stream YouTube, save offline as native .m4a/.opus, sync lyrics, and play local audio across Android, Windows, Linux, and macOS — no Electron, no Python, no FFmpeg." />
   <meta name="twitter:image" content="https://sonora.muaraai.com/assets/og-image.png?v=2" />
   <meta name="theme-color" content="#0F1115" />
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
@@ -43,14 +43,14 @@
         <div class="hero-copy">
           <div class="pill">
             <span class="dot"></span>
-            <span id="versionBadge">Android · v0.0.21 · Apache-2.0</span>
+            <span id="versionBadge">Android · Desktop · v0.0.21 · Apache-2.0</span>
           </div>
           <h1 data-i18n="heroTitle">Music without the bloat.</h1>
           <p class="lead" data-i18n="heroSubtitle">
-            Lightweight native Android music player by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local MP3 folders in one calm interface.
+            Lightweight native music player for Android and Desktop (Windows, Linux, macOS) by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local folders in one calm interface.
           </p>
           <div class="cta-row">
-            <a id="heroDownloadBtn" class="btn btn-primary" href="#download" data-i18n="ctaDownload">Download APK</a>
+            <a id="heroDownloadBtn" class="btn btn-primary" href="#download" data-i18n="ctaDownload">Download Sonora</a>
             <a class="btn btn-secondary star-btn" href="https://github.com/MuaraAI/Sonora" target="_blank" rel="noopener noreferrer">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 2l2.92 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.08-1.01L12 2z"/>
@@ -62,7 +62,9 @@
           <div class="hero-meta">
             <span>~3.6 MB arm64 APK</span>
             <span>·</span>
-            <span data-i18n="metaNoBloat">No Python · No WebView · No FFmpeg</span>
+            <span data-i18n="metaDesktop">~31 MB Rust + iced Desktop</span>
+            <span>·</span>
+            <span data-i18n="metaNoBloat">No Electron · No Python · No FFmpeg</span>
           </div>
         </div>
 
@@ -79,7 +81,7 @@
           </div>
           <div class="player-info">
             <div class="track-title">Your library, unified</div>
-            <div class="track-sub">YouTube · Offline · Local Audio</div>
+            <div class="track-sub">Android · Windows · Linux · macOS</div>
           </div>
           <div class="progress-wrap">
             <div class="progress-buffer"></div>
@@ -97,13 +99,13 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="featuresTitle">Built for everyday listening</h2>
-          <p data-i18n="featuresSub">Fast on low-end phones, respectful of your storage and data plan.</p>
+          <p data-i18n="featuresSub">Fast on low-end phones and everyday laptops, respectful of your storage and RAM.</p>
         </div>
 
         <div class="grid">
           <article class="card">
             <h3 data-i18n="f1Title">Unified Library</h3>
-            <p data-i18n="f1Body">Combine YouTube streams, offline downloads, MediaStore, and custom SAF local folders with smart duration and file-size filters.</p>
+            <p data-i18n="f1Body">Combine YouTube streams, offline downloads, MediaStore / SAF on Android, and local folders on Desktop with smart duration and file-size filters.</p>
           </article>
           <article class="card">
             <h3 data-i18n="f2Title">Native Offline Downloads</h3>
@@ -114,16 +116,16 @@
             <p data-i18n="f3Body">LRU caching with a buffered seek bar, next-track prefetch at 70% progress, and audio quality selection (64 / 128 / Best).</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f4Title">Lyrics & Quote Cards</h3>
+            <h3 data-i18n="f4Title">Lyrics &amp; Quote Cards</h3>
             <p data-i18n="f4Body">Fetch synced or plain lyrics from LRCLIB, tap any line to seek, and export shareable 4:5 Lyric Quote Cards offline.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f5Title">Wrapped Stats & Timezones</h3>
+            <h3 data-i18n="f5Title">Wrapped Stats &amp; Timezones</h3>
             <p data-i18n="f5Body">Track listening time, streaks, and play counts in your exact timezone (WIB, WITA, WIT, MYT, SGT, JST, US, UTC) with 9:16, 4:5, and 1:1 PNG cards.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f6Title">Playlists & Customization</h3>
-            <p data-i18n="f6Body">Auto-mosaic 2x2 playlist covers, long-press multi-select, custom 1:1 track covers, Light/Dark themes, and EN/ID language switching.</p>
+            <h3 data-i18n="f6Title">Playlists &amp; Desktop Parity</h3>
+            <p data-i18n="f6Body">Auto-mosaic 2x2 playlist covers, 5-band EQ, Light/Dark themes, EN/ID switching, and optional Discord Rich Presence IPC on Desktop.</p>
           </article>
         </div>
       </div>
@@ -133,20 +135,24 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="benchTitle">Measured footprint</h2>
-          <p data-i18n="benchSub">Tested directly on a budget Realme RMX2195 running Sonora v0.0.15.</p>
+          <p data-i18n="benchSub">Measured on a budget Realme RMX2195 (Android v0.0.15) and Linux x86_64 (Desktop v0.0.22 dev).</p>
         </div>
         <div class="bench-grid">
           <div class="bench-card">
             <div class="bench-val mono">3.63 MB</div>
-            <div class="bench-lbl" data-i18n="benchApk">arm64-v8a APK size</div>
+            <div class="bench-lbl" data-i18n="benchApk">Android arm64 APK size</div>
           </div>
           <div class="bench-card">
             <div class="bench-val mono">~77.1 MB</div>
-            <div class="bench-lbl" data-i18n="benchRam">RAM usage (TOTAL PSS)</div>
+            <div class="bench-lbl" data-i18n="benchRam">Android RAM (TOTAL PSS)</div>
           </div>
           <div class="bench-card">
-            <div class="bench-val mono">1.11 s</div>
-            <div class="bench-lbl" data-i18n="benchStartup">Cold startup (steady-state)</div>
+            <div class="bench-val mono">~31 MB</div>
+            <div class="bench-lbl" data-i18n="benchDeskBin">Desktop binary (Rust + iced)</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-val mono">~86.5 MB</div>
+            <div class="bench-lbl" data-i18n="benchDeskRam">Desktop RAM (PSS, ~35 MB heap)</div>
           </div>
         </div>
       </div>
@@ -156,51 +162,107 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="shotsTitle">Inside Sonora</h2>
-          <p data-i18n="shotsSub">Captured on a real Android device running v0.0.10 (3.58 MB APK, ~79 MB RAM).</p>
+          <p data-i18n="shotsSub">Desktop captured on Linux (v0.0.22); mobile captured on a real Android device (v0.0.10).</p>
         </div>
+
+        <figure class="desktop-shot">
+          <img src="assets/screenshots/desktop_01_home.png" alt="Sonora Desktop Home screen on Linux" loading="lazy" />
+          <figcaption data-i18n="shotDesktopCap">Sonora Desktop · Home (Linux, Rust + iced)</figcaption>
+        </figure>
+
         <div class="shots-row">
-          <figure class="shot"><img src="assets/screenshots/01_home.png" alt="Sonora Home screen" loading="lazy" /><figcaption>Home</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/02_now_playing.png" alt="Sonora Now Playing" loading="lazy" /><figcaption>Now Playing</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/04_lyrics_view.png" alt="Sonora Synced Lyrics" loading="lazy" /><figcaption>Lyrics</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/05_library.png" alt="Sonora Library" loading="lazy" /><figcaption>Library</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/06_search.png" alt="Sonora Search" loading="lazy" /><figcaption>Search</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/07_search_results.png" alt="Sonora Search results" loading="lazy" /><figcaption>Results</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/08_stats.png" alt="Sonora Listening Stats" loading="lazy" /><figcaption>Stats</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/09_share_card.png" alt="Sonora Share Card preview" loading="lazy" /><figcaption>Share Card</figcaption></figure>
-          <figure class="shot"><img src="assets/screenshots/10_settings.png" alt="Sonora Settings" loading="lazy" /><figcaption>Settings</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/01_home.png" alt="Sonora Android Home screen" loading="lazy" /><figcaption>Home</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/02_now_playing.png" alt="Sonora Android Now Playing" loading="lazy" /><figcaption>Now Playing</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/04_lyrics_view.png" alt="Sonora Android Synced Lyrics" loading="lazy" /><figcaption>Lyrics</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/05_library.png" alt="Sonora Android Library" loading="lazy" /><figcaption>Library</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/06_search.png" alt="Sonora Android Search" loading="lazy" /><figcaption>Search</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/07_search_results.png" alt="Sonora Android Search results" loading="lazy" /><figcaption>Results</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/08_stats.png" alt="Sonora Android Listening Stats" loading="lazy" /><figcaption>Stats</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/09_share_card.png" alt="Sonora Android Share Card preview" loading="lazy" /><figcaption>Share Card</figcaption></figure>
+          <figure class="shot"><img src="assets/screenshots/10_settings.png" alt="Sonora Android Settings" loading="lazy" /><figcaption>Settings</figcaption></figure>
         </div>
       </div>
     </section>
 
     <section id="download" class="section section-alt">
-      <div class="container download-box">
-        <div>
-          <h2 data-i18n="downloadTitle">Download Sonora for Android</h2>
-          <p id="releaseSummary" class="muted" data-i18n="downloadSub">Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.</p>
-          <div class="cta-row">
-            <a id="apkArm64" class="btn btn-primary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span id="arm64Label" data-i18n="dlArm64">Download arm64-v8a</span>
-            </a>
-            <a id="apkX86" class="btn btn-secondary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span id="x86Label">x86_64 (Emulator)</span>
-            </a>
-          </div>
-          <p class="small muted">
-            <a id="releaseNotesLink" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes">View release notes & SHA256SUMS.txt on GitHub</a>
-            <span id="releaseDownloads" class="mono" hidden></span>
-          </p>
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="downloadTitle">Download Sonora</h2>
+          <p id="releaseSummary" class="muted" data-i18n="downloadSub">Native builds for Android and Desktop with SHA-256 checksums on every GitHub release.</p>
         </div>
 
-        <div id="security" class="verify-card">
-          <h3 data-i18n="verifyTitle">Security & Verification</h3>
+        <div class="dl-grid">
+          <div class="dl-card">
+            <div class="dl-head">
+              <h3>Android</h3>
+              <span class="dl-tag mono">APK · API 26+</span>
+            </div>
+            <p class="muted" data-i18n="dlAndroidSub">Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.</p>
+            <div class="cta-row">
+              <a id="apkArm64" class="btn btn-primary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
+                <span id="arm64Label" data-i18n="dlArm64">Download arm64-v8a</span>
+              </a>
+              <a id="apkX86" class="btn btn-secondary" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer">
+                <span id="x86Label">x86_64 (Emulator)</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-card">
+            <div class="dl-head">
+              <h3>Desktop</h3>
+              <span class="dl-tag mono">Win · Linux · macOS</span>
+            </div>
+            <p id="desktopReleaseNote" class="muted" data-i18n="dlDesktopSub">Pure Rust + iced native binaries — zero Electron, WebView, Python, or FFmpeg.</p>
+            <div class="os-links">
+              <a id="deskWinExe" class="btn btn-primary btn-sm" href="https://github.com/MuaraAI/Sonora/releases" target="_blank" rel="noopener noreferrer">
+                <span id="winExeLabel">Windows (.exe)</span>
+              </a>
+              <a id="deskWinZip" class="btn btn-secondary btn-sm" href="https://github.com/MuaraAI/Sonora/releases" target="_blank" rel="noopener noreferrer">
+                <span id="winZipLabel">Windows (.zip)</span>
+              </a>
+              <a id="deskLinuxDeb" class="btn btn-secondary btn-sm" href="https://github.com/MuaraAI/Sonora/releases" target="_blank" rel="noopener noreferrer">
+                <span id="linuxDebLabel">Linux (.deb)</span>
+              </a>
+              <a id="deskLinuxTar" class="btn btn-secondary btn-sm" href="https://github.com/MuaraAI/Sonora/releases" target="_blank" rel="noopener noreferrer">
+                <span id="linuxTarLabel">Linux (.tar.gz)</span>
+              </a>
+              <a id="deskMacTar" class="btn btn-secondary btn-sm" href="https://github.com/MuaraAI/Sonora/releases" target="_blank" rel="noopener noreferrer">
+                <span id="macTarLabel">macOS (arm64)</span>
+              </a>
+            </div>
+
+            <div class="install-stack">
+              <span class="install-lbl mono" data-i18n="installUnix">One-line installer · Linux / macOS</span>
+              <div class="code-row">
+                <code id="installShCmd">curl -fsSL https://sonora.muaraai.com/install.sh | sh</code>
+                <button class="copy-btn" type="button" data-copy-target="installShCmd" aria-live="polite" data-i18n="copy">Copy</button>
+              </div>
+              <span class="install-lbl mono" data-i18n="installWin">One-line installer · Windows (PowerShell)</span>
+              <div class="code-row">
+                <code id="installPsCmd">irm https://sonora.muaraai.com/install.ps1 | iex</code>
+                <button class="copy-btn" type="button" data-copy-target="installPsCmd" aria-live="polite" data-i18n="copy">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="small muted dl-meta">
+          <a id="releaseNotesLink" href="https://github.com/MuaraAI/Sonora/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes">View release notes &amp; SHA256SUMS.txt on GitHub</a>
+          <span id="releaseDownloads" class="mono" hidden></span>
+        </p>
+
+        <div id="security" class="verify-card verify-wide">
+          <h3 data-i18n="verifyTitle">Security &amp; Verification</h3>
           <ul class="check-list">
             <li data-i18n="sec1">Encrypted .sonora backups (PBKDF2 210k + AES-256-GCM AAD).</li>
-            <li data-i18n="sec2">In-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.</li>
-            <li data-i18n="sec3">No trackers, no ads, and zero cloud accounts required.</li>
+            <li data-i18n="sec2">Android in-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.</li>
+            <li data-i18n="sec3">Desktop installers verify SHA-256 checksums (DESKTOP_SHA256SUMS.txt / MACOS_SHA256SUMS.txt).</li>
+            <li data-i18n="sec4">No trackers, no ads, and zero cloud accounts required.</li>
           </ul>
           <div class="code-row">
             <code id="verifyCmd">grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -</code>
-            <button id="copyCmd" class="copy-btn" type="button" aria-live="polite" data-i18n="copy">Copy</button>
+            <button id="copyCmd" class="copy-btn" type="button" data-copy-target="verifyCmd" aria-live="polite" data-i18n="copy">Copy</button>
           </div>
         </div>
       </div>
