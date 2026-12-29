@@ -1,4 +1,4 @@
-# Features Guide (0.0.16)
+# Features Guide (0.0.17)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
@@ -16,6 +16,9 @@
 
 - **Media3 ExoPlayer `MediaSessionService`** with background playback, monochrome Sonora notification icon (`ic_stat_sonora`), audio focus, becoming-noisy handling, thin `4dp` seek bar with `12dp` circular thumb, inline EN/ID status hint pill (Shuffle/Repeat/Speed/Sleep), and sleep timer (15m / 30m / 60m / End of song).
 - **YouTube streaming**: Song-first YouTube Music `WEB_REMIX` search (square HD `=w544-h544` covers, `LIVE` filter, `" - Topic"` / `" and X more"` cleanup, HTML fallback) and Up-Next related tracks for autoplay; streams resolved in-process via native BoringSSL `YouTubeClient.kt` (`VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID` InnerTube fallback chain) with `ExtractionCooldown` (429/403) and per-client health tracking.
+- **Live search suggestions**: Debounced YouTube Music `WEB_REMIX` (`music/get_search_suggestions`) suggestions displayed beneath the Search pill bar.
+- **5-band Audio Equalizer**: Native Android `android.media.audiofx.Equalizer` attached to ExoPlayer's audio session with `Flat`, `Bass`, `Vocal`, `Pop`, `Rock`, and `Custom` presets persisted in DataStore (Settings & Now Playing).
+- **Offline Mode & Wi-Fi only downloads**: Settings toggles restricting playback/search/autoplay to local & downloaded tracks and keeping WorkManager downloads on `NetworkType.UNMETERED`.
 - **Audio quality selector**: Choose `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), or `Best` (`HIGH`) in Settings.
 - **256 MB LRU streaming cache**: `SimpleCache` + `CacheDataSource` in `cacheDir/stream_cache` with buffered progress bar on `NowPlayingSheet` and safe fallback when unavailable. Coil 3 artwork caches are capped at `12%` RAM / `32 MB` disk.
 - **Background next-track prefetch**: Pre-resolves the next YouTube track at 70% playback progress for faster transitions.
@@ -45,7 +48,7 @@
 - **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Displays Sonora version, lazy-loaded Mediora bridge version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.16`)
+## Known Limitations (`0.0.17`)
 
 - On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).

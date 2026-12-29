@@ -2,6 +2,17 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.17] - 2026-12-29
+
+### Ditambahkan
+- **Equalizer audio 5-band (`AudioEqualizerController.kt`, `EqualizerSheet.kt`)**: `android.media.audiofx.Equalizer` native Android yang terpasang ke `audioSessionId` ExoPlayer di `SonoraPlaybackService` dengan preset `Flat`, `Bass`, `Vocal`, `Pop`, `Rock`, dan `Custom` tersimpan di DataStore (akses dari Pengaturan & Now Playing).
+- **Mode Offline & unduh hanya via Wi-Fi**: toggle di Pengaturan untuk membatasi pemutaran/pencarian/autoplay ke lagu lokal & unduhan serta menahan unduhan WorkManager ke `NetworkType.UNMETERED`.
+- **Saran pencarian live**: hasil `WEB_REMIX` `music/get_search_suggestions` dengan debounce tampil di bawah search bar pill (`YouTubeClient.fetchSearchSuggestions()`), lengkap dengan unit test untuk logika EQ dan parser JSON saran.
+- **Otomasi Dependabot**: menambahkan `.github/dependabot.yml` (Gradle `/android` & GitHub Actions mingguan) serta mengaktifkan security alerts & automated security updates.
+
+### Peningkatan
+- **Polesan UI/UX Tahap 2**: menambahkan komponen `SonoraDialog` dan `SonoraTextField` untuk mengganti `AlertDialog` dan form `OutlinedTextField` bawaan di seluruh layar; memasukkan aksi trailing playlist ke dalam area geser `TrackRow`; memecah kartu `General` di Settings menjadi `General` dan `Appearance & playback` dengan baris penyimpanan lebih jelas dan pemisahan tombol `Clear downloads`; merapikan dialog preview `StatsScreen`; membatasi ukuran artwork, lebar tetap slot unduhan, dan overlay `controlHint` di `NowPlayingSheet`; melengkapi string EN/ID.
+
 ## [0.0.16] - 2026-12-28
 
 ### Peningkatan
