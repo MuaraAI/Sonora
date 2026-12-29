@@ -2366,45 +2366,45 @@ fn render_stats<'a>(
     .spacing(6)
     .align_y(Vertical::Center);
 
-    let total_card = container(
-        column![
-            row![
-                column![
-                    text(if app.stats_date_range.is_empty() {
-                        app.timezone_label().to_string()
-                    } else {
-                        format!("{} · {}", app.stats_date_range, app.timezone_label())
-                    })
-                    .font(MONO_FONT)
-                    .size(11)
-                    .color(p.muted),
-                    text(format_duration_human(app.stats_total_ms))
-                        .font(MONO_FONT)
-                        .size(34)
-                        .color(p.accent),
-                    text(format!("{} {}", app.stats_streak_days, s.streak_days))
-                        .font(BODY_FONT)
-                        .size(12)
-                        .color(p.muted),
-                ]
-                .spacing(4),
-                space().width(Length::Fill),
-                accent_btn(
-                    if app.card_preview_open {
-                        s.close
-                    } else {
-                        s.share_card
-                    },
-                    p,
-                    Message::ToggleCardPreview
-                ),
-            ]
+    let hero_info = column![
+        text(if app.stats_date_range.is_empty() {
+            app.timezone_label().to_string()
+        } else {
+            format!("{} · {}", app.stats_date_range, app.timezone_label())
+        })
+        .font(MONO_FONT)
+        .size(11)
+        .color(p.muted),
+        text(format_duration_human(app.stats_total_ms))
+            .font(MONO_FONT)
+            .size(34)
+            .color(p.accent),
+        text(format!("{} {}", app.stats_streak_days, s.streak_days))
+            .font(BODY_FONT)
+            .size(12)
+            .color(p.muted),
+    ]
+    .spacing(4);
+    let share_btn = accent_btn(
+        if app.card_preview_open {
+            s.close
+        } else {
+            s.share_card
+        },
+        p,
+        Message::ToggleCardPreview,
+    );
+    let hero_header: Element<'a, Message> = if main_width >= 460.0 {
+        row![hero_info, space().width(Length::Fill), share_btn]
             .spacing(16)
-            .align_y(Vertical::Center),
-            split_bar,
-            legend,
-        ]
-        .spacing(12),
+            .align_y(Vertical::Center)
+            .into()
+    } else {
+        column![hero_info, share_btn].spacing(12).into()
+    };
+
+    let total_card = container(
+        column![hero_header, split_bar, legend].spacing(12),
     )
     .padding(20)
     .width(Length::Fill)
@@ -4571,7 +4571,7 @@ fn icon_btn_tip(
 }
 
 fn ghost_btn<'a>(label: &'a str, p: Palette, msg: Message) -> Element<'a, Message> {
-    button(text(label).font(BODY_FONT).size(12))
+    button(text(label).font(BODY_FONT).size(12).wrapping(text::Wrapping::None))
         .padding([6, 10])
         .style(move |_t, st| ghost_style(p, st))
         .on_press(msg)
@@ -4579,22 +4579,27 @@ fn ghost_btn<'a>(label: &'a str, p: Palette, msg: Message) -> Element<'a, Messag
 }
 
 fn accent_btn<'a>(label: &'a str, p: Palette, msg: Message) -> Element<'a, Message> {
-    button(text(label).font(DISPLAY_SEMIBOLD).size(12))
-        .padding([7, 16])
-        .style(move |_t, st| button::Style {
-            background: Some(Background::Color(match st {
-                button::Status::Hovered | button::Status::Pressed => p.accent_pressed,
-                _ => p.accent,
-            })),
-            text_color: p.accent_ink,
-            border: Border {
-                radius: 18.0.into(),
-                ..Default::default()
-            },
+    button(
+        text(label)
+            .font(DISPLAY_SEMIBOLD)
+            .size(12)
+            .wrapping(text::Wrapping::None),
+    )
+    .padding([7, 16])
+    .style(move |_t, st| button::Style {
+        background: Some(Background::Color(match st {
+            button::Status::Hovered | button::Status::Pressed => p.accent_pressed,
+            _ => p.accent,
+        })),
+        text_color: p.accent_ink,
+        border: Border {
+            radius: 18.0.into(),
             ..Default::default()
-        })
-        .on_press(msg)
-        .into()
+        },
+        ..Default::default()
+    })
+    .on_press(msg)
+    .into()
 }
 
 fn action_btn_enabled<'a>(
@@ -4603,7 +4608,7 @@ fn action_btn_enabled<'a>(
     p: Palette,
     msg: Message,
 ) -> Element<'a, Message> {
-    let b = button(text(label).font(BODY_FONT).size(12))
+    let b = button(text(label).font(BODY_FONT).size(12).wrapping(text::Wrapping::None))
         .padding([6, 12])
         .style(move |_t, st| button::Style {
             background: Some(Background::Color(if !enabled {
@@ -4634,7 +4639,7 @@ fn chip_btn<'a>(
     p: Palette,
     msg: Message,
 ) -> Element<'a, Message> {
-    button(text(label).font(BODY_FONT).size(12))
+    button(text(label).font(BODY_FONT).size(12).wrapping(text::Wrapping::None))
         .padding([6, 12])
         .style(move |_t, st| {
             let hover = matches!(st, button::Status::Hovered);
