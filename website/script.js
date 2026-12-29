@@ -13,6 +13,7 @@
       ctaLinux: "Download for Linux (.deb)",
       ctaMac: "Download for macOS",
       yourDevice: "Your device",
+      iosNote: "iOS isn't supported yet — available on Android, Windows, Linux & macOS.",
       starGithub: "Star on GitHub",
       metaDesktop: "~31 MB Rust + iced Desktop",
       metaNoBloat: "No Electron · No Python · No FFmpeg",
@@ -70,6 +71,7 @@
       ctaLinux: "Unduh untuk Linux (.deb)",
       ctaMac: "Unduh untuk macOS",
       yourDevice: "Perangkatmu",
+      iosNote: "iOS belum tersedia — saat ini hadir di Android, Windows, Linux & macOS.",
       starGithub: "Star di GitHub",
       metaDesktop: "~31 MB Desktop Rust + iced",
       metaNoBloat: "Tanpa Electron · Tanpa Python · Tanpa FFmpeg",
@@ -131,9 +133,11 @@
       ""
     ).toLowerCase();
     const hay = `${platform} ${ua}`;
+    const isIpadOs = platform.includes("mac") && navigator.maxTouchPoints > 1;
     if (hay.includes("android")) return "android";
+    if (hay.includes("iphone") || hay.includes("ipad") || hay.includes("ipod") || isIpadOs) return "ios";
     if (hay.includes("win")) return "windows";
-    if (hay.includes("mac") && !hay.includes("iphone") && !hay.includes("ipad")) return "macos";
+    if (hay.includes("mac")) return "macos";
     if (hay.includes("linux") || hay.includes("x11") || hay.includes("cros")) return "linux";
     return "other";
   }
@@ -158,8 +162,10 @@
     const desktopBadge = document.getElementById("desktopDetectedBadge");
     const androidCard = document.getElementById("androidDlCard");
     const desktopCard = document.getElementById("desktopDlCard");
+    const iosNote = document.getElementById("heroIosNote");
 
     const isDesktop = detectedOs === "windows" || detectedOs === "linux" || detectedOs === "macos";
+    if (iosNote) iosNote.hidden = detectedOs !== "ios";
     if (androidBadge) androidBadge.hidden = detectedOs !== "android";
     if (desktopBadge) desktopBadge.hidden = !isDesktop;
     if (androidCard) androidCard.classList.toggle("dl-card-detected", detectedOs === "android");
