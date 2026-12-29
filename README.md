@@ -6,11 +6,19 @@
 
 # Sonora
 
-Sonora is an open-source Android music player built by MuaraAI alongside [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
+Sonora is an open-source **Android & Desktop (Windows, Linux, macOS)** music player built by MuaraAI alongside [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
 
-The current version is `0.0.21` (Apache-2.0). A desktop client is planned for `0.0.22`. On Android, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (YouTube Music `WEB_REMIX` song search/related tracks + `VISIONOS 1.02` / InnerTube / `WATCH_HTML` fallback chain with HLS fallback), while `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) is retained for Desktop, version display, and URL/header policy. No Python or WebView runtime is bundled.
+The current version is `0.0.22` (Apache-2.0). **Desktop (`desktop/`)** is written in pure **Rust + `iced 0.14`** (`649` crates, zero GPLv3/AGPL, zero Electron/WebView/Python/FFmpeg). On **Android (`android/`)**, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + `VISIONOS 1.02` / InnerTube / `WATCH_HTML` fallback chain with HLS fallback), while `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) is retained for version display and URL/header policy.
 
-## Screenshots (v0.0.10)
+## Screenshots
+
+### Desktop (Linux, v0.0.22)
+
+<p align="left">
+  <img src="website/assets/screenshots/desktop_01_home.png" alt="Sonora Desktop Home screen" width="520" />
+</p>
+
+### Android (v0.0.10)
 
 <p align="left">
   <img src="assets/screenshots/01_home.png" alt="Home screen" width="180" />
@@ -20,7 +28,17 @@ The current version is `0.0.21` (Apache-2.0). A desktop client is planned for `0
   <img src="assets/screenshots/09_share_card.png" alt="Wrapped Share Card preview" width="180" />
 </p>
 
-## Benchmarks (`v0.0.15` on `RMX2195`)
+## Benchmarks
+
+### Desktop (Linux x86_64 release, `v0.0.22` dev)
+
+| Metric | Result |
+|---|---|
+| Single binary size | **~31 MB** (`lto = true`, `panic = "abort"`, stripped) |
+| RAM usage (`PSS` / `RSS`) | **~86.5 MB PSS** / **~95.8 MB RSS** (~35 MB app heap; rest is shared GPU/Vulkan drivers & mapped binary) |
+| Dependencies | **649 crates** (Apache-2.0/MIT compatible, 0 GPLv3/AGPL) |
+
+### Android (`v0.0.15` on `RMX2195`)
 
 Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
@@ -31,14 +49,15 @@ Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 | Cold startup (`am start -W`, steady-state) | **1.11 s** (`1,108 ms`; first post-install launch `1.84 s` during initial ART dexopt) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Highlights (0.0.21)
+## Highlights (0.0.22)
 
-- Unified playback across `MediaStore`, user-selected SAF folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube Music `WEB_REMIX` streaming (song search, square HD covers, and Up-Next related autoplay).
-- 256 MB LRU `SimpleCache` for streaming, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, playback stall watchdog, `ExtractionCooldown` (429/403), and estimated data usage tracker.
-- Three-tab navigation (`Home`, `Search`, `Library` with `All`, `Liked`, `History`, `Downloads`, `Local`, `Playlists`), playlist reorder (`↑`/`↓`), per-track repeat count (`1–20×`), long-press multi-select with contextual bulk actions, `TrackActionSheet` (View artist, Share, Edit info & cover, Remove offline download), and auto-mosaic 2x2 playlist covers.
-- Synced and plain lyrics via LRCLIB with **offline Room cache (`cached_lyrics`)**, smart auto-scroll (**"Jump to current"** pill), and shareable Lyric Quote Cards.
-- Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB) with source-filtered streak, play counts, artwork thumbnails, `All`/`YouTube`/`Local` filter, 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, 4 generative matte backdrops, Save to Gallery, offline QR badge).
-- Encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), **Dark / AMOLED / Light / System** themes, reduced-motion support, EN/ID language switcher, redacted crash logs, DB downgrade guard, and signed GitHub Releases auto-update with `SHA256SUMS.txt`.
+- **New Platform — Desktop (Windows · Linux · macOS)**: Spotify-inspired 3-panel UX with full Android feature parity, pure Rust + `iced 0.14`, dual-tier HD square artwork (`256×256` list / `720×720` hero, `CatmullRom`), lock-free RMS audio metering driving a smooth 20 FPS animated logo & 18-bar Now Playing visualizer (0% idle CPU), clickable `UP NEXT`, compact narrow Now Playing (`<680px`), Discord Rich Presence local IPC (default On, toggleable in Settings), startup auto-update check & modal, and cross-OS one-line installers with SHA-256 verification.
+- Unified playback across `MediaStore`, user-selected SAF folders / local Desktop folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube Music `WEB_REMIX` streaming (song search, square HD covers, and Up-Next related autoplay).
+- 256 MB LRU streaming cache, background next-track prefetch at 70% progress, audio quality selector (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, playback stall watchdog, `ExtractionCooldown` (429/403), and estimated data usage tracker.
+- Playlists with reorder (`↑`/`↓`), per-track repeat count (`1–20×`), pin up to 4, auto-mosaic 2x2 covers, long-press multi-select / bulk actions, `TrackActionSheet` (View artist, Share, Edit info & cover, Remove offline download), and exact-position Undo.
+- Synced and plain lyrics via LRCLIB + YouTube `MPLYt_` fallback with **offline cache**, smart auto-scroll (**"Jump to current"** pill), and shareable Lyric Quote Cards.
+- Timezone-aware listening stats (`ZoneId`, e.g. `Asia/Jakarta` / WIB) with source-filtered streak, play counts, artwork thumbnails, `All`/`YouTube`/`Local` filter, 1:1 profile avatar, offline unique User ID (`SNR-...`), and offline PNG Wrapped share cards (`9:16`, `4:5`, `1:1`, Top 3 or Top 5, 4 generative matte backdrops, offline QR badge).
+- **5-band Equalizer** (native Android `Equalizer` / Rust biquad EQ + soft limiter on Desktop), encrypted `.sonora` backup & restore (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), **Dark / AMOLED / Light** themes, EN/ID language switcher, Android notification letterbox/pillarbox crop fix, and signed/checksummed GitHub Releases.
 
 ## Download
 
@@ -70,6 +89,16 @@ grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -
 
 ## Developer Setup
 
+### Desktop (Rust + `iced 0.14`)
+
+```bash
+cd desktop
+cargo test --locked
+cargo build --release --locked
+```
+
+### Android (Kotlin + Jetpack Compose)
+
 ```bash
 git clone https://github.com/MuaraAI/Sonora.git
 cd Sonora
@@ -85,15 +114,16 @@ gradle testDebugUnitTest assembleRelease
 adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk
 ```
 
-See [docs/building.md](docs/building.md) for prerequisites (JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) and release signing environment variables.
+See [docs/building.md](docs/building.md) for prerequisites (Rust toolchain, JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) and release signing environment variables.
 
 ## Repository layout
 
-- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for v2 Desktop and CI tests
+- `desktop/`: Native Desktop app (Rust, `iced 0.14`, `rodio`, `rusqlite`, Discord RPC IPC)
 - `android/`: Native Android app (Kotlin, Jetpack Compose, Media3, Room v4, DataStore)
-- `website/`: Static landing page for `sonora.muaraai.com` (pure HTML/CSS/JS)
-- `desktop/`: Placeholder for v2 Desktop
-- `assets/`: Brand SVG assets
+- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge for version display, URL/header policy, and CI tests
+- `website/`: Static landing page for `sonora.muaraai.com` (multi-OS + smart OS detect, pure HTML/CSS/JS)
+- `install.sh` / `install.ps1`: Cross-OS Desktop one-line installers with SHA-256 verification
+- `assets/`: Brand SVG assets & Android screenshots
 - `docs/`: Architecture, features, and contributor guides
 
 ## Documentation
