@@ -30,23 +30,26 @@ The current version is `0.0.22` (Apache-2.0). **Desktop (`desktop/`)** is writte
 
 ## Benchmarks
 
-### Desktop (Linux x86_64 release, `v0.0.22` dev)
+### Desktop (Linux x86_64 official `v0.0.22` release, Wayland / Hyprland)
 
 | Metric | Result |
 |---|---|
-| Single binary size | **~31 MB** (`lto = true`, `panic = "abort"`, stripped) |
-| RAM usage (`PSS` / `RSS`) | **~86.5 MB PSS** / **~95.8 MB RSS** (~35 MB app heap; rest is shared GPU/Vulkan drivers & mapped binary) |
+| Packages (`.deb` / `.tar.gz`) | **9.90 MiB** / **12.96 MiB** (`24.60 MiB` Windows `.exe` / `11.23 MiB` `.zip`) |
+| Single binary size | **30.68 MiB** (`32,171,136 bytes`, stripped, fat LTO) |
+| Cold startup (to live window) | **321 ms** (`0.32 s`) |
+| RAM usage (settled idle, `t=15s`) | **104.6 MiB PSS** / **114.6 MiB RSS** (~47.6 MiB app `[anon]`+`[heap]`; rest is mapped binary & shared GPU/Vulkan drivers) |
+| Idle CPU (settled) | **0.33%–0.67%** (1 core = 100%, `23` threads, `79` FDs) |
 | Dependencies | **649 crates** (Apache-2.0/MIT compatible, 0 GPLv3/AGPL) |
 
-### Android (`v0.0.15` on `RMX2195`)
+### Android (`v0.0.22` on `RMX2195`)
 
 Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
 | Metric | Result |
 |---|---|
-| APK size (`arm64-v8a`) | **3.63 MB** (`3,634,855 bytes`) |
-| RAM usage (`TOTAL PSS`) | **~77.1 MB** (`78,954 KB`) |
-| Cold startup (`am start -W`, steady-state) | **1.11 s** (`1,108 ms`; first post-install launch `1.84 s` during initial ART dexopt) |
+| APK size (`arm64-v8a`) | **3.76 MB** (`3,758,434 bytes` / `3.58 MiB`) |
+| RAM usage (`TOTAL PSS`) | **70.2 MiB** (`71,929 KB`; down from `77.1 MiB` in `v0.0.15`) |
+| Cold startup (`am start -W`, steady-state) | **835 ms** (`0.84 s`; down from `1,108 ms` in `v0.0.15`; first post-update launch `2.13 s` during ART dexopt) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Highlights (0.0.22)

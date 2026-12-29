@@ -30,23 +30,26 @@ Versi saat ini adalah `0.0.22` dengan lisensi Apache-2.0. **Desktop (`desktop/`)
 
 ## Benchmark
 
-### Desktop (Linux x86_64 release, `v0.0.22` dev)
+### Desktop (Linux x86_64 rilis resmi `v0.0.22`, Wayland / Hyprland)
 
 | Metrik | Hasil |
 |---|---|
-| Ukuran binary tunggal | **~31 MB** (`lto = true`, `panic = "abort"`, stripped) |
-| Penggunaan RAM (`PSS` / `RSS`) | **~86.5 MB PSS** / **~95.8 MB RSS** (~35 MB heap aplikasi; sisanya driver GPU/Vulkan bersama & halaman binary) |
+| Paket (`.deb` / `.tar.gz`) | **9.90 MiB** / **12.96 MiB** (`24.60 MiB` Windows `.exe` / `11.23 MiB` `.zip`) |
+| Ukuran binary tunggal | **30.68 MiB** (`32,171,136 bytes`, stripped, fat LTO) |
+| Cold startup (sampai window muncul) | **321 ms** (`0.32 detik`) |
+| Penggunaan RAM (settled idle, `t=15s`) | **104.6 MiB PSS** / **114.6 MiB RSS** (~47.6 MiB `[anon]`+`[heap]` app; sisanya mapped binary & driver GPU/Vulkan bersama) |
+| CPU idle (settled) | **0.33%–0.67%** (1 core = 100%, `23` threads, `79` FDs) |
 | Dependensi | **649 crate** (kompatibel Apache-2.0/MIT, 0 GPLv3/AGPL) |
 
-### Android (`v0.0.15` di `RMX2195`)
+### Android (`v0.0.22` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 | Metrik | Hasil |
 |---|---|
-| Ukuran APK (`arm64-v8a`) | **3.63 MB** (`3,634,855 bytes`) |
-| Penggunaan RAM (`TOTAL PSS`) | **~77.1 MB** (`78,954 KB`) |
-| Cold startup (`am start -W`, steady-state) | **1.11 detik** (`1,108 ms`; launch pertama setelah install `1.84 detik` saat ART dexopt awal) |
+| Ukuran APK (`arm64-v8a`) | **3.76 MB** (`3,758,434 bytes` / `3.58 MiB`) |
+| Penggunaan RAM (`TOTAL PSS`) | **70.2 MiB** (`71,929 KB`; turun dari `77.1 MiB` di `v0.0.15`) |
+| Cold startup (`am start -W`, steady-state) | **835 ms** (`0.84 detik`; turun dari `1,108 ms` di `v0.0.15`; launch pertama setelah update `2.13 detik` saat ART dexopt) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Fitur Utama (0.0.22)
