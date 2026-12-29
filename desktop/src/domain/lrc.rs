@@ -70,7 +70,14 @@ fn parse_timestamp_prefix(s: &str) -> Option<(u64, &str)> {
     let millis: u64 = match frac_str {
         Some(f) if f.len() == 1 => f.parse::<u64>().ok()? * 100,
         Some(f) if f.len() == 2 => f.parse::<u64>().ok()? * 10,
-        Some(f) if f.len() >= 3 => f[..3].parse::<u64>().ok()?,
+        Some(f) if f.len() >= 3 => {
+            let prefix: String = f.chars().take(3).collect();
+            if prefix.len() == 3 {
+                prefix.parse::<u64>().ok()?
+            } else {
+                return None;
+            }
+        }
         _ => 0,
     };
     Some((mins * 60_000 + secs * 1000 + millis, &s[close + 1..]))

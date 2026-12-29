@@ -47,7 +47,16 @@ pub struct Track {
 
 impl Track {
     pub fn video_id(&self) -> Option<&str> {
-        self.id.strip_prefix("yt:")
+        let vid = self.id.strip_prefix("yt:")?;
+        if vid.len() == 11
+            && vid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            Some(vid)
+        } else {
+            None
+        }
     }
 }
 

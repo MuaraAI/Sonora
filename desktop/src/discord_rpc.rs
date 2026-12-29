@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,73 +17,83 @@ pub struct PresenceTrack {
     pub is_playing: bool,
 }
 
-enum RpcCmd {
-    Update(PresenceTrack),
-    Clear,
-    SetEnabled(bool),
+struct RpcShared {
+    enabled: bool,
+    current: Option<PresenceTrack>,
+    dirty: bool,
+    shutdown: bool,
 }
 
 #[derive(Clone)]
 pub struct DiscordRpc {
-    tx: Sender<RpcCmd>,
+    shared: Arc<(Mutex<RpcShared>, Condvar)>,
 }
 
 impl DiscordRpc {
     pub fn spawn(initial_enabled: bool) -> Self {
-        let (tx, rx) = mpsc::channel::<RpcCmd>();
+        let shared = Arc::new((
+            Mutex::new(RpcShared {
+                enabled: initial_enabled,
+                current: None,
+                dirty: false,
+                shutdown: false,
+            }),
+            Condvar::new(),
+        ));
+        let bg = Arc::clone(&shared);
         thread::Builder::new()
             .name("sonora-discord-rpc".to_string())
             .spawn(move || {
-                let mut enabled = initial_enabled;
                 let mut conn: Option<IpcStream> = None;
                 let mut last_sent: Option<(String, String, bool, u64)> = None;
-                let mut current: Option<PresenceTrack> = None;
                 let mut nonce: u64 = 1;
                 let mut backoff = Duration::from_secs(0);
 
                 loop {
-                    let wait = if enabled && conn.is_none() && current.is_some() {
-                        backoff.min(Duration::from_secs(15))
-                    } else {
-                        Duration::from_secs(5)
-                    };
-
-                    match rx.recv_timeout(wait) {
-                        Ok(RpcCmd::SetEnabled(flag)) => {
-                            enabled = flag;
-                            last_sent = None;
-                            if !enabled {
-                                if let Some(ref mut s) = conn {
-                                    let _ = send_activity(s, None, &mut nonce);
-                                }
-                                conn = None;
+                    let (enabled, track_opt, shutdown) = {
+                        let (lock, cv) = &*bg;
+                        let Ok(mut guard) = lock.lock() else {
+                            break;
+                        };
+                        if !guard.dirty && !guard.shutdown {
+                            let wait = if guard.enabled && conn.is_none() && guard.current.is_some() {
+                                backoff.min(Duration::from_secs(15)).max(Duration::from_secs(1))
+                            } else {
+                                Duration::from_secs(5)
+                            };
+                            if let Ok((g, _)) = cv.wait_timeout(guard, wait) {
+                                guard = g;
+                            } else {
+                                break;
                             }
                         }
-                        Ok(RpcCmd::Clear) => {
-                            current = None;
-                            last_sent = None;
+                        guard.dirty = false;
+                        (guard.enabled, guard.current.clone(), guard.shutdown)
+                    };
+
+                    if shutdown {
+                        if let Some(ref mut s) = conn {
+                            let _ = send_activity(s, None, &mut nonce);
+                        }
+                        break;
+                    }
+                    if !enabled {
+                        if let Some(ref mut s) = conn {
+                            let _ = send_activity(s, None, &mut nonce);
+                        }
+                        conn = None;
+                        last_sent = None;
+                        continue;
+                    }
+                    let Some(track) = track_opt else {
+                        if last_sent.is_some() {
                             if let Some(ref mut s) = conn {
                                 if send_activity(s, None, &mut nonce).is_err() {
                                     conn = None;
                                 }
                             }
+                            last_sent = None;
                         }
-                        Ok(RpcCmd::Update(track)) => {
-                            current = Some(track);
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            if let Some(ref mut s) = conn {
-                                let _ = send_activity(s, None, &mut nonce);
-                            }
-                            break;
-                        }
-                    }
-
-                    if !enabled {
-                        continue;
-                    }
-                    let Some(ref track) = current else {
                         continue;
                     };
 
@@ -135,7 +145,7 @@ impl DiscordRpc {
                         }
                     }
 
-                    let payload = build_activity_json(track, now_sec);
+                    let payload = build_activity_json(&track, now_sec);
                     if let Some(ref mut s) = conn {
                         if send_activity(s, Some(payload), &mut nonce).is_ok() {
                             last_sent = Some((
@@ -153,19 +163,56 @@ impl DiscordRpc {
             })
             .ok();
 
-        Self { tx }
+        Self { shared }
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        let _ = self.tx.send(RpcCmd::SetEnabled(enabled));
+        let (lock, cv) = &*self.shared;
+        if let Ok(mut g) = lock.lock() {
+            g.enabled = enabled;
+            g.dirty = true;
+            cv.notify_one();
+        }
     }
 
     pub fn update(&self, track: PresenceTrack) {
-        let _ = self.tx.send(RpcCmd::Update(track));
+        let (lock, cv) = &*self.shared;
+        if let Ok(mut g) = lock.lock() {
+            let changed = g.current.as_ref().map(|c| {
+                c.title != track.title
+                    || c.artist != track.artist
+                    || c.is_playing != track.is_playing
+                    || c.position_ms.abs_diff(track.position_ms) > 3000
+            }).unwrap_or(true);
+            g.current = Some(track);
+            if changed {
+                g.dirty = true;
+                cv.notify_one();
+            }
+        }
     }
 
     pub fn clear(&self) {
-        let _ = self.tx.send(RpcCmd::Clear);
+        let (lock, cv) = &*self.shared;
+        if let Ok(mut g) = lock.lock() {
+            if g.current.is_some() {
+                g.current = None;
+                g.dirty = true;
+                cv.notify_one();
+            }
+        }
+    }
+}
+
+impl Drop for DiscordRpc {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.shared) == 2 {
+            let (lock, cv) = &*self.shared;
+            if let Ok(mut g) = lock.lock() {
+                g.shutdown = true;
+                cv.notify_one();
+            }
+        }
     }
 }
 
@@ -195,9 +242,9 @@ pub fn build_activity_json(track: &PresenceTrack, now_sec: u64) -> Value {
         activity["timestamps"] = json!({ "start": start_sec });
     }
 
-    // Never leak local file:// paths to Discord — only public HTTPS artwork URLs
+    // Never leak local file:// paths or arbitrary HTTPS URLs to Discord
     if let Some(url) = track.artwork_url.as_deref() {
-        if url.starts_with("https://") && url.len() <= 256 {
+        if url.len() <= 256 && crate::remote::youtube::is_allowed_artwork_url(url) {
             activity["assets"]["large_image"] = json!(url);
         }
     }
@@ -283,14 +330,21 @@ struct IpcStream(std::os::unix::net::UnixStream);
 impl IpcStream {
     fn connect() -> Option<Self> {
         let mut roots = Vec::new();
-        for key in ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"] {
-            if let Ok(val) = std::env::var(key) {
-                if !val.trim().is_empty() {
-                    roots.push(val);
-                }
+        if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR") {
+            if !xdg.trim().is_empty() {
+                roots.push(xdg);
             }
         }
-        roots.push("/tmp".to_string());
+        if roots.is_empty() {
+            for key in ["TMPDIR", "TMP", "TEMP"] {
+                if let Ok(val) = std::env::var(key) {
+                    if !val.trim().is_empty() {
+                        roots.push(val);
+                    }
+                }
+            }
+            roots.push("/tmp".to_string());
+        }
 
         let prefixes = [
             "",

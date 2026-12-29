@@ -6,6 +6,8 @@ use tokio::io::AsyncWriteExt;
 
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PLAYLIST_BYTES: usize = 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES: u64 = 120 * 1024 * 1024;
 
 pub fn cache_root() -> PathBuf {
@@ -53,6 +55,24 @@ pub fn save_offline_copy(src: &Path, track_id: &str) -> Result<PathBuf, String> 
 
 pub fn image_cache_dir() -> PathBuf {
     cache_root().join("image_cache")
+}
+
+pub fn is_managed_artwork_file(url: &str) -> bool {
+    let Some(raw_path) = url.strip_prefix("file://") else {
+        return false;
+    };
+    let Ok(canon) = Path::new(raw_path).canonicalize() else {
+        return false;
+    };
+    let artworks_dir = cache_root().join("artworks").canonicalize().ok();
+    let images_dir = dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("sonora")
+        .join("images")
+        .canonicalize()
+        .ok();
+    artworks_dir.as_ref().is_some_and(|d| canon.starts_with(d))
+        || images_dir.as_ref().is_some_and(|d| canon.starts_with(d))
 }
 
 pub fn stream_cache_size_bytes() -> u64 {
@@ -321,26 +341,22 @@ pub async fn download_hls_cached(
     if !crate::remote::youtube::is_allowed_stream_url(hls_url) {
         return Err("Disallowed HLS URL".to_string());
     }
-    let master = client
+    let master_resp = client
         .get(hls_url)
         .header("User-Agent", user_agent)
         .send()
         .await
-        .map_err(|e| format!("HLS network error: {e}"))?
-        .text()
-        .await
-        .map_err(|e| format!("HLS read error: {e}"))?;
+        .map_err(|e| format!("HLS network error: {e}"))?;
+    let master = read_text_capped(master_resp, MAX_PLAYLIST_BYTES).await?;
 
     let media_text = if let Some(media_url) = pick_m3u8_media_playlist(&master) {
-        client
+        let resp = client
             .get(&media_url)
             .header("User-Agent", user_agent)
             .send()
             .await
-            .map_err(|e| format!("HLS playlist error: {e}"))?
-            .text()
-            .await
-            .map_err(|e| format!("HLS playlist read error: {e}"))?
+            .map_err(|e| format!("HLS playlist error: {e}"))?;
+        read_text_capped(resp, MAX_PLAYLIST_BYTES).await?
     } else {
         master
     };
@@ -376,19 +392,26 @@ pub async fn download_hls_cached(
                 return Err(format!("HLS segment error: {e}"));
             }
         };
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| format!("HLS segment read error: {e}"))?;
-        total += bytes.len() as u64;
-        if total > MAX_SINGLE_FILE_BYTES {
-            drop(file);
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err("HLS stream exceeds size limit".to_string());
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let data = match chunk {
+                Ok(d) => d,
+                Err(e) => {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    return Err(format!("HLS segment read error: {e}"));
+                }
+            };
+            total += data.len() as u64;
+            if total > MAX_SINGLE_FILE_BYTES {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err("HLS stream exceeds size limit".to_string());
+            }
+            file.write_all(&data)
+                .await
+                .map_err(|e| format!("Write error: {e}"))?;
         }
-        file.write_all(&bytes)
-            .await
-            .map_err(|e| format!("Write error: {e}"))?;
     }
     file.flush()
         .await
@@ -429,36 +452,66 @@ fn evict_lru_if_needed(dir: &Path, limit_bytes: u64) {
     }
 }
 
-/// Fetches a cover image (supports both `https://` and managed local `file://`),
-/// crops 4:3 YouTube letterbox bars to 16:9, and returns RGBA pixels.
+async fn read_text_capped(resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    let mut buf = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let data = chunk.map_err(|e| format!("Read error: {e}"))?;
+        if buf.len() + data.len() > max_bytes {
+            return Err("Playlist exceeds size limit".to_string());
+        }
+        buf.extend_from_slice(&data);
+    }
+    String::from_utf8(buf).map_err(|_| "Invalid UTF-8 playlist".to_string())
+}
+
+/// Fetches a cover image (restricted strictly to Sonora managed `file://` dirs
+/// or allowlisted HTTPS YouTube/Google image hosts), crops 4:3 YouTube letterbox
+/// bars to 16:9, and returns RGBA pixels.
 pub async fn fetch_artwork_rgba(
     client: &reqwest::Client,
     url: &str,
 ) -> Option<(u32, u32, Vec<u8>)> {
     if let Some(raw_path) = url.strip_prefix("file://") {
+        if !is_managed_artwork_file(url) {
+            return None;
+        }
         let p = Path::new(raw_path);
+        let meta = std::fs::metadata(p).ok()?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
+            return None;
+        }
         let bytes = std::fs::read(p).ok()?;
         let decoded = image::load_from_memory(&bytes).ok()?;
         let rgba = decoded.to_rgba8();
         let (w, h) = rgba.dimensions();
         return Some((w, h, rgba.into_raw()));
     }
-    if !url.starts_with("https://") {
+    if !crate::remote::youtube::is_allowed_artwork_url(url) {
         return None;
     }
     let dir = image_cache_dir();
     let _ = std::fs::create_dir_all(&dir);
     let cached = dir.join(format!("{}.img", cache_key(url)));
-    let bytes = if let Ok(existing) = std::fs::read(&cached) {
-        existing
+    let bytes = if let Ok(meta) = std::fs::metadata(&cached) {
+        if meta.is_file() && meta.len() <= MAX_IMAGE_BYTES as u64 {
+            std::fs::read(&cached).ok()?
+        } else {
+            return None;
+        }
     } else {
         let resp = client.get(url).send().await.ok()?;
         if !resp.status().is_success() {
             return None;
         }
-        let body = resp.bytes().await.ok()?.to_vec();
-        if body.len() > 8 * 1024 * 1024 {
-            return None;
+        let mut body = Vec::new();
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let data = chunk.ok()?;
+            if body.len() + data.len() > MAX_IMAGE_BYTES {
+                return None;
+            }
+            body.extend_from_slice(&data);
         }
         let _ = std::fs::write(&cached, &body);
         evict_lru_if_needed(&dir, MAX_IMAGE_CACHE_BYTES);

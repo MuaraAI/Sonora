@@ -88,7 +88,32 @@ pub fn build_http_client() -> reqwest::Client {
         .read_timeout(Duration::from_secs(25))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        .expect("build reqwest client with strict redirect policy")
+}
+
+pub fn is_allowed_artwork_url(raw: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    if let Some(port) = parsed.port() {
+        if port != 443 {
+            return false;
+        }
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    matches!(
+        host.as_str(),
+        "i.ytimg.com"
+            | "img.youtube.com"
+            | "lh3.googleusercontent.com"
+            | "yt3.ggpht.com"
+            | "yt3.googleusercontent.com"
+    )
 }
 
 pub fn is_allowed_stream_url(raw: &str) -> bool {
@@ -638,7 +663,7 @@ pub fn parse_web_remix_songs(response_text: &str, limit: usize) -> Vec<Track> {
         if !seen.insert(vid.clone()) {
             continue;
         }
-        let slice_end = block.len().min(4000);
+        let slice_end = floor_utf8(block, 4000);
         let runs: Vec<String> = text_re
             .captures_iter(&block[..slice_end])
             .map(|c| unescape_basic(&c[1]).trim().to_string())
@@ -700,7 +725,9 @@ fn parse_search_html(html: &str, limit: usize) -> Vec<Track> {
         if results.len() >= limit || block.len() < 11 {
             break;
         }
-        let vid = &block[..11];
+        let Some(vid) = block.get(..11) else {
+            continue;
+        };
         if !vid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             || !seen.insert(vid.to_string())
         {
@@ -774,7 +801,7 @@ pub fn parse_official_lyrics_browse_id(next_body: &str) -> Option<String> {
 
 pub fn parse_official_lyrics_json(browse_body: &str) -> Option<String> {
     let (_, shelf) = browse_body.split_once("\"musicDescriptionShelfRenderer\":")?;
-    let slice = &shelf[..shelf.len().min(64_000)];
+    let slice = &shelf[..floor_utf8(shelf, 64_000)];
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         Regex::new(r#""description"\s*:\s*\{"runs"\s*:\s*\[\{"text"\s*:\s*"((?:\\.|[^"\\])+)""#)
@@ -789,6 +816,14 @@ pub fn parse_official_lyrics_json(browse_body: &str) -> Option<String> {
     } else {
         Some(clean)
     }
+}
+
+fn floor_utf8(s: &str, max_bytes: usize) -> usize {
+    let mut end = s.len().min(max_bytes);
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
 }
 
 pub fn extract_watch_player_json(html: &str) -> Option<String> {

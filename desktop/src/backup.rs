@@ -306,18 +306,26 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
     let payload: SonoraBackupPayload =
         serde_json::from_slice(&plain).map_err(|_| "Invalid backup payload".to_string())?;
 
-    if payload.user_hash_id.starts_with("SNR-") {
+    if payload.user_hash_id.len() == 14
+        && payload.user_hash_id.starts_with("SNR-")
+        && payload.user_hash_id[4..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
         let _ = db.set_pref("user_hash_id", &payload.user_hash_id);
     }
-    if !payload.user_number_id.trim().is_empty() {
-        let _ = db.set_pref("user_number_id", payload.user_number_id.trim());
+    if payload.user_number_id.len() == 10
+        && payload.user_number_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        let _ = db.set_pref("user_number_id", &payload.user_number_id);
     }
-    if !payload.display_name.trim().is_empty() {
-        let _ = db.set_pref("profile_name", payload.display_name.trim());
+    let clean_name: String = payload.display_name.trim().chars().take(40).collect();
+    if !clean_name.is_empty() {
+        let _ = db.set_pref("profile_name", &clean_name);
     }
     if let Some(rest) = payload.timezone_id.strip_prefix("OFFSET:") {
-        if rest.parse::<i32>().is_ok() {
-            let _ = db.set_pref("timezone_offset_min", rest);
+        if let Ok(m) = rest.parse::<i32>() {
+            if (-840..=840).contains(&m) {
+                let _ = db.set_pref("timezone_offset_min", &m.to_string());
+            }
         }
     }
     match payload.theme_mode.to_ascii_uppercase().as_str() {
@@ -354,7 +362,22 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
 
     let sanitize_art = |opt: &Option<String>| -> Option<String> {
         opt.as_deref()
-            .filter(|u| u.starts_with("https://") || u.starts_with("file://"))
+            .filter(|u| {
+                crate::remote::youtube::is_allowed_artwork_url(u)
+                    || crate::audio::cache::is_managed_artwork_file(u)
+            })
+            .map(String::from)
+    };
+    let sanitize_local = |opt: &Option<String>| -> Option<String> {
+        opt.as_deref()
+            .filter(|p| {
+                let path = Path::new(p);
+                let ok_ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| crate::scanner::ALLOWED_EXTS.iter().any(|a| a.eq_ignore_ascii_case(e)));
+                ok_ext && path.is_file()
+            })
             .map(String::from)
     };
     let mut track_map = std::collections::HashMap::new();
@@ -371,7 +394,7 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
             album: dto.album.clone(),
             duration_ms: dto.duration_ms.max(0) as u64,
             artwork_uri: sanitize_art(&dto.artwork_uri),
-            local_path: dto.local_uri.clone().filter(|p| Path::new(p).exists()),
+            local_path: sanitize_local(&dto.local_uri),
             is_liked: dto.is_liked || existing_liked,
             liked_at: dto.liked_at,
         };

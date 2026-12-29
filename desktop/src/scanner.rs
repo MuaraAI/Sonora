@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use walkdir::WalkDir;
 
-const ALLOWED_EXTS: &[&str] = &["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"];
+pub const ALLOWED_EXTS: &[&str] = &["mp3", "m4a", "flac", "wav", "ogg", "aac"];
 const MAX_EMBEDDED_ART_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SCAN_DEPTH: usize = 6;
 const MAX_SCAN_FILES: usize = 5000;
@@ -204,9 +204,11 @@ pub fn pick_image_native() -> Option<String> {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Images|*.png;*.jpg;*.jpeg;*.webp'; if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }";
         let out = Command::new("powershell")
             .args(["-NoProfile", "-Command", script])
+            .creation_flags(0x0800_0000)
             .output()
             .ok()?;
         if out.status.success() {
@@ -291,9 +293,11 @@ pub fn pick_folder_native() -> Option<String> {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }";
         let out = Command::new("powershell")
             .args(["-NoProfile", "-Command", script])
+            .creation_flags(0x0800_0000)
             .output()
             .ok()?;
         if out.status.success() {

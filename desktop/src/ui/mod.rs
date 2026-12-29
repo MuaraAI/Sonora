@@ -1277,22 +1277,36 @@ fn render_library<'a>(
     .spacing(6)
     .wrap();
 
-    let controls = row![
+    let mut controls = row![
         styled_input(
             s.filter_library_placeholder,
             &app.library_search,
             p,
             Message::LibrarySearchInput,
-            Message::DismissStatus
+            Message::Noop
         ),
-        chip_btn(
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+    if !app.library_search.is_empty() {
+        controls = controls.push(icon_btn_tip(
+            icons::CLOSE_SVG,
+            14.0,
+            p.muted,
+            p,
+            s.clear_cache,
+            Message::LibrarySearchInput(String::new()),
+        ));
+    }
+    let controls = controls
+        .push(chip_btn(
             if app.select_mode { s.done } else { s.select },
             app.select_mode,
             p,
             Message::ToggleSelectMode
-        ),
-        ghost_btn(app.library_sort.label(), p, Message::CycleLibrarySort),
-        icon_btn_tip(
+        ))
+        .push(ghost_btn(app.library_sort.label(), p, Message::CycleLibrarySort))
+        .push(icon_btn_tip(
             if app.library_grid {
                 icons::LIST_SVG
             } else {
@@ -1303,10 +1317,7 @@ fn render_library<'a>(
             p,
             if app.library_grid { "List" } else { "Grid" },
             Message::ToggleLibraryGrid,
-        ),
-    ]
-    .spacing(8)
-    .align_y(Vertical::Center);
+        ));
 
     let mut col = column![
         text(s.library).font(DISPLAY_FONT).size(26).color(p.text),
@@ -1324,9 +1335,10 @@ fn render_library<'a>(
                         .font(MONO_FONT)
                         .size(12)
                         .color(p.text),
+                    ghost_btn("Select all", p, Message::ToggleSelectAll),
                     space().width(Length::Fill),
                     action_btn_enabled(s.liked, count > 0, p, Message::BulkLikeSelected),
-                    action_btn_enabled(s.delete, count > 0, p, Message::BulkDeleteSelected),
+                    action_btn_enabled(s.delete, count > 0, p, Message::RequestBulkDelete),
                 ]
                 .spacing(8)
                 .align_y(Vertical::Center),
@@ -1334,6 +1346,29 @@ fn render_library<'a>(
             .padding([8, 12])
             .style(move |_| card_style_alt(p)),
         );
+        if app.confirm_bulk_delete {
+            col = col.push(
+                container(
+                    row![
+                        text(if app.library_filter == LibraryFilter::Downloads {
+                            format!("Remove {count} offline downloads?")
+                        } else {
+                            format!("Delete {count} tracks from library?")
+                        })
+                        .font(BODY_FONT)
+                        .size(13)
+                        .color(p.text),
+                        space().width(Length::Fill),
+                        accent_btn(s.confirm, p, Message::BulkDeleteSelected),
+                        ghost_btn(s.cancel, p, Message::CancelBulkDelete),
+                    ]
+                    .spacing(8)
+                    .align_y(Vertical::Center),
+                )
+                .padding([8, 12])
+                .style(move |_| card_style_alt(p)),
+            );
+        }
     }
 
     if let Some(tid) = app.confirm_delete_track.clone() {
@@ -1751,11 +1786,31 @@ fn render_artist_detail<'a>(
     .align_y(Vertical::Center);
 
     let mut col = column![header].spacing(16);
-    if app.artist_loading && app.artist_tracks.is_empty() {
-        col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
-    } else if app.artist_tracks.is_empty() {
+    if app.artist_loading {
+        col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.accent));
+    }
+    if let Some(err) = app.artist_error.as_deref() {
+        col = col.push(
+            container(
+                row![
+                    text(truncate_chars(err, 72))
+                        .font(BODY_FONT)
+                        .size(13)
+                        .color(p.warn),
+                    space().width(Length::Fill),
+                    accent_btn(s.refresh, p, Message::RetryArtist),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center),
+            )
+            .padding([12, 14])
+            .width(Length::Fill)
+            .style(move |_| card_style_alt(p)),
+        );
+    }
+    if app.artist_tracks.is_empty() && !app.artist_loading && app.artist_error.is_none() {
         col = col.push(empty_state(icons::MUSIC_NOTE_SVG, s.no_artist_tracks, p));
-    } else {
+    } else if !app.artist_tracks.is_empty() {
         col = col.push(render_track_header(p, s, main_width >= 560.0));
         let queue_list = app.artist_tracks.clone();
         for (idx, t) in app.artist_tracks.iter().enumerate() {
@@ -1846,17 +1901,27 @@ fn render_now_playing<'a>(
                 Message::OpenPlaylistPicker(Some(track.clone())),
             ),
             if track.source == TrackSource::YouTube {
+                let is_saved = app.downloaded_ids.contains(&track.id);
+                let is_dl = app.downloading_ids.contains(&track.id);
                 icon_btn_tip(
-                    icons::DOWNLOAD_SVG,
-                    18.0,
-                    if app.downloading_ids.contains(&track.id) {
-                        p.accent
+                    if is_saved {
+                        icons::CHECK_SVG
                     } else {
-                        p.muted
+                        icons::DOWNLOAD_SVG
                     },
+                    18.0,
+                    if is_saved || is_dl { p.accent } else { p.muted },
                     p,
-                    s.download_offline,
-                    Message::DownloadTrackOffline(track.clone()),
+                    if is_saved {
+                        "Saved offline"
+                    } else {
+                        s.download_offline
+                    },
+                    if is_saved {
+                        Message::Noop
+                    } else {
+                        Message::DownloadTrackOffline(track.clone())
+                    },
                 )
             } else {
                 space().width(0).into()
@@ -3616,12 +3681,15 @@ fn render_track_menu_modal<'a>(
             s.view_artist,
             p.text,
             p,
-            Message::OpenArtist(track.artist.clone(), track.artwork_uri.clone()),
+            Message::OpenArtist(
+                track.artist.replace(" - Topic", "").trim().to_string(),
+                track.artwork_uri.clone(),
+            ),
         ),
     ]
     .spacing(4);
 
-    if track.source == TrackSource::YouTube {
+    if track.source == TrackSource::YouTube && !app.downloaded_ids.contains(&track.id) {
         col = col.push(menu_item(
             icons::DOWNLOAD_SVG,
             s.download_offline,

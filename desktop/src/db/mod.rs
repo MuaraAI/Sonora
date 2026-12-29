@@ -401,13 +401,38 @@ impl Database {
 
     pub fn list_downloads(&self) -> rusqlite::Result<Vec<Track>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
+            "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at, downloaded_path
              FROM tracks
              WHERE downloaded_path IS NOT NULL AND downloaded_path != ''
              ORDER BY added_at DESC",
         )?;
-        let rows = stmt.query_map([], map_track_row)?;
-        rows.collect()
+        let rows = stmt.query_map([], |r| {
+            let track = map_track_row(r)?;
+            let dl_path: String = r.get(10)?;
+            Ok((track, dl_path))
+        })?;
+        let mut valid = Vec::new();
+        let mut stale_ids = Vec::new();
+        for item in rows {
+            let (track, dl_path) = item?;
+            if Path::new(&dl_path).is_file() {
+                valid.push(track);
+            } else {
+                stale_ids.push(track.id);
+            }
+        }
+        for id in stale_ids {
+            let _ = self.set_downloaded_path(&id, None);
+        }
+        Ok(valid)
+    }
+
+    pub fn list_downloaded_ids(&self) -> std::collections::HashSet<String> {
+        self.list_downloads()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
     }
 
     pub fn upsert_track(&self, track: &Track) -> rusqlite::Result<()> {
@@ -420,7 +445,10 @@ impl Database {
                artist = CASE WHEN tracks.has_custom_metadata = 1 THEN tracks.artist ELSE excluded.artist END,
                album = CASE WHEN tracks.has_custom_metadata = 1 THEN tracks.album ELSE COALESCE(excluded.album, tracks.album) END,
                duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tracks.duration_ms END,
-               artwork_uri = COALESCE(excluded.artwork_uri, tracks.artwork_uri),
+               artwork_uri = CASE
+                 WHEN tracks.has_custom_metadata = 1 THEN tracks.artwork_uri
+                 ELSE COALESCE(excluded.artwork_uri, tracks.artwork_uri)
+               END,
                local_path = COALESCE(excluded.local_path, tracks.local_path)",
             params![
                 track.id,
@@ -441,7 +469,7 @@ impl Database {
 
     pub fn update_track_artwork(&self, track_id: &str, artwork_uri: &str) -> rusqlite::Result<()> {
         self.conn.execute(
-            "UPDATE tracks SET artwork_uri = ?1 WHERE id = ?2",
+            "UPDATE tracks SET artwork_uri = ?1, has_custom_metadata = 1 WHERE id = ?2",
             params![artwork_uri, track_id],
         )?;
         Ok(())
@@ -575,8 +603,8 @@ impl Database {
             "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
              FROM tracks WHERE 1=1",
         );
-        if let Some(src) = filter_source {
-            sql.push_str(&format!(" AND source = '{}'", src.as_str()));
+        if filter_source.is_some() {
+            sql.push_str(" AND source = ?1");
         }
         if liked_only {
             sql.push_str(" AND is_liked = 1");
@@ -587,8 +615,14 @@ impl Database {
             " ORDER BY added_at DESC"
         });
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map([], map_track_row)?;
-        rows.collect()
+        let rows = if let Some(src) = filter_source {
+            stmt.query_map([src.as_str()], map_track_row)?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            stmt.query_map([], map_track_row)?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        Ok(rows)
     }
 
     pub fn search_local(&self, query: &str) -> rusqlite::Result<Vec<Track>> {
@@ -806,7 +840,8 @@ impl Database {
         let to_date = |ts_ms: i64| -> Option<chrono::NaiveDate> {
             let dt = chrono::DateTime::from_timestamp_millis(ts_ms)?;
             if let Some(offset_min) = tz_offset_min {
-                let offset = chrono::FixedOffset::east_opt(offset_min * 60)
+                let sec = offset_min.clamp(-840, 840).checked_mul(60).unwrap_or(0);
+                let offset = chrono::FixedOffset::east_opt(sec)
                     .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
                 Some(dt.with_timezone(&offset).date_naive())
             } else {
@@ -1096,7 +1131,8 @@ fn stats_window_start_ms(period: StatsPeriod, tz_offset_min: Option<i32>) -> (i6
         (start, 0, range)
     };
     if let Some(offset_min) = tz_offset_min {
-        let offset = chrono::FixedOffset::east_opt(offset_min * 60)
+        let sec = offset_min.clamp(-840, 840).checked_mul(60).unwrap_or(0);
+        let offset = chrono::FixedOffset::east_opt(sec)
             .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
         let today = now_utc.with_timezone(&offset).date_naive();
         let (start, _, range) = calc(today);

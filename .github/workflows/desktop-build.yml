@@ -10,11 +10,15 @@ on:
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-build.yml"
+      - "android/app/src/main/res/font/**"
+      - "assets/favicon.svg"
   pull_request:
     branches: [main]
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-build.yml"
+      - "android/app/src/main/res/font/**"
+      - "assets/favicon.svg"
 
 jobs:
   desktop-build:
