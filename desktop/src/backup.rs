@@ -92,6 +92,8 @@ pub struct SonoraBackupPayload {
     #[serde(default)]
     pub user_hash_id: String,
     #[serde(default)]
+    pub user_number_id: String,
+    #[serde(default)]
     pub timezone_id: String,
     #[serde(default)]
     pub theme_mode: String,
@@ -99,6 +101,14 @@ pub struct SonoraBackupPayload {
     pub app_language: String,
     #[serde(default = "default_true")]
     pub autoplay_enabled: bool,
+    #[serde(default)]
+    pub pinned_playlist_ids: Vec<i64>,
+    #[serde(default)]
+    pub search_history: Vec<String>,
+    #[serde(default)]
+    pub min_audio_duration_sec: u64,
+    #[serde(default)]
+    pub min_audio_size_kb: u64,
     #[serde(default)]
     pub tracks: Vec<BackupTrackDto>,
     #[serde(default)]
@@ -209,12 +219,39 @@ pub fn export_to_file(db: &Database, path: &Path, passphrase: &str) -> Result<us
             track_ids: entries.into_iter().map(|e| e.track.id).collect(),
         });
     }
+    let history_dtos: Vec<BackupHistoryDto> = db
+        .list_history_raw()
+        .into_iter()
+        .map(|(track_id, played_at, last_position_ms)| BackupHistoryDto {
+            track_id,
+            played_at,
+            last_position_ms,
+        })
+        .collect();
+    let event_dtos: Vec<BackupListeningEventDto> = db
+        .list_listening_events_raw()
+        .into_iter()
+        .map(|(track_id, track_title, artist, source, started_at_epoch_ms, listened_ms)| {
+            BackupListeningEventDto {
+                track_id,
+                track_title,
+                artist,
+                source,
+                started_at_epoch_ms,
+                listened_ms,
+            }
+        })
+        .collect();
     let payload = SonoraBackupPayload {
         schema_version: 2,
         exported_at_ms: chrono::Utc::now().timestamp_millis(),
         display_name: prefs.profile_name,
         user_hash_id: prefs.user_hash_id,
-        timezone_id: "UTC".to_string(),
+        user_number_id: prefs.user_number_id,
+        timezone_id: prefs
+            .timezone_offset_min
+            .map(|m| format!("OFFSET:{m}"))
+            .unwrap_or_else(|| "LOCAL".to_string()),
         theme_mode: match prefs.theme {
             crate::theme::AppTheme::Dark => "DARK",
             crate::theme::AppTheme::Amoled => "AMOLED",
@@ -223,6 +260,10 @@ pub fn export_to_file(db: &Database, path: &Path, passphrase: &str) -> Result<us
         .to_string(),
         app_language: prefs.language.code().to_string(),
         autoplay_enabled: prefs.autoplay_enabled,
+        pinned_playlist_ids: prefs.pinned_playlist_ids,
+        search_history: prefs.search_history,
+        min_audio_duration_sec: prefs.min_duration_sec,
+        min_audio_size_kb: prefs.min_size_kb,
         tracks: tracks
             .iter()
             .map(|t| BackupTrackDto {
@@ -242,8 +283,8 @@ pub fn export_to_file(db: &Database, path: &Path, passphrase: &str) -> Result<us
             })
             .collect(),
         playlists: pl_dtos,
-        history: Vec::new(),
-        listening_events: Vec::new(),
+        history: history_dtos,
+        listening_events: event_dtos,
     };
 
     let plain = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
@@ -268,11 +309,60 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
     if payload.user_hash_id.starts_with("SNR-") {
         let _ = db.set_pref("user_hash_id", &payload.user_hash_id);
     }
+    if !payload.user_number_id.trim().is_empty() {
+        let _ = db.set_pref("user_number_id", payload.user_number_id.trim());
+    }
     if !payload.display_name.trim().is_empty() {
         let _ = db.set_pref("profile_name", payload.display_name.trim());
     }
+    if let Some(rest) = payload.timezone_id.strip_prefix("OFFSET:") {
+        if rest.parse::<i32>().is_ok() {
+            let _ = db.set_pref("timezone_offset_min", rest);
+        }
+    }
+    match payload.theme_mode.to_ascii_uppercase().as_str() {
+        "DARK" => { let _ = db.set_pref("theme", "Dark"); }
+        "AMOLED" => { let _ = db.set_pref("theme", "Amoled"); }
+        "LIGHT" => { let _ = db.set_pref("theme", "Light"); }
+        _ => {}
+    }
+    match payload.app_language.to_ascii_uppercase().as_str() {
+        "EN" => { let _ = db.set_pref("language", "En"); }
+        "ID" => { let _ = db.set_pref("language", "Id"); }
+        _ => {}
+    }
+    let _ = db.set_pref(
+        "autoplay_enabled",
+        if payload.autoplay_enabled { "1" } else { "0" },
+    );
+    if !payload.search_history.is_empty() {
+        let mut merged = db.load_prefs().search_history;
+        for h in &payload.search_history {
+            if !h.trim().is_empty() && !merged.iter().any(|x| x.eq_ignore_ascii_case(h)) {
+                merged.push(h.trim().to_string());
+            }
+        }
+        merged.truncate(10);
+        let _ = db.save_search_history(&merged);
+    }
+    if payload.min_audio_duration_sec > 0 {
+        let _ = db.set_pref("min_duration_sec", &payload.min_audio_duration_sec.to_string());
+    }
+    if payload.min_audio_size_kb > 0 {
+        let _ = db.set_pref("min_size_kb", &payload.min_audio_size_kb.to_string());
+    }
+
+    let sanitize_art = |opt: &Option<String>| -> Option<String> {
+        opt.as_deref()
+            .filter(|u| u.starts_with("https://") || u.starts_with("file://"))
+            .map(String::from)
+    };
     let mut track_map = std::collections::HashMap::new();
     for dto in &payload.tracks {
+        let existing_liked = db
+            .get_track_by_id(&dto.id)
+            .map(|t| t.is_liked)
+            .unwrap_or(false);
         let track = Track {
             id: dto.id.clone(),
             source: TrackSource::from_db(&dto.source),
@@ -280,19 +370,22 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
             artist: dto.artist.clone(),
             album: dto.album.clone(),
             duration_ms: dto.duration_ms.max(0) as u64,
-            artwork_uri: dto.artwork_uri.clone(),
+            artwork_uri: sanitize_art(&dto.artwork_uri),
             local_path: dto.local_uri.clone().filter(|p| Path::new(p).exists()),
-            is_liked: dto.is_liked,
+            is_liked: dto.is_liked || existing_liked,
             liked_at: dto.liked_at,
         };
         let _ = db.upsert_track(&track);
-        if dto.is_liked {
+        if track.is_liked {
             let _ = db.set_liked(&track.id, true, dto.liked_at);
         }
         track_map.insert(track.id.clone(), track);
     }
     for pl in &payload.playlists {
-        if let Ok(pid) = db.create_playlist(&pl.name) {
+        let pid = db
+            .find_playlist_by_name_ci(&pl.name)
+            .or_else(|| db.create_playlist(&pl.name).ok());
+        if let Some(pid) = pid {
             for tid in &pl.track_ids {
                 if let Some(track) = track_map.get(tid) {
                     let _ = db.add_track_to_playlist(pid, track);
@@ -300,12 +393,28 @@ pub fn import_from_file(db: &Database, path: &Path, passphrase: &str) -> Result<
             }
         }
     }
+    for h in &payload.history {
+        if track_map.contains_key(&h.track_id) {
+            let _ = db.upsert_history_raw(&h.track_id, h.played_at, h.last_position_ms);
+        }
+    }
     for ev in &payload.listening_events {
+        if ev.listened_ms <= 0 {
+            continue;
+        }
+        if db.has_listening_event(&ev.track_id, ev.started_at_epoch_ms, ev.listened_ms) {
+            continue;
+        }
+        let src = if ev.source.eq_ignore_ascii_case("LOCAL") {
+            "LOCAL"
+        } else {
+            "YOUTUBE"
+        };
         let _ = db.insert_raw_listening_event(
             &ev.track_id,
             &ev.track_title,
             &ev.artist,
-            &ev.source,
+            src,
             ev.started_at_epoch_ms,
             ev.listened_ms,
         );
@@ -331,5 +440,37 @@ mod tests {
         // Flip header byte (AAD bound in v2!)
         blob[6] ^= 0xFF;
         assert!(decrypt(&blob, "strong-pass").is_err());
+    }
+
+    #[test]
+    fn export_and_import_deduplicates_playlists_and_events() {
+        let db = Database::open_in_memory().unwrap();
+        let t = Track {
+            id: "yt:bak1".into(),
+            source: TrackSource::YouTube,
+            title: "Track One".into(),
+            artist: "Artist".into(),
+            album: None,
+            duration_ms: 120_000,
+            artwork_uri: Some("https://i.ytimg.com/vi/bak1/sddefault.jpg".into()),
+            local_path: None,
+            is_liked: true,
+            liked_at: Some(1000),
+        };
+        db.upsert_track(&t).unwrap();
+        let _ = db.set_liked(&t.id, true, Some(1000));
+        let pid = db.create_playlist("Favorites").unwrap();
+        let _ = db.add_track_to_playlist(pid, &t);
+        db.record_play(&t, 45_000).unwrap();
+
+        let tmp = std::env::temp_dir().join("sonora_backup_dedupe_test.sonora");
+        export_to_file(&db, &tmp, "secret123").unwrap();
+        import_from_file(&db, &tmp, "secret123").unwrap();
+        import_from_file(&db, &tmp, "secret123").unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        assert_eq!(db.list_playlists().unwrap().len(), 1);
+        assert_eq!(db.list_listening_events_raw().len(), 1);
+        assert!(db.get_track_by_id("yt:bak1").unwrap().is_liked);
     }
 }

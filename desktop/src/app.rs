@@ -235,6 +235,10 @@ pub enum Message {
     ExportBackup,
     ImportBackup,
     OpenUrl(&'static str),
+    OpenLatestRelease,
+    RequestClearAction(&'static str),
+    ConfirmClearAction,
+    CancelClearAction,
     CheckUpdates,
     UpdateCheckFinished(Result<(String, String), String>),
     ExportLyricCard,
@@ -273,8 +277,9 @@ pub struct SonoraApp {
     pub data_usage_bytes: u64,
     pub search_history: Vec<String>,
     pub pinned_playlist_ids: Vec<i64>,
-    pub last_removed_playlist: Option<(i64, Track)>,
+    pub last_removed_playlist: Option<(i64, Track, i64, u8)>,
     pub confirm_delete_playlist: Option<i64>,
+    pub confirm_clear_action: Option<&'static str>,
     pub confirm_delete_track: Option<String>,
     pub select_mode: bool,
     pub selected_track_ids: HashSet<String>,
@@ -418,6 +423,7 @@ impl SonoraApp {
             pinned_playlist_ids: prefs.pinned_playlist_ids,
             last_removed_playlist: None,
             confirm_delete_playlist: None,
+            confirm_clear_action: None,
             confirm_delete_track: None,
             select_mode: false,
             selected_track_ids: HashSet::new(),
@@ -1338,11 +1344,11 @@ impl SonoraApp {
                 Task::none()
             }
             Message::PlaylistNameInput(v) => {
-                self.playlist_name_input = v;
+                self.playlist_name_input = v.chars().take(50).collect();
                 Task::none()
             }
             Message::PlaylistRenameInput(v) => {
-                self.playlist_rename_input = v;
+                self.playlist_rename_input = v.chars().take(50).collect();
                 Task::none()
             }
             Message::CreatePlaylist => {
@@ -1386,9 +1392,14 @@ impl SonoraApp {
             }
             Message::OpenPlaylist(id) => {
                 if id.is_some() {
+                    if self.tab != NavTab::Playlists {
+                        self.nav_back.push(self.tab);
+                        self.nav_forward.clear();
+                    }
                     self.tab = NavTab::Playlists;
                 }
                 self.active_playlist_id = id;
+                self.confirm_delete_playlist = None;
                 self.playlist_rename_input = id
                     .and_then(|pid| self.playlists.iter().find(|p| p.id == pid))
                     .map(|p| p.name.clone())
@@ -1423,10 +1434,19 @@ impl SonoraApp {
             Message::TogglePinPlaylist(id) => {
                 if let Some(pos) = self.pinned_playlist_ids.iter().position(|x| *x == id) {
                     self.pinned_playlist_ids.remove(pos);
-                } else if self.pinned_playlist_ids.len() < 4 {
-                    self.pinned_playlist_ids.push(id);
                 } else {
-                    self.status_message = Some("Max 4 pinned playlists".to_string());
+                    self.pinned_playlist_ids.insert(0, id);
+                    if self.pinned_playlist_ids.len() > 4 {
+                        let evicted_id = self.pinned_playlist_ids.pop();
+                        if let Some(eid) = evicted_id {
+                            if let Some(name) =
+                                self.playlists.iter().find(|p| p.id == eid).map(|p| p.name.clone())
+                            {
+                                self.status_message =
+                                    Some(format!("Max 4 pinned — unpinned \"{name}\""));
+                            }
+                        }
+                    }
                 }
                 if let Ok(db) = self.db.lock() {
                     let _ = db.save_pinned_playlists(&self.pinned_playlist_ids);
@@ -1435,15 +1455,22 @@ impl SonoraApp {
                 Task::none()
             }
             Message::AddTrackToPlaylist(pid, track) => {
-                if let Ok(db) = self.db.lock() {
-                    let _ = db.add_track_to_playlist(pid, &track);
-                }
+                let inserted = self
+                    .db
+                    .lock()
+                    .ok()
+                    .and_then(|db| db.add_track_to_playlist(pid, &track).ok())
+                    .unwrap_or(false);
                 self.picker_track = None;
                 self.refresh_playlists();
                 if self.active_playlist_id == Some(pid) {
                     self.refresh_active_playlist();
                 }
-                self.status_message = Some(format!("Added \"{}\" to playlist", track.title));
+                self.status_message = Some(if inserted {
+                    format!("Added \"{}\" to playlist", track.title)
+                } else {
+                    format!("\"{}\" is already in playlist", track.title)
+                });
                 Task::none()
             }
             Message::RemoveFromPlaylist(pid, track_id) => {
@@ -1451,41 +1478,59 @@ impl SonoraApp {
                     .playlist_entries
                     .iter()
                     .find(|e| e.track.id == track_id)
-                    .map(|e| e.track.clone());
+                    .map(|e| (e.track.clone(), e.position, e.repeat_count));
                 if let Ok(db) = self.db.lock() {
                     let _ = db.remove_from_playlist(pid, &track_id);
                 }
-                if let Some(t) = removed {
-                    self.last_removed_playlist = Some((pid, t));
+                if let Some((t, pos, rep)) = removed {
+                    self.status_message = Some(format!("Removed \"{}\"", t.title));
+                    self.last_removed_playlist = Some((pid, t, pos, rep));
                 }
                 self.refresh_playlists();
                 self.refresh_active_playlist();
                 Task::none()
             }
             Message::UndoPlaylistRemove => {
-                if let Some((pid, track)) = self.last_removed_playlist.take() {
+                if let Some((pid, track, pos, rep)) = self.last_removed_playlist.take() {
                     if let Ok(db) = self.db.lock() {
-                        let _ = db.add_track_to_playlist(pid, &track);
+                        let _ = db.add_track_to_playlist_at(pid, &track, pos, rep);
                     }
                     self.refresh_playlists();
                     if self.active_playlist_id == Some(pid) {
                         self.refresh_active_playlist();
                     }
+                    self.status_message = Some(format!("Restored \"{}\"", track.title));
                 }
                 Task::none()
             }
             Message::DownloadPlaylistAll => {
-                let mut tasks = Vec::new();
                 let yt_tracks: Vec<Track> = self
                     .playlist_entries
                     .iter()
                     .map(|e| e.track.clone())
-                    .filter(|t| t.source == TrackSource::YouTube && !self.downloading_ids.contains(&t.id))
-                    .take(10)
+                    .filter(|t| {
+                        t.source == TrackSource::YouTube
+                            && !self.downloading_ids.contains(&t.id)
+                            && self
+                                .db
+                                .lock()
+                                .ok()
+                                .and_then(|db| db.get_downloaded_path(&t.id))
+                                .map(|p| !std::path::Path::new(&p).exists())
+                                .unwrap_or(true)
+                    })
                     .collect();
+                if yt_tracks.is_empty() {
+                    self.status_message =
+                        Some("All playlist tracks are already offline".to_string());
+                    return Task::none();
+                }
+                let queued = yt_tracks.len();
+                let mut tasks = Vec::with_capacity(queued);
                 for t in yt_tracks {
                     tasks.push(self.update(Message::DownloadTrackOffline(t)));
                 }
+                self.status_message = Some(format!("Queued {queued} offline downloads"));
                 Task::batch(tasks)
             }
             Message::RemoveSingleDownload(track_id) => {
@@ -1675,9 +1720,10 @@ impl SonoraApp {
                 Task::none()
             }
             Message::ProfileNameInput(v) => {
-                self.profile_name = v.clone();
+                let capped: String = v.chars().take(40).collect();
+                self.profile_name = capped.clone();
                 if let Ok(db) = self.db.lock() {
-                    let _ = db.set_pref("profile_name", v.trim());
+                    let _ = db.set_pref("profile_name", capped.trim());
                 }
                 Task::none()
             }
@@ -1928,7 +1974,15 @@ impl SonoraApp {
                         if let Ok(db) = self.db.lock() {
                             let prefs = db.load_prefs();
                             self.user_hash_id = prefs.user_hash_id;
+                            self.user_number_id = prefs.user_number_id;
                             self.profile_name = prefs.profile_name;
+                            self.theme = prefs.theme;
+                            self.lang = prefs.language;
+                            self.autoplay_enabled = prefs.autoplay_enabled;
+                            self.search_history = prefs.search_history;
+                            self.min_duration_sec = prefs.min_duration_sec;
+                            self.min_size_kb = prefs.min_size_kb;
+                            self.timezone_offset_min = prefs.timezone_offset_min;
                         }
                         self.refresh_library();
                         self.refresh_playlists();
@@ -1943,6 +1997,29 @@ impl SonoraApp {
                 open_safe_https_url(url);
                 Task::none()
             }
+            Message::OpenLatestRelease => {
+                if let Some(url) = self.latest_release_url.clone() {
+                    open_safe_https_url(&url);
+                }
+                Task::none()
+            }
+            Message::RequestClearAction(kind) => {
+                self.confirm_clear_action = Some(kind);
+                Task::none()
+            }
+            Message::CancelClearAction => {
+                self.confirm_clear_action = None;
+                Task::none()
+            }
+            Message::ConfirmClearAction => {
+                let kind = self.confirm_clear_action.take();
+                match kind {
+                    Some("cache") => self.update(Message::ClearCache),
+                    Some("downloads") => self.update(Message::ClearDownloads),
+                    Some("data") => self.update(Message::ResetDataUsage),
+                    _ => Task::none(),
+                }
+            }
             Message::CheckUpdates => {
                 self.update_status = Some("Checking GitHub Releases...".to_string());
                 let client = self.http.clone();
@@ -1955,9 +2032,9 @@ impl SonoraApp {
                 match res {
                     Ok((tag, html_url)) => {
                         let current = env!("CARGO_PKG_VERSION");
-                        let remote = tag.trim_start_matches('v');
-                        if remote != current {
-                            self.update_status = Some(format!("Latest release: {tag} (current: v{current})"));
+                        if is_newer_version(current, &tag) {
+                            self.update_status =
+                                Some(format!("Update available: {tag} (current: v{current})"));
                             self.latest_release_url = Some(html_url);
                         } else {
                             self.update_status = Some(format!("Up to date (v{current})"));
@@ -2641,7 +2718,13 @@ pub const RELEASES_URL: &str = "https://github.com/MuaraAI/Sonora/releases/";
 pub const LICENSE_URL: &str = "https://github.com/MuaraAI/Sonora/blob/main/LICENSE";
 pub const WEBSITE_URL: &str = "https://sonora.muaraai.com";
 pub const GITHUB_URL: &str = "https://github.com/MuaraAI/Sonora";
-pub const BUG_REPORT_URL: &str = "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml";
+pub const BUG_REPORT_URL: &str = if cfg!(target_os = "windows") {
+    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20Windows"
+} else if cfg!(target_os = "macos") {
+    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20macOS"
+} else {
+    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20Linux"
+};
 pub const FEATURE_REQUEST_URL: &str =
     "https://github.com/MuaraAI/Sonora/issues/new?template=feature_request.yml";
 pub const SAWERIA_URL: &str = "https://saweria.co/MuaraAI";
@@ -2663,6 +2746,46 @@ fn open_safe_https_url(url: &str) {
     let _ = std::process::Command::new("rundll32")
         .args(["url.dll,FileProtocolHandler", url])
         .spawn();
+}
+
+pub fn is_newer_version(current: &str, remote: &str) -> bool {
+    let parse = |s: &str| -> (Vec<u64>, bool) {
+        let trimmed = s.trim().trim_start_matches(['v', 'V']);
+        let (core, is_pre) = match trimmed.split_once('-') {
+            Some((c, _)) => (c, true),
+            None => (trimmed, false),
+        };
+        let parts: Vec<u64> = core
+            .split('.')
+            .take(3)
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect();
+        let mut padded = [0u64; 3];
+        for (i, v) in parts.iter().enumerate() {
+            padded[i] = *v;
+        }
+        (padded.to_vec(), is_pre)
+    };
+    let (cur, cur_pre) = parse(current);
+    let (rem, rem_pre) = parse(remote);
+    if rem != cur {
+        return rem > cur;
+    }
+    cur_pre && !rem_pre
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn semver_comparison_handles_v_prefix_and_downgrade() {
+        assert!(!is_newer_version("0.0.22", "v0.0.21"));
+        assert!(!is_newer_version("0.0.22", "v0.0.22"));
+        assert!(is_newer_version("0.0.22", "v0.0.23"));
+        assert!(is_newer_version("0.0.22-rc1", "v0.0.22"));
+        assert!(is_newer_version("0.0.22", "v0.1.0"));
+    }
 }
 
 async fn check_latest_release(client: &reqwest::Client) -> Result<(String, String), String> {

@@ -1310,6 +1310,18 @@ fn render_playlists<'a>(
     let mut col = column![text(s.playlists).font(DISPLAY_FONT).size(26).color(p.text)].spacing(14);
 
     if let Some(pid) = app.active_playlist_id {
+        let pl_artworks: Vec<String> = app
+            .playlists
+            .iter()
+            .find(|p| p.id == pid)
+            .map(|p| p.artworks.clone())
+            .unwrap_or_default();
+        let total_pl_ms: u64 = app.playlist_entries.iter().map(|e| e.track.duration_ms).sum();
+        let pl_meta = format!(
+            "{} · {}",
+            track_count_label(app.playlist_entries.len(), s.tracks_label),
+            format_duration_human(total_pl_ms)
+        );
         col = col.push(
             row![
                 icon_btn_tip(
@@ -1320,13 +1332,19 @@ fn render_playlists<'a>(
                     s.back,
                     Message::OpenPlaylist(None),
                 ),
-                styled_input(
-                    s.new_playlist,
-                    &app.playlist_rename_input,
-                    p,
-                    Message::PlaylistRenameInput,
-                    Message::RenameActivePlaylist
-                ),
+                render_playlist_cover(app, &pl_artworks, 84.0, 10.0, p),
+                column![
+                    styled_input(
+                        s.new_playlist,
+                        &app.playlist_rename_input,
+                        p,
+                        Message::PlaylistRenameInput,
+                        Message::RenameActivePlaylist
+                    ),
+                    text(pl_meta).font(MONO_FONT).size(12).color(p.muted),
+                ]
+                .spacing(6)
+                .width(Length::Fill),
                 ghost_btn(s.rename, p, Message::RenameActivePlaylist),
                 icon_btn_tip(
                     icons::TRASH_SVG,
@@ -1337,28 +1355,40 @@ fn render_playlists<'a>(
                     Message::DeletePlaylist(pid),
                 ),
             ]
-            .spacing(8)
+            .spacing(10)
             .align_y(Vertical::Center),
         );
 
+        let has_entries = !app.playlist_entries.is_empty();
+        let has_yt_to_dl = app
+            .playlist_entries
+            .iter()
+            .any(|e| e.track.source == TrackSource::YouTube);
         let mut top_bar = row![
-            accent_btn(
+            action_btn_enabled(
                 s.play_all,
+                has_entries,
                 p,
                 Message::PlayPlaylistEntry {
                     index: 0,
                     shuffle: false
                 }
             ),
-            ghost_btn(
+            action_btn_enabled(
                 s.shuffle,
+                has_entries,
                 p,
                 Message::PlayPlaylistEntry {
                     index: 0,
                     shuffle: true
                 }
             ),
-            ghost_btn(s.download_all, p, Message::DownloadPlaylistAll),
+            action_btn_enabled(
+                s.download_all,
+                has_yt_to_dl,
+                p,
+                Message::DownloadPlaylistAll
+            ),
             ghost_btn(
                 if app.pinned_playlist_ids.contains(&pid) {
                     s.unpin
@@ -2345,7 +2375,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                         .font(MONO_FONT)
                         .size(13)
                         .color(p.muted),
-                    ghost_btn(s.clear_cache, p, Message::ClearCache),
+                    ghost_btn(s.clear_cache, p, Message::RequestClearAction("cache")),
                 ]
                 .spacing(10)
                 .align_y(Vertical::Center)
@@ -2359,7 +2389,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                         .font(MONO_FONT)
                         .size(13)
                         .color(p.muted),
-                    ghost_btn(s.clear_cache, p, Message::ClearDownloads),
+                    ghost_btn(s.clear_cache, p, Message::RequestClearAction("downloads")),
                 ]
                 .spacing(10)
                 .align_y(Vertical::Center)
@@ -2376,7 +2406,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                     .font(MONO_FONT)
                     .size(13)
                     .color(p.muted),
-                    ghost_btn(s.reset, p, Message::ResetDataUsage),
+                    ghost_btn(s.reset, p, Message::RequestClearAction("data")),
                 ]
                 .spacing(10)
                 .align_y(Vertical::Center)
@@ -2416,7 +2446,8 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
         .width(Length::Fill)
         .style(move |_| card_style(p));
 
-    let can_export = !app.backup_path.trim().is_empty() && app.backup_passphrase.len() >= 6;
+    let can_export = !app.backup_path.trim().is_empty() && app.backup_passphrase.trim().len() >= 6;
+    let can_import = !app.backup_path.trim().is_empty() && !app.backup_passphrase.trim().is_empty();
     let backup_card = container(
         column![
             text(s.backup)
@@ -2434,7 +2465,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 Message::BackupPathInput,
                 Message::ExportBackup
             ),
-            text_input("Passphrase (min 6 chars)", &app.backup_passphrase)
+            text_input("Passphrase (min 6 chars for export)", &app.backup_passphrase)
                 .secure(true)
                 .on_input(Message::BackupPassphraseInput)
                 .padding([9, 14])
@@ -2442,7 +2473,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 .style(move |_t, st| input_style(p, st)),
             row![
                 action_btn_enabled(s.export_backup, can_export, p, Message::ExportBackup),
-                action_btn_enabled(s.restore_backup, can_export, p, Message::ImportBackup),
+                action_btn_enabled(s.restore_backup, can_import, p, Message::ImportBackup),
             ]
             .spacing(10)
             .wrap(),
@@ -2523,7 +2554,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 Message::ExcludeInput,
                 Message::AddExcludedFolder
             ),
-            ghost_btn(s.add_folder, p, Message::AddExcludedFolder),
+            ghost_btn("Exclude", p, Message::AddExcludedFolder),
         ]
         .spacing(8),
     ]
@@ -2616,7 +2647,13 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
     .spacing(8);
 
     if let Some(upd) = app.update_status.as_deref() {
-        about_col = about_col.push(text(upd).font(MONO_FONT).size(12).color(p.accent));
+        let mut upd_row = row![text(upd).font(MONO_FONT).size(12).color(p.accent)]
+            .spacing(10)
+            .align_y(Vertical::Center);
+        if app.latest_release_url.is_some() {
+            upd_row = upd_row.push(accent_btn(s.releases, p, Message::OpenLatestRelease));
+        }
+        about_col = about_col.push(upd_row);
     }
 
     let about_card = container(about_col)
@@ -2624,16 +2661,39 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
         .width(Length::Fill)
         .style(move |_| card_style(p));
 
-    column![
+    let mut settings_col = column![
         text(s.settings).font(DISPLAY_FONT).size(26).color(p.text),
-        general,
-        eq_card,
-        backup_card,
-        folders_card,
-        about_card,
     ]
-    .spacing(14)
-    .into()
+    .spacing(14);
+    if let Some(kind) = app.confirm_clear_action {
+        let prompt = match kind {
+            "cache" => "Clear cached stream files?",
+            "downloads" => "Clear all offline downloads? Local music stays untouched.",
+            _ => "Reset estimated data usage counter?",
+        };
+        settings_col = settings_col.push(
+            container(
+                row![
+                    text(prompt).font(BODY_FONT).size(13).color(p.text),
+                    space().width(Length::Fill),
+                    accent_btn(s.confirm, p, Message::ConfirmClearAction),
+                    ghost_btn(s.cancel, p, Message::CancelClearAction),
+                ]
+                .spacing(8)
+                .align_y(Vertical::Center),
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(move |_| card_style_alt(p)),
+        );
+    }
+    settings_col
+        .push(general)
+        .push(eq_card)
+        .push(backup_card)
+        .push(folders_card)
+        .push(about_card)
+        .into()
 }
 
 fn render_eq_controls<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {

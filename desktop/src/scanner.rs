@@ -7,8 +7,34 @@ use std::path::Path;
 use std::process::Command;
 use walkdir::WalkDir;
 
-const ALLOWED_EXTS: &[&str] = &["mp3", "m4a", "flac", "wav", "ogg", "aac"];
+const ALLOWED_EXTS: &[&str] = &["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"];
 const MAX_EMBEDDED_ART_BYTES: usize = 2 * 1024 * 1024;
+const MAX_SCAN_DEPTH: usize = 6;
+const MAX_SCAN_FILES: usize = 5000;
+const DEFAULT_NON_MUSIC_SEGMENTS: &[&str] = &[
+    "whatsapp voice notes",
+    "whatsapp audio",
+    "notifications",
+    "ringtones",
+    "alarms",
+    "call recordings",
+    "voice recorder",
+    ".thumbnails",
+];
+
+pub fn should_skip_path(path: &str, excluded_tokens: &[String]) -> bool {
+    let norm = format!("/{}/", path.replace('\\', "/").to_ascii_lowercase().trim_matches('/'));
+    if DEFAULT_NON_MUSIC_SEGMENTS
+        .iter()
+        .any(|seg| norm.contains(&format!("/{seg}/")))
+    {
+        return true;
+    }
+    excluded_tokens.iter().any(|tok| {
+        let t = tok.trim().trim_matches('/').to_ascii_lowercase();
+        !t.is_empty() && norm.contains(&format!("/{t}/"))
+    })
+}
 
 pub fn scan_folders(
     folders: &[String],
@@ -35,7 +61,15 @@ pub fn scan_folders(
         if !root.exists() || !root.is_dir() {
             continue;
         }
-        for entry in WalkDir::new(root).follow_links(false).into_iter().flatten() {
+        for entry in WalkDir::new(root)
+            .max_depth(MAX_SCAN_DEPTH)
+            .follow_links(false)
+            .into_iter()
+            .flatten()
+        {
+            if tracks.len() >= MAX_SCAN_FILES {
+                break;
+            }
             let path = entry.path();
             if !path.is_file() {
                 continue;
@@ -57,8 +91,7 @@ pub fn scan_folders(
             }
             let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
             let path_str = canonical.to_string_lossy().to_string();
-            let path_lower = path_str.to_ascii_lowercase();
-            if excluded_norm.iter().any(|ex| path_lower.contains(ex)) {
+            if should_skip_path(&path_str, &excluded_norm) {
                 continue;
             }
             let stem = path
@@ -280,4 +313,20 @@ fn split_artist_title(stem: &str) -> (String, String) {
         }
     }
     ("Local Audio".to_string(), stem.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_skip_path;
+
+    #[test]
+    fn skips_default_and_exact_segment_excluded_folders() {
+        let ex = vec!["podcasts".to_string()];
+        assert!(should_skip_path("/home/user/Music/Ringtones/tone.mp3", &ex));
+        assert!(should_skip_path("/home/user/WhatsApp Audio/msg.opus", &ex));
+        assert!(should_skip_path("/home/user/Podcasts/ep1.mp3", &ex));
+        // Exact segment match must NOT skip a song whose filename merely contains "ringtones" or "podcasts"
+        assert!(!should_skip_path("/home/user/Music/Rock/podcasts_anthem.mp3", &ex));
+        assert!(!should_skip_path("/home/user/Music/Pop/ringtones_remix.mp3", &ex));
+    }
 }

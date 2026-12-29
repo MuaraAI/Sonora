@@ -463,6 +463,75 @@ impl Database {
         Ok(())
     }
 
+    pub fn list_history_raw(&self) -> Vec<(String, i64, i64)> {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT track_id, played_at, position_ms FROM history ORDER BY played_at DESC LIMIT 200")
+        else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .ok()
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn upsert_history_raw(&self, track_id: &str, played_at: i64, pos_ms: i64) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO history (track_id, played_at, position_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT(track_id) DO UPDATE SET
+               played_at = MAX(history.played_at, excluded.played_at),
+               position_ms = excluded.position_ms",
+            params![track_id, played_at.max(0), pos_ms.max(0)],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_listening_events_raw(&self) -> Vec<(String, String, String, String, i64, i64)> {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT track_id, title, artist, source, started_at, listened_ms
+             FROM listening_events ORDER BY started_at ASC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .ok()
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    pub fn has_listening_event(&self, track_id: &str, started_at: i64, listened_ms: i64) -> bool {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM listening_events WHERE track_id = ?1 AND started_at = ?2 AND listened_ms = ?3 LIMIT 1",
+                params![track_id, started_at, listened_ms],
+                |_| Ok(()),
+            )
+            .is_ok()
+    }
+
+    pub fn find_playlist_by_name_ci(&self, name: &str) -> Option<i64> {
+        let clean = name.trim().to_ascii_lowercase();
+        self.conn
+            .query_row(
+                "SELECT id FROM playlists WHERE LOWER(TRIM(name)) = ?1 LIMIT 1",
+                [clean],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
     pub fn insert_raw_listening_event(
         &self,
         track_id: &str,
@@ -805,7 +874,7 @@ impl Database {
             .unwrap_or_default()
     }
 
-    pub fn add_track_to_playlist(&self, playlist_id: i64, track: &Track) -> rusqlite::Result<()> {
+    pub fn add_track_to_playlist(&self, playlist_id: i64, track: &Track) -> rusqlite::Result<bool> {
         self.upsert_track(track)?;
         let next_pos: i64 = self
             .conn
@@ -815,12 +884,33 @@ impl Database {
                 |r| r.get(0),
             )
             .unwrap_or(0);
-        self.conn.execute(
+        let changed = self.conn.execute(
             "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, repeat_count)
              VALUES (?1, ?2, ?3, 1)",
             params![playlist_id, track.id, next_pos],
         )?;
-        Ok(())
+        Ok(changed > 0)
+    }
+
+    pub fn add_track_to_playlist_at(
+        &self,
+        playlist_id: i64,
+        track: &Track,
+        position: i64,
+        repeat_count: u8,
+    ) -> rusqlite::Result<bool> {
+        self.upsert_track(track)?;
+        let safe_pos = position.max(0);
+        self.conn.execute(
+            "UPDATE playlist_tracks SET position = position + 1 WHERE playlist_id = ?1 AND position >= ?2",
+            params![playlist_id, safe_pos],
+        )?;
+        let changed = self.conn.execute(
+            "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, repeat_count)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![playlist_id, track.id, safe_pos, repeat_count.clamp(1, 20) as i64],
+        )?;
+        Ok(changed > 0)
     }
 
     pub fn list_playlist_entries(&self, playlist_id: i64) -> rusqlite::Result<Vec<PlaylistEntry>> {
