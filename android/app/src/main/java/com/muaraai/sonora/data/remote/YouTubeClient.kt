@@ -355,7 +355,13 @@ object YouTubeClient {
             val match = Regex("\"description\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])+)\"")
                 .find(shelf.take(64_000))
                 ?: return@runCatching null
-            unescapeJsonBasic(match.groupValues[1]).replace("\\n", "\n").trim().takeIf { it.isNotEmpty() }
+            val raw = match.groupValues[1]
+            val decoded = runCatching {
+                json.parseToJsonElement("\"$raw\"").jsonPrimitive.content
+            }.getOrElse {
+                unescapeJsonBasic(raw.replace("\\r", "").replace("\\n", "\n"))
+            }
+            decoded.replace("\r", "").trim().takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
