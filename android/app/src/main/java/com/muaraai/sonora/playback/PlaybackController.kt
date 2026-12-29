@@ -67,6 +67,7 @@ class PlaybackController(
     private var lastRemovedTrack: Triple<Int, Track, Int>? = null
     private var retriedExpiryForTrackId: String? = null
     private var fallbackToStreamForTrackId: String? = null
+    private val failedClientsForCurrentTrack = mutableSetOf<String>()
     private var recoveryRefreshCount: Int = 0
     private var consecutiveAutoSkips: Int = 0
     private var healthyProgressMs: Long = 0L
@@ -170,8 +171,7 @@ class PlaybackController(
                     mediaController?.seekTo(0L)
                     mediaController?.play()
                 } else {
-                    retriedExpiryForTrackId = null
-                    networkRetryCount = 0
+                    resetRecoveryCounters()
                     playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
@@ -204,6 +204,8 @@ class PlaybackController(
             ) {
                 recoveryRefreshCount += 1
                 retriedExpiryForTrackId = current.id
+                YouTubeClient.reportStreamUrlFailed(current.id.removePrefix("yt:"))
+                    ?.let { failedClientsForCurrentTrack.add(it) }
                 val resumePos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 launchResolve(current, resumePositionMs = resumePos)
                 return
@@ -225,9 +227,7 @@ class PlaybackController(
                 val next = queueManager.next(autoAdvance = true)
                 if (next != null && next.id != current.id) {
                     consecutiveAutoSkips += 1
-                    retriedExpiryForTrackId = null
-                    networkRetryCount = 0
-                    recoveryRefreshCount = 0
+                    resetRecoveryCounters()
                     playWhenResolved = true
                     syncQueueState()
                     launchResolve(next)
@@ -581,6 +581,7 @@ class PlaybackController(
     private fun resetRecoveryCounters() {
         retriedExpiryForTrackId = null
         fallbackToStreamForTrackId = null
+        failedClientsForCurrentTrack.clear()
         recoveryRefreshCount = 0
         networkRetryCount = 0
         healthyProgressMs = 0L
@@ -686,20 +687,28 @@ class PlaybackController(
                 val videoId = hydrated.id.removePrefix("yt:")
                 val prefetchKey = "$videoId|${preferredQuality.name}"
                 val nowMs = System.currentTimeMillis()
-                val cached = synchronized(prefetchedAudio) { prefetchedAudio.remove(prefetchKey) }
-                    ?.takeIf { (savedAt, audio) ->
-                        val urlExpiry = YouTubeClient.parseStreamExpiryMs(audio.streamUrl)
-                        if (urlExpiry != null) {
-                            nowMs + 60_000L < urlExpiry
-                        } else {
-                            nowMs - savedAt < PREFETCH_TTL_MS
+                val cached = if (failedClientsForCurrentTrack.isNotEmpty()) {
+                    null
+                } else {
+                    synchronized(prefetchedAudio) { prefetchedAudio.remove(prefetchKey) }
+                        ?.takeIf { (savedAt, audio) ->
+                            val urlExpiry = YouTubeClient.parseStreamExpiryMs(audio.streamUrl)
+                            if (urlExpiry != null) {
+                                nowMs + 60_000L < urlExpiry
+                            } else {
+                                nowMs - savedAt < PREFETCH_TTL_MS
+                            }
                         }
-                    }
-                    ?.second
+                        ?.second
+                }
                 val extracted = if (cached != null) {
                     cached
                 } else {
-                    val result = YouTubeClient.extractAudio(videoId, preferredQuality)
+                    val result = YouTubeClient.extractAudio(
+                        videoIdOrUrl = videoId,
+                        quality = preferredQuality,
+                        excludeClients = failedClientsForCurrentTrack.toSet()
+                    )
                     val got = result.getOrNull()
                     if (got == null) {
                         val detail = result.exceptionOrNull()?.message?.take(60)
