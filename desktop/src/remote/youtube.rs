@@ -74,7 +74,6 @@ const PLAYER_CLIENTS: &[ClientSpec] = &[
 #[derive(Debug, Clone)]
 pub struct ExtractedStream {
     pub stream_url: String,
-    pub hls_url: Option<String>,
     pub user_agent: String,
     pub ext: String,
     pub client_name: String,
@@ -205,6 +204,108 @@ pub async fn fetch_suggestions(client: &reqwest::Client, query: &str) -> Vec<Str
         return Vec::new();
     };
     parse_suggestions_json(&resp, 6)
+}
+
+pub async fn fetch_related_tracks(
+    client: &reqwest::Client,
+    video_id: &str,
+    limit: usize,
+) -> Vec<Track> {
+    let body = json!({
+        "videoId": video_id,
+        "playlistId": format!("RDAMVM{video_id}"),
+        "isAudioOnly": true,
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": YTM_CLIENT_VERSION,
+                "hl": "en",
+                "gl": "US"
+            }
+        }
+    });
+    let Ok(resp) = post_web_remix(
+        client,
+        "https://music.youtube.com/youtubei/v1/next?prettyPrint=false",
+        &body,
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    parse_related_json(&resp, video_id, limit.clamp(1, 20))
+}
+
+fn parse_related_json(response_text: &str, seed_id: &str, limit: usize) -> Vec<Track> {
+    static ID_RE: OnceLock<Regex> = OnceLock::new();
+    static TITLE_RE: OnceLock<Regex> = OnceLock::new();
+    static AUTHOR_RE: OnceLock<Regex> = OnceLock::new();
+    static THUMB_RE: OnceLock<Regex> = OnceLock::new();
+    static DUR_RE: OnceLock<Regex> = OnceLock::new();
+
+    let id_re = ID_RE.get_or_init(|| Regex::new(r#""videoId":"([A-Za-z0-9_-]{11})""#).unwrap());
+    let title_re =
+        TITLE_RE.get_or_init(|| Regex::new(r#""title":\{"runs":\[\{"text":"((?:\\.|[^"\\])+)"#).unwrap());
+    let author_re = AUTHOR_RE.get_or_init(|| {
+        Regex::new(r#""shortBylineText":\{"runs":\[\{"text":"((?:\\.|[^"\\])+)"#).unwrap()
+    });
+    let thumb_re = THUMB_RE.get_or_init(|| {
+        Regex::new(r#""(https://(?:lh3\.googleusercontent|yt3\.ggpht|i\.ytimg)\.com/[^"\\]+)""#).unwrap()
+    });
+    let dur_re = DUR_RE
+        .get_or_init(|| Regex::new(r#""lengthText":\{"runs":\[\{"text":"([0-9:]+)""#).unwrap());
+
+    let mut seen = HashSet::new();
+    seen.insert(seed_id.to_string());
+    let mut results = Vec::new();
+    for block in response_text.split("\"playlistPanelVideoRenderer\":").skip(1) {
+        if results.len() >= limit {
+            break;
+        }
+        let Some(vid_cap) = id_re.captures(block) else {
+            continue;
+        };
+        let vid = vid_cap[1].to_string();
+        if !seen.insert(vid.clone()) {
+            continue;
+        }
+        let Some(title) = title_re.captures(block).map(|c| unescape_basic(&c[1]).trim().to_string()) else {
+            continue;
+        };
+        let author = author_re
+            .captures(block)
+            .map(|c| {
+                unescape_basic(&c[1])
+                    .strip_suffix(" - Topic")
+                    .unwrap_or(&unescape_basic(&c[1]))
+                    .trim()
+                    .to_string()
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "YouTube Music".to_string());
+        let dur_ms = dur_re
+            .captures(block)
+            .map(|c| parse_duration_sec(&c[1]) * 1000)
+            .unwrap_or(0);
+        let thumb = thumb_re
+            .captures(block)
+            .map(|c| normalize_artwork_uri(&unescape_basic(&c[1])))
+            .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{vid}/sddefault.jpg"));
+
+        results.push(Track {
+            id: format!("yt:{vid}"),
+            source: TrackSource::YouTube,
+            title,
+            artist: author,
+            album: None,
+            duration_ms: dur_ms,
+            artwork_uri: Some(thumb),
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        });
+    }
+    results
 }
 
 pub async fn fetch_official_lyrics(client: &reqwest::Client, video_id: &str) -> Option<String> {
@@ -432,13 +533,6 @@ pub fn parse_player_json(
         return Err(format!("Playability {status}: {reason}"));
     }
 
-    let hls_url = root
-        .pointer("/streamingData/hlsManifestUrl")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|u| !u.is_empty() && is_allowed_stream_url(u))
-        .map(String::from);
-
     let adaptive = root
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
@@ -482,7 +576,6 @@ pub fn parse_player_json(
     if let Some((_, url)) = best_m4a {
         return Ok(ExtractedStream {
             stream_url: url,
-            hls_url,
             user_agent: user_agent.to_string(),
             ext: "m4a".to_string(),
             client_name: client_name.to_string(),
@@ -491,7 +584,6 @@ pub fn parse_player_json(
     if let Some((_, url, ext)) = best_other {
         return Ok(ExtractedStream {
             stream_url: url,
-            hls_url,
             user_agent: user_agent.to_string(),
             ext,
             client_name: client_name.to_string(),
@@ -743,6 +835,5 @@ mod tests {
         let stream = parse_player_json(player, AudioQuality::Medium, "UA-Test", "VISIONOS").unwrap();
         assert_eq!(stream.ext, "m4a");
         assert_eq!(stream.client_name, "VISIONOS");
-        assert!(stream.hls_url.is_some());
     }
 }

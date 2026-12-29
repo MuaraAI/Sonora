@@ -19,12 +19,13 @@ pub struct AudioSnapshot {
 }
 
 enum AudioCmd {
-    PlayFile { path: PathBuf, start_ms: u64 },
+    PlayFile { path: PathBuf, start_ms: u64, speed: f32 },
     Pause,
     Resume,
     Stop,
     Seek(u64),
     SetVolume(f32),
+    SetSpeed(f32),
 }
 
 #[derive(Clone)]
@@ -60,7 +61,8 @@ impl AudioEngine {
 
                 loop {
                     match rx.recv_timeout(Duration::from_millis(120)) {
-                        Ok(AudioCmd::PlayFile { path, start_ms }) => {
+                        Ok(AudioCmd::PlayFile { path, start_ms, speed }) => {
+                            let speed = speed.clamp(0.5, 2.5);
                             if stream_handle.is_none() {
                                 stream_handle = DeviceSinkBuilder::open_default_sink().ok();
                             }
@@ -81,6 +83,7 @@ impl AudioEngine {
                                         .unwrap_or(0);
                                     let new_player = Player::connect_new(handle.mixer());
                                     new_player.set_volume(volume);
+                                    new_player.set_speed(speed);
                                     new_player.append(source);
                                     if start_ms > 0 {
                                         let _ = new_player.try_seek(Duration::from_millis(start_ms));
@@ -148,6 +151,11 @@ impl AudioEngine {
                                 p.set_volume(volume);
                             }
                         }
+                        Ok(AudioCmd::SetSpeed(sp)) => {
+                            if let Some(p) = player.as_ref() {
+                                p.set_speed(sp.clamp(0.5, 2.5));
+                            }
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -178,8 +186,8 @@ impl AudioEngine {
         Self { tx, snapshot }
     }
 
-    pub fn play_file(&self, path: PathBuf, start_ms: u64) {
-        let _ = self.tx.send(AudioCmd::PlayFile { path, start_ms });
+    pub fn play_file(&self, path: PathBuf, start_ms: u64, speed: f32) {
+        let _ = self.tx.send(AudioCmd::PlayFile { path, start_ms, speed });
     }
 
     pub fn pause(&self) {
@@ -200,6 +208,10 @@ impl AudioEngine {
 
     pub fn set_volume(&self, volume: f32) {
         let _ = self.tx.send(AudioCmd::SetVolume(volume));
+    }
+
+    pub fn set_speed(&self, speed: f32) {
+        let _ = self.tx.send(AudioCmd::SetSpeed(speed));
     }
 
     pub fn snapshot(&self) -> AudioSnapshot {

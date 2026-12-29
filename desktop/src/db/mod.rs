@@ -15,6 +15,9 @@ pub struct AppPrefs {
     pub audio_quality: AudioQuality,
     pub volume: f32,
     pub user_hash_id: String,
+    pub profile_name: String,
+    pub autoplay_enabled: bool,
+    pub offline_mode: bool,
     pub local_folders: Vec<String>,
 }
 
@@ -142,6 +145,9 @@ impl Database {
                 id
             }
         };
+        let profile_name = self.get_pref("profile_name").unwrap_or_default();
+        let autoplay_enabled = self.get_pref("autoplay_enabled").as_deref() != Some("0");
+        let offline_mode = self.get_pref("offline_mode").as_deref() == Some("1");
         let local_folders = self
             .get_pref("local_folders")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
@@ -152,6 +158,9 @@ impl Database {
             audio_quality,
             volume,
             user_hash_id,
+            profile_name,
+            autoplay_enabled,
+            offline_mode,
             local_folders,
         }
     }
@@ -294,7 +303,34 @@ impl Database {
         Ok(())
     }
 
-    pub fn list_stats(&self, period: StatsPeriod) -> rusqlite::Result<(u64, Vec<ListeningStat>)> {
+    pub fn delete_track(&self, track_id: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM tracks WHERE id = ?1", [track_id])?;
+        Ok(())
+    }
+
+    pub fn top_artists_for_discovery(&self) -> Vec<String> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT artist FROM listening_events
+             WHERE source = 'YOUTUBE'
+             GROUP BY artist
+             ORDER BY SUM(listened_ms) DESC
+             LIMIT 6",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .ok()
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn list_stats(
+        &self,
+        period: StatsPeriod,
+        source_filter: Option<TrackSource>,
+    ) -> rusqlite::Result<(u64, u64, Vec<ListeningStat>)> {
         let now = Local::now();
         let since_ms: i64 = match period {
             StatsPeriod::Today => Local
@@ -310,22 +346,26 @@ impl Database {
                 .unwrap_or(0),
             StatsPeriod::AllTime => 0,
         };
+        let src_clause = match source_filter {
+            Some(s) => format!(" AND source = '{}'", s.as_str()),
+            None => String::new(),
+        };
+        let total_sql = format!(
+            "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1{src_clause}"
+        );
         let total_ms: i64 = self
             .conn
-            .query_row(
-                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1",
-                [since_ms],
-                |r| r.get(0),
-            )
+            .query_row(&total_sql, [since_ms], |r| r.get(0))
             .unwrap_or(0);
-        let mut stmt = self.conn.prepare(
+        let items_sql = format!(
             "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
              FROM listening_events
-             WHERE started_at >= ?1
+             WHERE started_at >= ?1{src_clause}
              GROUP BY track_id
              ORDER BY total DESC
-             LIMIT 25",
-        )?;
+             LIMIT 25"
+        );
+        let mut stmt = self.conn.prepare(&items_sql)?;
         let rows = stmt.query_map([since_ms], |r| {
             Ok(ListeningStat {
                 track_id: r.get(0)?,
@@ -337,7 +377,41 @@ impl Database {
             })
         })?;
         let stats: Vec<ListeningStat> = rows.collect::<rusqlite::Result<_>>()?;
-        Ok((total_ms.max(0) as u64, stats))
+        let streak_days = self.compute_streak_days(source_filter);
+        Ok((total_ms.max(0) as u64, streak_days, stats))
+    }
+
+    fn compute_streak_days(&self, source_filter: Option<TrackSource>) -> u64 {
+        let src_clause = match source_filter {
+            Some(s) => format!(" WHERE source = '{}'", s.as_str()),
+            None => String::new(),
+        };
+        let sql = format!("SELECT DISTINCT started_at FROM listening_events{src_clause}");
+        let Ok(mut stmt) = self.conn.prepare(&sql) else {
+            return 0;
+        };
+        let mut days = std::collections::HashSet::new();
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, i64>(0)) {
+            for ts in rows.flatten() {
+                if let Some(dt) = chrono::DateTime::from_timestamp_millis(ts) {
+                    let local_dt = dt.with_timezone(&Local);
+                    days.insert(local_dt.date_naive());
+                }
+            }
+        }
+        let mut streak = 0u64;
+        let mut day = Local::now().date_naive();
+        if !days.contains(&day) {
+            day = day.pred_opt().unwrap_or(day);
+        }
+        while days.contains(&day) {
+            streak += 1;
+            match day.pred_opt() {
+                Some(prev) => day = prev,
+                None => break,
+            }
+        }
+        streak
     }
 
     pub fn create_playlist(&self, name: &str) -> rusqlite::Result<i64> {
@@ -347,6 +421,17 @@ impl Database {
             params![clean, now_ms()],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_playlist(&self, id: i64, name: &str) -> rusqlite::Result<()> {
+        let clean = name.trim();
+        if !clean.is_empty() {
+            self.conn.execute(
+                "UPDATE playlists SET name = ?1 WHERE id = ?2",
+                params![clean, id],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn delete_playlist(&self, id: i64) -> rusqlite::Result<()> {

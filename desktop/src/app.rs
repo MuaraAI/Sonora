@@ -3,6 +3,7 @@ use crate::audio::cache::{
 };
 use crate::audio::AudioEngine;
 use crate::db::Database;
+use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
 use crate::domain::lrc::{active_line_index, parse_lrc, LyricLine};
 use crate::domain::models::{
     AudioQuality, ListeningStat, Playlist, PlaylistEntry, StatsPeriod, Track, TrackSource,
@@ -14,6 +15,7 @@ use crate::theme::{AppTheme, Language, Palette};
 use crate::ui;
 use iced::widget::image::Handle as ImageHandle;
 use iced::{Element, Subscription, Task, Theme};
+use rand::seq::SliceRandom;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -27,6 +29,7 @@ pub enum NavTab {
     Playlists,
     Stats,
     Settings,
+    NowPlaying,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,16 +41,55 @@ pub enum LibraryFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibrarySort {
+    Recent,
+    Title,
+    Artist,
+}
+
+impl LibrarySort {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Recent => Self::Title,
+            Self::Title => Self::Artist,
+            Self::Artist => Self::Recent,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Recent => "Recent",
+            Self::Title => "A–Z",
+            Self::Artist => "Artist",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightPanel {
     None,
     Queue,
     Lyrics,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatsSourceFilter {
+    All,
+    YouTube,
+    Local,
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(NavTab),
+    OpenNowPlaying,
+    CloseNowPlaying,
     SetLibraryFilter(LibraryFilter),
+    CycleLibrarySort,
+    ToggleLibraryGrid,
+    RefreshDiscovery,
+    DiscoveryLoaded(Vec<Track>),
+    SearchArtist(String),
     SearchInput(String),
     SubmitSearch,
     SuggestionsLoaded(String, Vec<String>),
@@ -61,6 +103,7 @@ pub enum Message {
     },
     StreamResolved {
         track_id: String,
+        client_name: String,
         result: Result<PathBuf, String>,
     },
     TogglePlayPause,
@@ -70,12 +113,19 @@ pub enum Message {
     VolumeChanged(f32),
     ToggleShuffle,
     CycleRepeat,
+    CycleSpeed,
+    CycleSleepTimer,
     TogglePanel(RightPanel),
     JumpToQueueIndex(usize),
+    MoveQueueItem(usize, usize),
     RemoveFromQueue(usize),
+    UndoQueueRemove,
     ClearQueue,
     ToggleLike(Track),
+    PlayNext(Track),
     AddToQueue(Track),
+    DeleteLibraryTrack(String),
+    OpenPlaylistPicker(Option<Track>),
     ArtworkLoaded {
         url: String,
         pixels: Option<(u32, u32, Vec<u8>)>,
@@ -85,22 +135,30 @@ pub enum Message {
         synced: Option<String>,
         plain: Option<String>,
     },
+    AutoplayLoaded(Vec<Track>),
     SeekToMs(u64),
     PlaylistNameInput(String),
+    PlaylistRenameInput(String),
     CreatePlaylist,
+    RenameActivePlaylist,
     OpenPlaylist(Option<i64>),
     DeletePlaylist(i64),
     AddTrackToPlaylist(i64, Track),
     RemoveFromPlaylist(i64, String),
     MovePlaylistItem(i64, usize, usize),
     ChangePlaylistRepeat(i64, String, u8),
-    PlayPlaylistEntry(usize),
+    PlayPlaylistEntry { index: usize, shuffle: bool },
     SetStatsPeriod(StatsPeriod),
+    SetStatsSource(StatsSourceFilter),
     CycleTheme,
     ToggleLanguage,
     CycleQuality,
+    ToggleAutoplay,
+    ToggleOfflineMode,
+    ProfileNameInput(String),
     FolderInput(String),
     AddFolder,
+    AddDefaultMusicFolder,
     RemoveFolder(usize),
     RescanFolders,
     ScanFinished(Vec<Track>),
@@ -115,13 +173,22 @@ pub struct SonoraApp {
     pub audio: AudioEngine,
     pub queue: QueueManager,
     pub tab: NavTab,
+    pub prev_tab: NavTab,
     pub library_filter: LibraryFilter,
+    pub library_sort: LibrarySort,
+    pub library_grid: bool,
     pub right_panel: RightPanel,
     pub theme: AppTheme,
     pub lang: Language,
     pub quality: AudioQuality,
     pub volume: f32,
+    pub speed: f32,
+    pub sleep_remaining_sec: Option<u64>,
+    pub sleep_end_of_track: bool,
     pub user_hash_id: String,
+    pub profile_name: String,
+    pub autoplay_enabled: bool,
+    pub offline_mode: bool,
     pub local_folders: Vec<String>,
     pub folder_input: String,
     pub cache_bytes: u64,
@@ -129,22 +196,29 @@ pub struct SonoraApp {
     pub suggestions: Vec<String>,
     pub search_results: Vec<Track>,
     pub local_search_results: Vec<Track>,
+    pub discovery_tracks: Vec<Track>,
+    pub discovery_loading: bool,
     pub is_searching: bool,
     pub is_loading_stream: bool,
+    pub active_stream_client: Option<String>,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub is_playing: bool,
     pub last_ended_seq: u64,
     pub session_accum_ms: u64,
-    pub last_tick_ms: Option<u64>,
+    pub last_removed_queue: Option<(usize, Track, u8)>,
+    pub picker_track: Option<Track>,
     pub tracks: Vec<Track>,
     pub history: Vec<Track>,
     pub playlists: Vec<Playlist>,
     pub active_playlist_id: Option<i64>,
     pub playlist_entries: Vec<PlaylistEntry>,
     pub playlist_name_input: String,
+    pub playlist_rename_input: String,
     pub stats_period: StatsPeriod,
+    pub stats_source: StatsSourceFilter,
     pub stats_total_ms: u64,
+    pub stats_streak_days: u64,
     pub stats_items: Vec<ListeningStat>,
     pub lyrics_track_id: Option<String>,
     pub lyrics_lines: Vec<LyricLine>,
@@ -152,6 +226,7 @@ pub struct SonoraApp {
     pub artwork_cache: HashMap<String, ImageHandle>,
     pub artwork_inflight: HashSet<String>,
     pub status_message: Option<String>,
+    pub is_fetching_autoplay: bool,
 }
 
 impl SonoraApp {
@@ -161,7 +236,8 @@ impl SonoraApp {
         let tracks = db.list_tracks(None, false).unwrap_or_default();
         let history = db.list_history(30).unwrap_or_default();
         let playlists = db.list_playlists().unwrap_or_default();
-        let (stats_total_ms, stats_items) = db.list_stats(StatsPeriod::Week).unwrap_or_default();
+        let (stats_total_ms, stats_streak_days, stats_items) =
+            db.list_stats(StatsPeriod::Week, None).unwrap_or_default();
         let audio = AudioEngine::spawn(prefs.volume);
         let cache_bytes = stream_cache_size_bytes();
 
@@ -171,13 +247,22 @@ impl SonoraApp {
             audio,
             queue: QueueManager::default(),
             tab: NavTab::Home,
+            prev_tab: NavTab::Home,
             library_filter: LibraryFilter::All,
+            library_sort: LibrarySort::Recent,
+            library_grid: false,
             right_panel: RightPanel::None,
             theme: prefs.theme,
             lang: prefs.language,
             quality: prefs.audio_quality,
             volume: prefs.volume,
+            speed: 1.0,
+            sleep_remaining_sec: None,
+            sleep_end_of_track: false,
             user_hash_id: prefs.user_hash_id,
+            profile_name: prefs.profile_name,
+            autoplay_enabled: prefs.autoplay_enabled,
+            offline_mode: prefs.offline_mode,
             local_folders: prefs.local_folders,
             folder_input: String::new(),
             cache_bytes,
@@ -185,22 +270,29 @@ impl SonoraApp {
             suggestions: Vec::new(),
             search_results: Vec::new(),
             local_search_results: Vec::new(),
+            discovery_tracks: Vec::new(),
+            discovery_loading: false,
             is_searching: false,
             is_loading_stream: false,
+            active_stream_client: None,
             position_ms: 0,
             duration_ms: 0,
             is_playing: false,
             last_ended_seq: 0,
             session_accum_ms: 0,
-            last_tick_ms: None,
+            last_removed_queue: None,
+            picker_track: None,
             tracks,
             history,
             playlists,
             active_playlist_id: None,
             playlist_entries: Vec::new(),
             playlist_name_input: String::new(),
+            playlist_rename_input: String::new(),
             stats_period: StatsPeriod::Week,
+            stats_source: StatsSourceFilter::All,
             stats_total_ms,
+            stats_streak_days,
             stats_items,
             lyrics_track_id: None,
             lyrics_lines: Vec::new(),
@@ -208,9 +300,15 @@ impl SonoraApp {
             artwork_cache: HashMap::new(),
             artwork_inflight: HashSet::new(),
             status_message: None,
+            is_fetching_autoplay: false,
         };
-        let initial_art = app.queue_visible_artworks();
-        (app, initial_art)
+        let art_task = app.queue_visible_artworks();
+        let disc_task = if app.offline_mode {
+            Task::none()
+        } else {
+            app.load_discovery()
+        };
+        (app, Task::batch([art_task, disc_task]))
     }
 
     pub fn title(&self) -> String {
@@ -230,7 +328,7 @@ impl SonoraApp {
                 primary: p.accent,
                 success: p.accent,
                 warning: p.warn,
-                danger: color_danger(),
+                danger: iced::color!(0xE5484D),
             },
         )
     }
@@ -242,7 +340,11 @@ impl SonoraApp {
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         match msg {
             Message::Navigate(tab) => {
+                if self.tab != NavTab::NowPlaying {
+                    self.prev_tab = self.tab;
+                }
                 self.tab = tab;
+                self.picker_track = None;
                 if tab == NavTab::Stats {
                     self.refresh_stats();
                 } else if tab == NavTab::Library {
@@ -252,10 +354,51 @@ impl SonoraApp {
                 }
                 self.queue_visible_artworks()
             }
+            Message::OpenNowPlaying => {
+                if self.queue.current().is_some() {
+                    if self.tab != NavTab::NowPlaying {
+                        self.prev_tab = self.tab;
+                    }
+                    self.tab = NavTab::NowPlaying;
+                    return self.ensure_lyrics_loaded();
+                }
+                Task::none()
+            }
+            Message::CloseNowPlaying => {
+                self.tab = self.prev_tab;
+                Task::none()
+            }
             Message::SetLibraryFilter(f) => {
                 self.library_filter = f;
                 self.refresh_library();
                 self.queue_visible_artworks()
+            }
+            Message::CycleLibrarySort => {
+                self.library_sort = self.library_sort.next();
+                self.apply_library_sort();
+                Task::none()
+            }
+            Message::ToggleLibraryGrid => {
+                self.library_grid = !self.library_grid;
+                Task::none()
+            }
+            Message::RefreshDiscovery => {
+                if self.offline_mode {
+                    self.status_message = Some("Offline mode is on".to_string());
+                    Task::none()
+                } else {
+                    self.load_discovery()
+                }
+            }
+            Message::DiscoveryLoaded(items) => {
+                self.discovery_loading = false;
+                self.discovery_tracks = items;
+                self.queue_visible_artworks()
+            }
+            Message::SearchArtist(artist) => {
+                self.search_query = artist;
+                self.suggestions.clear();
+                self.run_search()
             }
             Message::SearchInput(q) => {
                 self.search_query = q.clone();
@@ -266,11 +409,13 @@ impl SonoraApp {
                         db.search_local(&q).unwrap_or_default()
                     };
                 }
-                if q.trim().len() >= 2 {
+                if !self.offline_mode && q.trim().len() >= 2 {
                     let client = self.http.clone();
                     let query = q.clone();
                     return Task::perform(
-                        async move { (query.clone(), youtube::fetch_suggestions(&client, &query).await) },
+                        async move {
+                            (query.clone(), youtube::fetch_suggestions(&client, &query).await)
+                        },
                         |(orig, items)| Message::SuggestionsLoaded(orig, items),
                     );
                 } else {
@@ -314,10 +459,15 @@ impl SonoraApp {
                 repeat_counts,
             } => {
                 self.flush_session();
+                self.last_removed_queue = None;
                 self.queue.set_queue(queue, start_index, repeat_counts);
                 self.start_current_track(track)
             }
-            Message::StreamResolved { track_id, result } => {
+            Message::StreamResolved {
+                track_id,
+                client_name,
+                result,
+            } => {
                 let current_id = self.queue.current().map(|t| t.id.as_str());
                 if current_id != Some(track_id.as_str()) {
                     return Task::none();
@@ -326,11 +476,13 @@ impl SonoraApp {
                 self.cache_bytes = stream_cache_size_bytes();
                 match result {
                     Ok(path) => {
-                        self.audio.play_file(path, 0);
+                        self.active_stream_client = Some(client_name);
+                        self.audio.play_file(path, 0, self.speed);
                         self.status_message = None;
                     }
                     Err(err) => {
                         self.is_playing = false;
+                        self.active_stream_client = None;
                         self.status_message = Some(err);
                     }
                 }
@@ -397,6 +549,37 @@ impl SonoraApp {
                 self.queue.repeat_mode = self.queue.repeat_mode.next();
                 Task::none()
             }
+            Message::CycleSpeed => {
+                let speeds = [0.75f32, 1.0, 1.25, 1.5, 2.0];
+                let idx = speeds
+                    .iter()
+                    .position(|s| (*s - self.speed).abs() < 0.01)
+                    .map(|i| (i + 1) % speeds.len())
+                    .unwrap_or(1);
+                self.speed = speeds[idx];
+                self.audio.set_speed(self.speed);
+                Task::none()
+            }
+            Message::CycleSleepTimer => {
+                match (self.sleep_remaining_sec, self.sleep_end_of_track) {
+                    (None, false) => self.sleep_remaining_sec = Some(15 * 60),
+                    (Some(s), false) if s > 0 && s <= 15 * 60 => {
+                        self.sleep_remaining_sec = Some(30 * 60)
+                    }
+                    (Some(s), false) if s > 15 * 60 && s <= 30 * 60 => {
+                        self.sleep_remaining_sec = Some(60 * 60)
+                    }
+                    (Some(_), false) => {
+                        self.sleep_remaining_sec = None;
+                        self.sleep_end_of_track = true;
+                    }
+                    _ => {
+                        self.sleep_remaining_sec = None;
+                        self.sleep_end_of_track = false;
+                    }
+                }
+                Task::none()
+            }
             Message::TogglePanel(panel) => {
                 self.right_panel = if self.right_panel == panel {
                     RightPanel::None
@@ -415,9 +598,16 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::MoveQueueItem(from, to) => {
+                self.queue.move_item(from, to);
+                Task::none()
+            }
             Message::RemoveFromQueue(idx) => {
                 let removing_current = self.queue.current_index == Some(idx);
-                self.queue.remove_at(idx);
+                let rep = self.queue.repeat_targets.get(idx).copied().unwrap_or(1);
+                if let Some(removed) = self.queue.remove_at(idx) {
+                    self.last_removed_queue = Some((idx, removed, rep));
+                }
                 if removing_current {
                     self.flush_session();
                     self.audio.stop();
@@ -430,10 +620,17 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::UndoQueueRemove => {
+                if let Some((idx, track, rep)) = self.last_removed_queue.take() {
+                    self.queue.insert_at(idx, track, rep);
+                }
+                Task::none()
+            }
             Message::ClearQueue => {
                 self.flush_session();
                 self.audio.stop();
                 self.queue.clear();
+                self.last_removed_queue = None;
                 self.is_playing = false;
                 self.position_ms = 0;
                 self.duration_ms = 0;
@@ -451,6 +648,15 @@ impl SonoraApp {
                 self.refresh_library();
                 Task::none()
             }
+            Message::PlayNext(track) => {
+                let was_empty = self.queue.items.is_empty();
+                self.queue.play_next(track.clone());
+                if was_empty {
+                    return self.start_current_track(track);
+                }
+                self.status_message = Some(format!("Playing next: {}", track.title));
+                Task::none()
+            }
             Message::AddToQueue(track) => {
                 let was_empty = self.queue.items.is_empty();
                 self.queue.add_to_end(track.clone());
@@ -460,15 +666,29 @@ impl SonoraApp {
                 self.status_message = Some(format!("Queued: {}", track.title));
                 Task::none()
             }
+            Message::DeleteLibraryTrack(track_id) => {
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.delete_track(&track_id);
+                }
+                self.refresh_library();
+                self.status_message = Some("Removed from library".to_string());
+                Task::none()
+            }
+            Message::OpenPlaylistPicker(track) => {
+                self.picker_track = track;
+                self.refresh_playlists();
+                Task::none()
+            }
             Message::ArtworkLoaded { url, pixels } => {
                 self.artwork_inflight.remove(&url);
                 if let Some((w, h, rgba)) = pixels {
-                    if self.artwork_cache.len() >= 120 {
+                    if self.artwork_cache.len() >= 140 {
                         if let Some(first_key) = self.artwork_cache.keys().next().cloned() {
                             self.artwork_cache.remove(&first_key);
                         }
                     }
-                    self.artwork_cache.insert(url, ImageHandle::from_rgba(w, h, rgba));
+                    self.artwork_cache
+                        .insert(url, ImageHandle::from_rgba(w, h, rgba));
                 }
                 Task::none()
             }
@@ -493,17 +713,52 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::AutoplayLoaded(items) => {
+                self.is_fetching_autoplay = false;
+                let existing: HashSet<String> =
+                    self.queue.items.iter().map(|t| t.id.clone()).collect();
+                let fresh: Vec<Track> = items
+                    .into_iter()
+                    .filter(|t| !existing.contains(&t.id))
+                    .collect();
+                if fresh.is_empty() {
+                    return Task::none();
+                }
+                for t in fresh {
+                    self.queue.add_to_end(t);
+                }
+                if let Some(next) = self.queue.next(true).cloned() {
+                    return self.start_current_track(next);
+                }
+                Task::none()
+            }
             Message::PlaylistNameInput(v) => {
                 self.playlist_name_input = v;
+                Task::none()
+            }
+            Message::PlaylistRenameInput(v) => {
+                self.playlist_rename_input = v;
                 Task::none()
             }
             Message::CreatePlaylist => {
                 let name = self.playlist_name_input.trim().to_string();
                 if !name.is_empty() {
-                    if let Ok(db) = self.db.lock() {
-                        if let Ok(id) = db.create_playlist(&name) {
-                            self.playlist_name_input.clear();
+                    let pending_track = self.picker_track.take();
+                    let created_id = self
+                        .db
+                        .lock()
+                        .ok()
+                        .and_then(|db| db.create_playlist(&name).ok());
+                    if let Some(id) = created_id {
+                        self.playlist_name_input.clear();
+                        if let Some(t) = pending_track {
+                            if let Ok(db) = self.db.lock() {
+                                let _ = db.add_track_to_playlist(id, &t);
+                            }
+                            self.status_message = Some(format!("Added to \"{name}\""));
+                        } else {
                             self.active_playlist_id = Some(id);
+                            self.playlist_rename_input = name;
                         }
                     }
                     self.refresh_playlists();
@@ -511,8 +766,25 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::RenameActivePlaylist => {
+                if let Some(pid) = self.active_playlist_id {
+                    let new_name = self.playlist_rename_input.trim().to_string();
+                    if !new_name.is_empty() {
+                        if let Ok(db) = self.db.lock() {
+                            let _ = db.rename_playlist(pid, &new_name);
+                        }
+                        self.refresh_playlists();
+                        self.status_message = Some(format!("Renamed to \"{new_name}\""));
+                    }
+                }
+                Task::none()
+            }
             Message::OpenPlaylist(id) => {
                 self.active_playlist_id = id;
+                self.playlist_rename_input = id
+                    .and_then(|pid| self.playlists.iter().find(|p| p.id == pid))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
                 self.refresh_active_playlist();
                 self.queue_visible_artworks()
             }
@@ -531,6 +803,7 @@ impl SonoraApp {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.add_track_to_playlist(pid, &track);
                 }
+                self.picker_track = None;
                 self.refresh_playlists();
                 if self.active_playlist_id == Some(pid) {
                     self.refresh_active_playlist();
@@ -561,20 +834,36 @@ impl SonoraApp {
                 self.refresh_active_playlist();
                 Task::none()
             }
-            Message::PlayPlaylistEntry(idx) => {
-                if let Some(entry) = self.playlist_entries.get(idx).cloned() {
-                    let tracks: Vec<Track> =
-                        self.playlist_entries.iter().map(|e| e.track.clone()).collect();
-                    let repeats: Vec<u8> =
-                        self.playlist_entries.iter().map(|e| e.repeat_count).collect();
-                    self.flush_session();
-                    self.queue.set_queue(tracks, idx, repeats);
-                    return self.start_current_track(entry.track);
+            Message::PlayPlaylistEntry { index, shuffle } => {
+                if self.playlist_entries.is_empty() {
+                    return Task::none();
                 }
-                Task::none()
+                let mut tracks: Vec<Track> =
+                    self.playlist_entries.iter().map(|e| e.track.clone()).collect();
+                let mut repeats: Vec<u8> =
+                    self.playlist_entries.iter().map(|e| e.repeat_count).collect();
+                let start = if shuffle {
+                    let mut pairs: Vec<(Track, u8)> =
+                        tracks.into_iter().zip(repeats).collect();
+                    pairs.shuffle(&mut rand::rng());
+                    tracks = pairs.iter().map(|(t, _)| t.clone()).collect();
+                    repeats = pairs.iter().map(|(_, r)| *r).collect();
+                    0
+                } else {
+                    index.min(tracks.len() - 1)
+                };
+                let first = tracks[start].clone();
+                self.flush_session();
+                self.queue.set_queue(tracks, start, repeats);
+                self.start_current_track(first)
             }
             Message::SetStatsPeriod(p) => {
                 self.stats_period = p;
+                self.refresh_stats();
+                self.queue_visible_artworks()
+            }
+            Message::SetStatsSource(s) => {
+                self.stats_source = s;
                 self.refresh_stats();
                 self.queue_visible_artworks()
             }
@@ -608,6 +897,27 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::ToggleAutoplay => {
+                self.autoplay_enabled = !self.autoplay_enabled;
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("autoplay_enabled", if self.autoplay_enabled { "1" } else { "0" });
+                }
+                Task::none()
+            }
+            Message::ToggleOfflineMode => {
+                self.offline_mode = !self.offline_mode;
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("offline_mode", if self.offline_mode { "1" } else { "0" });
+                }
+                Task::none()
+            }
+            Message::ProfileNameInput(v) => {
+                self.profile_name = v.clone();
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("profile_name", v.trim());
+                }
+                Task::none()
+            }
             Message::FolderInput(v) => {
                 self.folder_input = v;
                 Task::none()
@@ -622,6 +932,20 @@ impl SonoraApp {
                     }
                     return self.trigger_scan();
                 }
+                Task::none()
+            }
+            Message::AddDefaultMusicFolder => {
+                if let Some(music_dir) = dirs::audio_dir() {
+                    let p = music_dir.to_string_lossy().to_string();
+                    if !self.local_folders.contains(&p) {
+                        self.local_folders.push(p);
+                        if let Ok(db) = self.db.lock() {
+                            let _ = db.save_folders(&self.local_folders);
+                        }
+                    }
+                    return self.trigger_scan();
+                }
+                self.status_message = Some("No default Music folder found".to_string());
                 Task::none()
             }
             Message::RemoveFolder(idx) => {
@@ -652,6 +976,23 @@ impl SonoraApp {
                 Task::none()
             }
             Message::Tick => {
+                if let Some(rem) = self.sleep_remaining_sec {
+                    if rem > 0 && self.is_playing {
+                        // Tick runs every 250ms, approximate via static counter? Simpler: check audio pos mod not reliable; decrement once per 4 ticks below? Skip heavy state — keep smooth seconds via simple flag? Let's just use `session_accum_ms % 1000 == 0` when playing!
+                        if self.session_accum_ms % 1000 == 0 {
+                            let next = rem.saturating_sub(1);
+                            if next == 0 {
+                                self.sleep_remaining_sec = None;
+                                self.audio.pause();
+                                self.flush_session();
+                                self.is_playing = false;
+                            } else {
+                                self.sleep_remaining_sec = Some(next);
+                            }
+                        }
+                    }
+                }
+
                 let snap = self.audio.snapshot();
                 if let Some(err) = snap.error {
                     if self.is_playing {
@@ -666,13 +1007,28 @@ impl SonoraApp {
                 if self.is_playing {
                     self.session_accum_ms += 250;
                 }
-                self.last_tick_ms = Some(snap.position_ms);
 
                 if snap.ended_seq != self.last_ended_seq {
                     self.last_ended_seq = snap.ended_seq;
                     self.flush_session();
+                    if self.sleep_end_of_track {
+                        self.sleep_end_of_track = false;
+                        self.is_playing = false;
+                        self.position_ms = 0;
+                        return Task::none();
+                    }
                     if let Some(next) = self.queue.next(true).cloned() {
                         return self.start_current_track(next);
+                    }
+                    if self.autoplay_enabled && !self.offline_mode && !self.is_fetching_autoplay {
+                        if let Some(vid) = self.queue.current().and_then(|t| t.video_id()).map(String::from) {
+                            self.is_fetching_autoplay = true;
+                            let client = self.http.clone();
+                            return Task::perform(
+                                async move { youtube::fetch_related_tracks(&client, &vid, 8).await },
+                                Message::AutoplayLoaded,
+                            );
+                        }
                     }
                 }
                 Task::none()
@@ -692,12 +1048,69 @@ impl SonoraApp {
         active_line_index(&self.lyrics_lines, self.position_ms)
     }
 
+    pub fn home_artists(&self) -> Vec<(String, Option<String>)> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        let ignored = ["", "youtube", "youtube music", "local audio", "unknown artist"];
+        for t in self
+            .history
+            .iter()
+            .chain(self.discovery_tracks.iter())
+            .chain(self.tracks.iter())
+        {
+            let name = t.artist.trim();
+            let key = name.to_ascii_lowercase();
+            if name.len() < 2 || ignored.contains(&key.as_str()) || !seen.insert(key) {
+                continue;
+            }
+            out.push((name.to_string(), t.artwork_uri.clone()));
+            if out.len() >= 10 {
+                break;
+            }
+        }
+        out
+    }
+
+    fn load_discovery(&mut self) -> Task<Message> {
+        self.discovery_loading = true;
+        let top_artists = self
+            .db
+            .lock()
+            .ok()
+            .map(|db| db.top_artists_for_discovery())
+            .unwrap_or_default();
+        let liked_artists: Vec<String> = self
+            .tracks
+            .iter()
+            .filter(|t| t.is_liked)
+            .map(|t| t.artist.clone())
+            .collect();
+        let queries = build_discovery_queries(&top_artists, &liked_artists);
+        let client = self.http.clone();
+        Task::perform(
+            async move {
+                let mut combined = Vec::new();
+                for q in queries {
+                    if let Ok(items) = youtube::search(&client, &q, 10).await {
+                        combined.extend(items);
+                    }
+                }
+                filter_single_tracks(combined).into_iter().take(16).collect()
+            },
+            Message::DiscoveryLoaded,
+        )
+    }
+
     fn run_search(&mut self) -> Task<Message> {
         let q = self.search_query.trim().to_string();
         if q.is_empty() {
             return Task::none();
         }
         self.tab = NavTab::Search;
+        if self.offline_mode {
+            self.search_results.clear();
+            return Task::none();
+        }
         self.is_searching = true;
         let client = self.http.clone();
         Task::perform(
@@ -709,7 +1122,11 @@ impl SonoraApp {
     fn trigger_scan(&self) -> Task<Message> {
         let folders = self.local_folders.clone();
         Task::perform(
-            async move { tokio::task::spawn_blocking(move || scanner::scan_folders(&folders)).await.unwrap_or_default() },
+            async move {
+                tokio::task::spawn_blocking(move || scanner::scan_folders(&folders))
+                    .await
+                    .unwrap_or_default()
+            },
             Message::ScanFinished,
         )
     }
@@ -721,10 +1138,12 @@ impl SonoraApp {
         self.duration_ms = track.duration_ms;
         self.position_ms = 0;
         self.session_accum_ms = 0;
+        self.active_stream_client = None;
         self.status_message = None;
 
         let art_task = self.queue_visible_artworks();
-        let lyrics_task = if self.right_panel == RightPanel::Lyrics {
+        let lyrics_task = if self.right_panel == RightPanel::Lyrics || self.tab == NavTab::NowPlaying
+        {
             self.ensure_lyrics_loaded()
         } else {
             self.lyrics_track_id = None;
@@ -734,7 +1153,11 @@ impl SonoraApp {
 
         let play_task = if let Some(path) = track.local_path.clone() {
             self.is_loading_stream = false;
-            self.audio.play_file(PathBuf::from(path), 0);
+            self.active_stream_client = Some("LOCAL".to_string());
+            self.audio.play_file(PathBuf::from(path), 0, self.speed);
+            Task::none()
+        } else if self.offline_mode {
+            self.status_message = Some("Offline mode is on. Choose a local track.".to_string());
             Task::none()
         } else if let Some(vid) = track.video_id().map(String::from) {
             self.is_loading_stream = true;
@@ -745,6 +1168,7 @@ impl SonoraApp {
             Task::perform(
                 async move {
                     let stream = youtube::extract_audio(&client, &vid, quality).await?;
+                    let client_name = stream.client_name.clone();
                     let path = download_stream_cached(
                         &client,
                         &cache_id,
@@ -754,9 +1178,20 @@ impl SonoraApp {
                     )
                     .await
                     .map_err(|e| youtube::friendly_playback_error(&e))?;
-                    Ok(path)
+                    Ok((client_name, path))
                 },
-                move |result| Message::StreamResolved { track_id, result },
+                move |res: Result<(String, PathBuf), String>| match res {
+                    Ok((client_name, path)) => Message::StreamResolved {
+                        track_id,
+                        client_name,
+                        result: Ok(path),
+                    },
+                    Err(e) => Message::StreamResolved {
+                        track_id,
+                        client_name: String::new(),
+                        result: Err(e),
+                    },
+                },
             )
         } else {
             self.status_message = Some("Unsupported track source".to_string());
@@ -788,6 +1223,10 @@ impl SonoraApp {
                 }
             }
         }
+        if self.offline_mode {
+            self.lyrics_loading = false;
+            return Task::none();
+        }
 
         self.lyrics_loading = true;
         let client = self.http.clone();
@@ -798,7 +1237,8 @@ impl SonoraApp {
         let vid = track.video_id().map(String::from);
         Task::perform(
             async move {
-                let found = lyrics::fetch_lyrics(&client, &title, &artist, dur_sec, vid.as_deref()).await;
+                let found =
+                    lyrics::fetch_lyrics(&client, &title, &artist, dur_sec, vid.as_deref()).await;
                 let (synced, plain) = found.unwrap_or((None, None));
                 (tid, synced, plain)
             },
@@ -829,24 +1269,18 @@ impl SonoraApp {
     }
 
     fn sync_like_flag(&mut self, id: &str, liked: bool) {
-        for t in self.search_results.iter_mut() {
-            if t.id == id {
-                t.is_liked = liked;
-            }
-        }
-        for t in self.local_search_results.iter_mut() {
-            if t.id == id {
-                t.is_liked = liked;
-            }
-        }
-        for t in self.tracks.iter_mut() {
-            if t.id == id {
-                t.is_liked = liked;
-            }
-        }
-        for t in self.queue.items.iter_mut() {
-            if t.id == id {
-                t.is_liked = liked;
+        for list in [
+            &mut self.search_results,
+            &mut self.local_search_results,
+            &mut self.discovery_tracks,
+            &mut self.tracks,
+            &mut self.queue.items,
+            &mut self.history,
+        ] {
+            for t in list.iter_mut() {
+                if t.id == id {
+                    t.is_liked = liked;
+                }
             }
         }
         for e in self.playlist_entries.iter_mut() {
@@ -856,16 +1290,31 @@ impl SonoraApp {
         }
     }
 
+    fn apply_library_sort(&mut self) {
+        match self.library_sort {
+            LibrarySort::Recent => {}
+            LibrarySort::Title => self
+                .tracks
+                .sort_by_key(|t| t.title.to_ascii_lowercase()),
+            LibrarySort::Artist => self
+                .tracks
+                .sort_by_key(|t| (t.artist.to_ascii_lowercase(), t.title.to_ascii_lowercase())),
+        }
+    }
+
     fn refresh_library(&mut self) {
         if let Ok(db) = self.db.lock() {
             self.tracks = match self.library_filter {
                 LibraryFilter::All => db.list_tracks(None, false).unwrap_or_default(),
                 LibraryFilter::Liked => db.list_tracks(None, true).unwrap_or_default(),
                 LibraryFilter::History => db.list_history(50).unwrap_or_default(),
-                LibraryFilter::Local => db.list_tracks(Some(TrackSource::Local), false).unwrap_or_default(),
+                LibraryFilter::Local => {
+                    db.list_tracks(Some(TrackSource::Local), false).unwrap_or_default()
+                }
             };
             self.history = db.list_history(30).unwrap_or_default();
         }
+        self.apply_library_sort();
     }
 
     fn refresh_playlists(&mut self) {
@@ -885,9 +1334,15 @@ impl SonoraApp {
     }
 
     fn refresh_stats(&mut self) {
+        let src = match self.stats_source {
+            StatsSourceFilter::All => None,
+            StatsSourceFilter::YouTube => Some(TrackSource::YouTube),
+            StatsSourceFilter::Local => Some(TrackSource::Local),
+        };
         if let Ok(db) = self.db.lock() {
-            let (total, items) = db.list_stats(self.stats_period).unwrap_or_default();
+            let (total, streak, items) = db.list_stats(self.stats_period, src).unwrap_or_default();
             self.stats_total_ms = total;
+            self.stats_streak_days = streak;
             self.stats_items = items;
         }
     }
@@ -903,6 +1358,9 @@ impl SonoraApp {
         };
         if let Some(cur) = self.queue.current() {
             push_opt(&cur.artwork_uri, &mut urls);
+        }
+        for t in self.discovery_tracks.iter().take(16) {
+            push_opt(&t.artwork_uri, &mut urls);
         }
         for t in self.search_results.iter().take(18) {
             push_opt(&t.artwork_uri, &mut urls);
@@ -925,7 +1383,7 @@ impl SonoraApp {
             if self.artwork_cache.contains_key(&url) || self.artwork_inflight.contains(&url) {
                 continue;
             }
-            if tasks.len() >= 12 {
+            if tasks.len() >= 14 {
                 break;
             }
             self.artwork_inflight.insert(url.clone());
@@ -944,8 +1402,4 @@ impl SonoraApp {
             Task::batch(tasks)
         }
     }
-}
-
-fn color_danger() -> iced::Color {
-    iced::color!(0xE5484D)
 }

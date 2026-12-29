@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod db;
 mod domain;
+mod icons;
 mod remote;
 mod scanner;
 mod theme;
@@ -22,7 +23,8 @@ fn main() -> iced::Result {
         .font(FONT_MONO)
         .window(window::Settings {
             size: iced::Size::new(1180.0, 760.0),
-            min_size: Some(iced::Size::new(860.0, 560.0)),
+            min_size: Some(iced::Size::new(620.0, 480.0)),
+            icon: icons::build_window_icon(),
             ..Default::default()
         })
         .run()

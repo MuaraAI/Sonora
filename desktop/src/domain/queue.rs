@@ -45,6 +45,34 @@ impl QueueManager {
         }
     }
 
+    pub fn play_next(&mut self, track: Track) {
+        let insert_at = self
+            .current_index
+            .map(|i| i + 1)
+            .unwrap_or(0)
+            .min(self.items.len());
+        self.items.insert(insert_at, track);
+        self.repeat_targets.insert(insert_at, 1);
+        if self.current_index.is_none() {
+            self.current_index = Some(0);
+            self.current_iteration = 1;
+        }
+    }
+
+    pub fn insert_at(&mut self, index: usize, track: Track, repeat_count: u8) {
+        let pos = index.min(self.items.len());
+        self.items.insert(pos, track);
+        self.repeat_targets.insert(pos, repeat_count.clamp(1, 20));
+        if let Some(cur) = self.current_index {
+            if pos <= cur {
+                self.current_index = Some(cur + 1);
+            }
+        } else {
+            self.current_index = Some(pos);
+            self.current_iteration = 1;
+        }
+    }
+
     pub fn remove_at(&mut self, index: usize) -> Option<Track> {
         if index >= self.items.len() {
             return None;

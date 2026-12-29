@@ -133,14 +133,6 @@ impl RepeatMode {
             Self::One => Self::Off,
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::All => "All",
-            Self::One => "1",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
