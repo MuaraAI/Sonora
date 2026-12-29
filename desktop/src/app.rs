@@ -211,6 +211,8 @@ pub enum Message {
     OpenUrl(&'static str),
     CheckUpdates,
     UpdateCheckFinished(Result<(String, String), String>),
+    ExportWrappedCard(crate::share_card::CardFormat),
+    ExportLyricCard,
     Tick,
     DismissStatus,
 }
@@ -1592,6 +1594,53 @@ impl SonoraApp {
                     Err(e) => {
                         self.update_status = Some(format!("Update check failed: {e}"));
                     }
+                }
+                Task::none()
+            }
+            Message::ExportWrappedCard(fmt) => {
+                let label = match self.stats_period {
+                    StatsPeriod::Today => "Today",
+                    StatsPeriod::Week => "This Week",
+                    StatsPeriod::Month => "This Month",
+                    StatsPeriod::AllTime => "All Time",
+                };
+                let img = crate::share_card::render_wrapped_png(
+                    fmt,
+                    label,
+                    self.stats_total_ms,
+                    self.stats_streak_days,
+                    &self.user_hash_id,
+                    &self.stats_items,
+                );
+                match crate::share_card::save_card_png(&img, &format!("wrapped_{}", fmt.slug())) {
+                    Ok(p) => {
+                        self.status_message = Some(format!("Saved share card: {}", p.display()));
+                    }
+                    Err(e) => self.status_message = Some(e),
+                }
+                Task::none()
+            }
+            Message::ExportLyricCard => {
+                let Some(track) = self.queue.current() else {
+                    return Task::none();
+                };
+                let quote = self
+                    .active_lyric_index()
+                    .and_then(|i| self.lyrics_lines.get(i))
+                    .or_else(|| self.lyrics_lines.first())
+                    .map(|l| l.text.as_str())
+                    .unwrap_or(track.title.as_str());
+                let img = crate::share_card::render_lyric_png(
+                    quote,
+                    &track.title,
+                    &track.artist,
+                    &self.user_hash_id,
+                );
+                match crate::share_card::save_card_png(&img, "lyric") {
+                    Ok(p) => {
+                        self.status_message = Some(format!("Saved lyric card: {}", p.display()));
+                    }
+                    Err(e) => self.status_message = Some(e),
                 }
                 Task::none()
             }

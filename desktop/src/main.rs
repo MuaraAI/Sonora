@@ -6,6 +6,7 @@ mod domain;
 mod icons;
 mod remote;
 mod scanner;
+mod share_card;
 mod theme;
 mod ui;
 

@@ -976,7 +976,15 @@ fn render_now_playing<'a>(
         Length::Fill
     });
 
-    let mut lyrics_col = column![text(s.lyrics).font(DISPLAY_FONT).size(16).color(p.text)].spacing(8);
+    let mut lyrics_col = column![
+        row![
+            text(s.lyrics).font(DISPLAY_FONT).size(16).color(p.text),
+            space().width(Length::Fill),
+            ghost_btn("Share Card", p, Message::ExportLyricCard),
+        ]
+        .align_y(Vertical::Center),
+    ]
+    .spacing(8);
     if app.lyrics_loading {
         lyrics_col = lyrics_col.push(text("Loading lyrics...").font(BODY_FONT).size(13).color(p.muted));
     } else if app.lyrics_lines.is_empty() {
@@ -1112,6 +1120,24 @@ fn render_stats<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, 
         text(s.stats).font(DISPLAY_FONT).size(26).color(p.text),
         period_chips,
         source_chips,
+        row![
+            accent_btn(
+                "Share 9:16",
+                p,
+                Message::ExportWrappedCard(crate::share_card::CardFormat::Story9x16)
+            ),
+            ghost_btn(
+                "Share 4:5",
+                p,
+                Message::ExportWrappedCard(crate::share_card::CardFormat::Portrait4x5)
+            ),
+            ghost_btn(
+                "Share 1:1",
+                p,
+                Message::ExportWrappedCard(crate::share_card::CardFormat::Square1x1)
+            ),
+        ]
+        .spacing(8),
         total_card
     ]
     .spacing(12);
