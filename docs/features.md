@@ -1,4 +1,4 @@
-# Features Guide (0.0.18)
+# Features Guide (0.0.19)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
@@ -48,7 +48,7 @@
 - **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Displays Sonora version, lazy-loaded Mediora bridge version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.18`)
+## Known Limitations (`0.0.19`)
 
 - On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).
