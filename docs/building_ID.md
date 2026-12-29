@@ -2,9 +2,35 @@
 
 [English](building.md) | [Bahasa Indonesia](building_ID.md)
 
-APK Android Sonora dibangun dengan Gradle dan secara opsional mengompilasi bridge Mora Mediora (`libmediora.so`) lewat Android NDK.
+Aplikasi **Desktop** Sonora (`desktop/`) dibangun dengan Rust + Cargo (`iced 0.14`), dan APK **Android** (`android/`) dibangun dengan Gradle (opsional mengompilasi `libmediora.so` lewat Android NDK).
 
-## Kebutuhan Toolchain
+## Desktop (Windows · Linux · macOS)
+
+### Kebutuhan Toolchain
+
+- Rust stable (`rustup`)
+- Di Linux: library dev audio/window standar (`libasound2-dev`, `libxkbcommon-dev`, `libwayland-dev` / `libx11-dev` — lihat `.github/workflows/desktop-build.yml`)
+
+### Test & Build
+
+```bash
+cd desktop
+cargo test --locked
+# Build dev cepat (~20 detik incremental)
+cargo build --locked
+# Build release teroptimasi (fat LTO + panic=abort, binary ~31 MB)
+cargo build --release --locked
+```
+
+Verifikasi checksum rilis Desktop:
+
+```bash
+grep 'sonora-desktop-linux-x86_64.deb' DESKTOP_SHA256SUMS.txt | sha256sum -c -
+```
+
+## Android
+
+### Kebutuhan Toolchain
 
 - JDK 17
 - Android SDK (`compileSdk 35`, `targetSdk 35`, `minSdk 26`)

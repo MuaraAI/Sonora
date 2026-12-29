@@ -2,9 +2,35 @@
 
 [English](building.md) | [Bahasa Indonesia](building_ID.md)
 
-Sonora builds its Android APK with Gradle and optionally compiles the shared Mediora Mora bridge (`libmediora.so`) via Android NDK.
+Sonora builds its **Desktop** app (`desktop/`) with Rust + Cargo (`iced 0.14`) and its **Android** APK (`android/`) with Gradle (optionally compiling `libmediora.so` via Android NDK).
 
-## Prerequisites
+## Desktop (Windows · Linux · macOS)
+
+### Prerequisites
+
+- Rust stable toolchain (`rustup`)
+- On Linux: standard audio/window dev libs (`libasound2-dev`, `libxkbcommon-dev`, `libwayland-dev` / `libx11-dev` — already handled in `.github/workflows/desktop-build.yml`)
+
+### Test & Build
+
+```bash
+cd desktop
+cargo test --locked
+# Fast dev build (~20s incremental)
+cargo build --locked
+# Optimized release build (fat LTO + panic=abort, ~31 MB binary)
+cargo build --release --locked
+```
+
+Verify Desktop release checksums:
+
+```bash
+grep 'sonora-desktop-linux-x86_64.deb' DESKTOP_SHA256SUMS.txt | sha256sum -c -
+```
+
+## Android
+
+### Prerequisites
 
 - JDK 17
 - Android SDK (`compileSdk 35`, `targetSdk 35`, `minSdk 26`)
