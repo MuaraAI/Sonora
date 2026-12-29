@@ -118,6 +118,7 @@ pub enum Message {
     SuggestionsLoaded(String, Vec<String>),
     UseSuggestion(String),
     SearchFinished(Result<Vec<Track>, String>),
+    PlayTrackById(String),
     PlayTrack {
         track: Track,
         queue: Vec<Track>,
@@ -344,7 +345,10 @@ pub struct SonoraApp {
     pub stats_period: StatsPeriod,
     pub stats_source: StatsSourceFilter,
     pub stats_total_ms: u64,
+    pub stats_yt_ms: u64,
+    pub stats_local_ms: u64,
     pub stats_streak_days: u64,
+    pub stats_date_range: String,
     pub stats_items: Vec<ListeningStat>,
     pub lyrics_track_id: Option<String>,
     pub lyrics_lines: Vec<LyricLine>,
@@ -362,9 +366,16 @@ impl SonoraApp {
         let tracks = db.list_tracks(None, false).unwrap_or_default();
         let history = db.list_history(30).unwrap_or_default();
         let playlists = db.list_playlists().unwrap_or_default();
-        let (stats_total_ms, stats_streak_days, stats_items) = db
+        let stats_summary = db
             .list_stats(StatsPeriod::Week, None, prefs.timezone_offset_min)
-            .unwrap_or_default();
+            .unwrap_or_else(|_| crate::db::StatsSummary {
+                total_ms: 0,
+                yt_ms: 0,
+                local_ms: 0,
+                streak_days: 0,
+                date_range: String::new(),
+                items: Vec::new(),
+            });
         let offline_count = db.list_downloads().map(|v| v.len()).unwrap_or(0);
         let local_count = tracks
             .iter()
@@ -480,9 +491,12 @@ impl SonoraApp {
             playlist_rename_input: String::new(),
             stats_period: StatsPeriod::Week,
             stats_source: StatsSourceFilter::All,
-            stats_total_ms,
-            stats_streak_days,
-            stats_items,
+            stats_total_ms: stats_summary.total_ms,
+            stats_yt_ms: stats_summary.yt_ms,
+            stats_local_ms: stats_summary.local_ms,
+            stats_streak_days: stats_summary.streak_days,
+            stats_date_range: stats_summary.date_range,
+            stats_items: stats_summary.items,
             lyrics_track_id: None,
             lyrics_lines: Vec::new(),
             lyrics_loading: false,
@@ -584,6 +598,7 @@ impl SonoraApp {
                     self.selected_track_ids.clear();
                 }
                 if tab == NavTab::Stats {
+                    self.flush_session();
                     self.refresh_stats();
                 } else if tab == NavTab::Library {
                     self.refresh_library();
@@ -885,6 +900,21 @@ impl SonoraApp {
                         self.status_message = Some(err);
                     }
                 }
+                Task::none()
+            }
+            Message::PlayTrackById(track_id) => {
+                let found = self
+                    .db
+                    .lock()
+                    .ok()
+                    .and_then(|db| db.get_track_by_id(&track_id));
+                if let Some(track) = found {
+                    self.flush_session();
+                    self.last_removed_queue = None;
+                    self.queue.set_queue(vec![track.clone()], 0, Vec::new());
+                    return self.start_current_track(track);
+                }
+                self.status_message = Some("Track no longer exists in library".to_string());
                 Task::none()
             }
             Message::PlayTrack {
@@ -1227,12 +1257,13 @@ impl SonoraApp {
             Message::SaveWrappedPreview => {
                 let fmt = self.card_format;
                 let opts = self.wrapped_options(fmt);
+                let uid = self.formatted_user_id();
                 let img = crate::share_card::render_wrapped_png(
                     &opts,
                     self.stats_period_label(),
                     self.stats_total_ms,
                     self.stats_streak_days,
-                    &self.user_hash_id,
+                    &uid,
                     &self.stats_items,
                 );
                 match crate::share_card::save_card_png(&img, &format!("wrapped_{}", fmt.slug())) {
@@ -2357,11 +2388,13 @@ impl SonoraApp {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.record_play(&track, ms);
                 }
-                if track.source == TrackSource::YouTube {
+                if track.source == TrackSource::YouTube
+                    && self.active_stream_client.as_deref() != Some("OFFLINE")
+                {
                     let kbps = match self.quality {
                         AudioQuality::Low => 64u64,
                         AudioQuality::Medium => 128u64,
-                        AudioQuality::High => 160u64,
+                        AudioQuality::High => 256u64,
                     };
                     self.data_usage_bytes = self.data_usage_bytes.saturating_add((ms * kbps) / 8);
                     if let Ok(db) = self.db.lock() {
@@ -2465,13 +2498,16 @@ impl SonoraApp {
             StatsSourceFilter::Local => Some(TrackSource::Local),
         };
         if let Ok(db) = self.db.lock() {
-            let (total, streak, items) = db
-                .list_stats(self.stats_period, src, self.timezone_offset_min)
-                .unwrap_or_default();
-            self.stats_total_ms = total;
-            self.stats_streak_days = streak;
-            self.stats_items = items;
-            self.stats_top_artists = db.top_artists_stats(self.stats_period, src);
+            if let Ok(summary) = db.list_stats(self.stats_period, src, self.timezone_offset_min) {
+                self.stats_total_ms = summary.total_ms;
+                self.stats_yt_ms = summary.yt_ms;
+                self.stats_local_ms = summary.local_ms;
+                self.stats_streak_days = summary.streak_days;
+                self.stats_date_range = summary.date_range;
+                self.stats_items = summary.items;
+            }
+            self.stats_top_artists =
+                db.top_artists_stats(self.stats_period, src, self.timezone_offset_min);
         }
         if self.card_preview_open {
             self.rebuild_card_preview();
@@ -2509,17 +2545,26 @@ impl SonoraApp {
             show_data_usage_mb: self
                 .card_show_data
                 .then_some((self.data_usage_bytes as f64) / (1024.0 * 1024.0)),
+            date_range: self.stats_date_range.clone(),
+            yt_ms: self.stats_yt_ms,
+            local_ms: self.stats_local_ms,
+            timezone_label: self.timezone_label().to_string(),
         }
+    }
+
+    fn formatted_user_id(&self) -> String {
+        format!("{} · #{}", self.user_hash_id, self.user_number_id)
     }
 
     fn rebuild_card_preview(&mut self) {
         let opts = self.wrapped_options(self.card_format);
+        let uid = self.formatted_user_id();
         let img = crate::share_card::render_wrapped_png(
             &opts,
             self.stats_period_label(),
             self.stats_total_ms,
             self.stats_streak_days,
-            &self.user_hash_id,
+            &uid,
             &self.stats_items,
         );
         let (w, h, rgba) = crate::share_card::preview_rgba(&img, 300);

@@ -157,14 +157,35 @@ pub fn format_duration_ms(ms: u64) -> String {
     }
 }
 
+pub fn format_duration_human(ms: u64) -> String {
+    if ms == 0 {
+        return "0m".to_string();
+    }
+    if ms < 60_000 {
+        return "<1m".to_string();
+    }
+    let total_min = ms / 60_000;
+    let h = total_min / 60;
+    let m = total_min % 60;
+    if h > 0 {
+        format!("{h}h {m}m")
+    } else {
+        format!("{m}m")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::format_duration_ms;
+    use super::{format_duration_human, format_duration_ms};
 
     #[test]
     fn formats_durations() {
         assert_eq!(format_duration_ms(0), "0:00");
         assert_eq!(format_duration_ms(65_000), "1:05");
         assert_eq!(format_duration_ms(3_723_000), "1:02:03");
+        assert_eq!(format_duration_human(0), "0m");
+        assert_eq!(format_duration_human(30_000), "<1m");
+        assert_eq!(format_duration_human(2_700_000), "45m");
+        assert_eq!(format_duration_human(11_100_000), "3h 5m");
     }
 }

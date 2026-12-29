@@ -2,7 +2,9 @@ use crate::app::{
     LibraryFilter, Message, NavTab, RightPanel, SonoraApp, StatsSourceFilter,
 };
 use crate::audio::eq::{EqPreset, EQ_LABELS};
-use crate::domain::models::{format_duration_ms, RepeatMode, StatsPeriod, Track, TrackSource};
+use crate::domain::models::{
+    format_duration_human, format_duration_ms, RepeatMode, StatsPeriod, Track, TrackSource,
+};
 use crate::icons;
 use crate::share_card::CardFormat;
 use crate::theme::{Palette, Strings, BODY_FONT, DISPLAY_FONT, DISPLAY_SEMIBOLD, MONO_FONT};
@@ -663,14 +665,14 @@ fn render_home<'a>(
         shortcut_card(
             icons::DOWNLOAD_SVG,
             s.downloads,
-            format!("{} {}", app.offline_count, s.tracks_label),
+            track_count_label(app.offline_count, s.tracks_label),
             p,
             Message::SetLibraryFilter(LibraryFilter::Downloads),
         ),
         shortcut_card(
             icons::FOLDER_SVG,
             s.local,
-            format!("{} {}", app.local_count, s.tracks_label),
+            track_count_label(app.local_count, s.tracks_label),
             p,
             Message::SetLibraryFilter(LibraryFilter::Local),
         ),
@@ -1889,42 +1891,147 @@ fn render_stats<'a>(
     .spacing(6)
     .wrap();
 
-    let mins = app.stats_total_ms / 60_000;
-    let total_card = container(
-        row![
-            column![
-                text(format!("{mins} min"))
-                    .font(MONO_FONT)
-                    .size(34)
-                    .color(p.accent),
-                text(format!("{} · {}", s.stats, app.timezone_label()))
-                    .font(BODY_FONT)
-                    .size(12)
-                    .color(p.muted),
-            ]
-            .spacing(4),
-            space().width(Length::Fill),
-            column![
-                text(format!("{}", app.stats_streak_days))
-                    .font(MONO_FONT)
-                    .size(26)
-                    .color(p.text),
-                text(s.streak_days).font(BODY_FONT).size(12).color(p.muted),
-            ]
-            .align_x(Horizontal::Right)
-            .spacing(2),
-            accent_btn(
-                if app.card_preview_open {
-                    s.close
-                } else {
-                    s.share_card
+    let split_total = (app.stats_yt_ms + app.stats_local_ms).max(1) as f32;
+    let yt_ratio = (app.stats_yt_ms as f32 / split_total).clamp(0.0, 1.0);
+    let yt_portion = ((yt_ratio * 100.0).round() as u16).clamp(0, 100);
+    let local_portion = 100u16.saturating_sub(yt_portion);
+
+    let split_bar: Element<'a, Message> = if app.stats_yt_ms == 0 && app.stats_local_ms == 0 {
+        container(space().width(Length::Fill).height(8))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(p.surface_alt)),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
                 },
-                p,
-                Message::ToggleCardPreview
-            ),
+                ..Default::default()
+            })
+            .into()
+    } else if yt_portion == 100 {
+        container(space().width(Length::Fill).height(8))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(p.accent)),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into()
+    } else if yt_portion == 0 {
+        container(space().width(Length::Fill).height(8))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(p.border_strong)),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into()
+    } else {
+        row![
+            container(space().width(Length::Fill).height(8))
+                .width(Length::FillPortion(yt_portion))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(p.accent)),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            container(space().width(Length::Fill).height(8))
+                .width(Length::FillPortion(local_portion))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(p.border_strong)),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
         ]
-        .spacing(16)
-        .align_y(Vertical::Center),
+        .spacing(2)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let legend = row![
+        container(space().width(8).height(8)).style(move |_| container::Style {
+            background: Some(Background::Color(p.accent)),
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        text(format!("YouTube {}", format_duration_human(app.stats_yt_ms)))
+            .font(MONO_FONT)
+            .size(11)
+            .color(p.muted),
+        space().width(10),
+        container(space().width(8).height(8)).style(move |_| container::Style {
+            background: Some(Background::Color(p.border_strong)),
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        text(format!(
+            "Local/Offline {}",
+            format_duration_human(app.stats_local_ms)
+        ))
+        .font(MONO_FONT)
+        .size(11)
+        .color(p.muted),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
+
+    let total_card = container(
+        column![
+            row![
+                column![
+                    text(if app.stats_date_range.is_empty() {
+                        app.timezone_label().to_string()
+                    } else {
+                        format!("{} · {}", app.stats_date_range, app.timezone_label())
+                    })
+                    .font(MONO_FONT)
+                    .size(11)
+                    .color(p.muted),
+                    text(format_duration_human(app.stats_total_ms))
+                        .font(MONO_FONT)
+                        .size(34)
+                        .color(p.accent),
+                    text(format!("{} {}", app.stats_streak_days, s.streak_days))
+                        .font(BODY_FONT)
+                        .size(12)
+                        .color(p.muted),
+                ]
+                .spacing(4),
+                space().width(Length::Fill),
+                accent_btn(
+                    if app.card_preview_open {
+                        s.close
+                    } else {
+                        s.share_card
+                    },
+                    p,
+                    Message::ToggleCardPreview
+                ),
+            ]
+            .spacing(16)
+            .align_y(Vertical::Center),
+            split_bar,
+            legend,
+        ]
+        .spacing(12),
     )
     .padding(20)
     .width(Length::Fill)
@@ -1986,6 +2093,28 @@ fn render_stats<'a>(
             .spacing(6)
             .wrap(),
             row![
+                chip_btn(
+                    s.all,
+                    app.stats_source == StatsSourceFilter::All,
+                    p,
+                    Message::SetStatsSource(StatsSourceFilter::All)
+                ),
+                chip_btn(
+                    "YouTube",
+                    app.stats_source == StatsSourceFilter::YouTube,
+                    p,
+                    Message::SetStatsSource(StatsSourceFilter::YouTube)
+                ),
+                chip_btn(
+                    s.local,
+                    app.stats_source == StatsSourceFilter::Local,
+                    p,
+                    Message::SetStatsSource(StatsSourceFilter::Local)
+                ),
+            ]
+            .spacing(6)
+            .wrap(),
+            row![
                 accent_btn(s.save_png, p, Message::SaveWrappedPreview),
                 ghost_btn(s.close, p, Message::ToggleCardPreview),
             ]
@@ -2036,22 +2165,6 @@ fn render_stats<'a>(
         col = col.push(empty_state(icons::STATS_SVG, s.no_stats, p));
     } else {
         for (idx, item) in app.stats_items.iter().enumerate() {
-            let play_track = Track {
-                id: item.track_id.clone(),
-                title: item.title.clone(),
-                artist: item.artist.clone(),
-                album: None,
-                duration_ms: 0,
-                artwork_uri: item.artwork_uri.clone(),
-                source: if item.track_id.starts_with("local:") {
-                    TrackSource::Local
-                } else {
-                    TrackSource::YouTube
-                },
-                local_path: None,
-                is_liked: false,
-                liked_at: None,
-            };
             col = col.push(
                 button(
                     row![
@@ -2075,7 +2188,7 @@ fn render_stats<'a>(
                         text(format!(
                             "{}× · {}",
                             item.play_count,
-                            format_duration_ms(item.total_ms)
+                            format_duration_human(item.total_ms)
                         ))
                         .font(MONO_FONT)
                         .size(12)
@@ -2099,12 +2212,7 @@ fn render_stats<'a>(
                     text_color: p.text,
                     ..Default::default()
                 })
-                .on_press(Message::PlayTrack {
-                    track: play_track.clone(),
-                    queue: vec![play_track],
-                    start_index: 0,
-                    repeat_counts: Vec::new(),
-                }),
+                .on_press(Message::PlayTrackById(item.track_id.clone())),
             );
         }
     }
@@ -2151,6 +2259,13 @@ fn render_stats<'a>(
         }
         col = col.push(arow.wrap());
     }
+
+    col = col.push(
+        text("Share cards include watermark: sonora.muaraai.com")
+            .font(MONO_FONT)
+            .size(11)
+            .color(p.muted),
+    );
 
     col.into()
 }
@@ -4093,6 +4208,16 @@ fn placeholder_track() -> Track {
         local_path: None,
         is_liked: false,
         liked_at: None,
+    }
+}
+
+fn track_count_label(n: usize, plural: &'static str) -> String {
+    if n == 1 && plural == "tracks" {
+        "1 track".to_string()
+    } else if n == 1 && plural == "lagu" {
+        "1 lagu".to_string()
+    } else {
+        format!("{n} {plural}")
     }
 }
 

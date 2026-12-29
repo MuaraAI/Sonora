@@ -32,6 +32,16 @@ pub struct AppPrefs {
     pub timezone_offset_min: Option<i32>,
 }
 
+#[derive(Debug, Clone)]
+pub struct StatsSummary {
+    pub total_ms: u64,
+    pub yt_ms: u64,
+    pub local_ms: u64,
+    pub streak_days: u64,
+    pub date_range: String,
+    pub items: Vec<ListeningStat>,
+}
+
 pub struct Database {
     conn: Connection,
 }
@@ -274,47 +284,79 @@ impl Database {
         &self,
         period: StatsPeriod,
         source_filter: Option<TrackSource>,
+        tz_offset_min: Option<i32>,
     ) -> Vec<(String, u64, u64)> {
-        let now = Local::now();
-        let since_ms: i64 = match period {
-            StatsPeriod::Today => Local
-                .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
-                .single()
-                .map(|dt| dt.timestamp_millis())
-                .unwrap_or(0),
-            StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
-            StatsPeriod::Month => Local
-                .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-                .single()
-                .map(|dt| dt.timestamp_millis())
-                .unwrap_or(0),
-            StatsPeriod::AllTime => 0,
+        let (since_ms, _) = stats_window_start_ms(period, tz_offset_min);
+        let src_param = source_filter.map(|s| s.as_str().to_string());
+        let sql = if src_param.is_some() {
+            "SELECT artist, listened_ms FROM listening_events
+             WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2"
+        } else {
+            "SELECT artist, listened_ms FROM listening_events
+             WHERE started_at >= ?1 AND listened_ms > 0"
         };
-        let src_clause = match source_filter {
-            Some(s) => format!(" AND source = '{}'", s.as_str()),
-            None => String::new(),
-        };
-        let sql = format!(
-            "SELECT artist, SUM(listened_ms) as total, COUNT(*) as plays
-             FROM listening_events
-             WHERE started_at >= ?1{src_clause}
-             GROUP BY artist
-             ORDER BY total DESC
-             LIMIT 8"
-        );
-        let Ok(mut stmt) = self.conn.prepare(&sql) else {
+        let Ok(mut stmt) = self.conn.prepare(sql) else {
             return Vec::new();
         };
-        stmt.query_map([since_ms], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?.max(0) as u64,
-                r.get::<_, i64>(2)?.max(0) as u64,
-            ))
-        })
-        .ok()
-        .map(|rows| rows.flatten().collect())
-        .unwrap_or_default()
+        let mut by_key: std::collections::HashMap<
+            String,
+            (u64, u64, std::collections::HashMap<String, usize>),
+        > = std::collections::HashMap::new();
+        let mut collect = |artist: String, ms: i64| {
+            let trimmed = artist.trim();
+            let display = if trimmed.is_empty() {
+                "Unknown Artist".to_string()
+            } else {
+                trimmed.to_string()
+            };
+            let key = display.to_ascii_lowercase();
+            let entry = by_key.entry(key).or_insert_with(|| (0, 0, std::collections::HashMap::new()));
+            entry.0 = entry.0.saturating_add(ms.max(0) as u64);
+            entry.1 = entry.1.saturating_add(1);
+            *entry.2.entry(display).or_insert(0) += 1;
+        };
+        if let Some(ref src) = src_param {
+            if let Ok(rows) = stmt.query_map(params![since_ms, src], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            }) {
+                for (a, ms) in rows.flatten() {
+                    collect(a, ms);
+                }
+            }
+        } else if let Ok(rows) = stmt.query_map(params![since_ms], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        }) {
+            for (a, ms) in rows.flatten() {
+                collect(a, ms);
+            }
+        }
+        let mut out: Vec<(String, u64, u64)> = by_key
+            .into_values()
+            .map(|(ms, plays, counts)| {
+                let best_name = counts
+                    .into_iter()
+                    .max_by_key(|(_, c)| *c)
+                    .map(|(n, _)| n)
+                    .unwrap_or_else(|| "Unknown Artist".to_string());
+                (best_name, ms, plays)
+            })
+            .collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1));
+        out.truncate(8);
+        out
+    }
+
+    pub fn get_track_by_id(&self, track_id: &str) -> Option<Track> {
+        self.conn
+            .query_row(
+                "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
+                 FROM tracks WHERE id = ?1",
+                [track_id],
+                map_track_row,
+            )
+            .optional()
+            .ok()
+            .flatten()
     }
 
     pub fn save_eq(&self, eq: &EqSettings) -> rusqlite::Result<()> {
@@ -553,64 +595,57 @@ impl Database {
         period: StatsPeriod,
         source_filter: Option<TrackSource>,
         tz_offset_min: Option<i32>,
-    ) -> rusqlite::Result<(u64, u64, Vec<ListeningStat>)> {
-        let now_utc = chrono::Utc::now();
-        let since_ms: i64 = if let Some(offset_min) = tz_offset_min {
-            let offset = chrono::FixedOffset::east_opt(offset_min * 60)
-                .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-            let now_tz = now_utc.with_timezone(&offset);
-            match period {
-                StatsPeriod::Today => offset
-                    .with_ymd_and_hms(now_tz.year(), now_tz.month(), now_tz.day(), 0, 0, 0)
-                    .single()
-                    .map(|dt| dt.timestamp_millis())
-                    .unwrap_or(0),
-                StatsPeriod::Week => (now_tz - chrono::Duration::days(7)).timestamp_millis(),
-                StatsPeriod::Month => offset
-                    .with_ymd_and_hms(now_tz.year(), now_tz.month(), 1, 0, 0, 0)
-                    .single()
-                    .map(|dt| dt.timestamp_millis())
-                    .unwrap_or(0),
-                StatsPeriod::AllTime => 0,
-            }
+    ) -> rusqlite::Result<StatsSummary> {
+        let (since_ms, date_range) = stats_window_start_ms(period, tz_offset_min);
+        let src_param = source_filter.map(|s| s.as_str().to_string());
+        let (total_sql, split_sql, items_sql) = if src_param.is_some() {
+            (
+                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2",
+                "SELECT COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN source = 'LOCAL' THEN listened_ms ELSE 0 END), 0)
+                 FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2",
+                "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
+                 FROM (SELECT * FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2 ORDER BY started_at DESC)
+                 GROUP BY track_id
+                 ORDER BY total DESC
+                 LIMIT 25",
+            )
         } else {
-            let now = Local::now();
-            match period {
-                StatsPeriod::Today => Local
-                    .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
-                    .single()
-                    .map(|dt| dt.timestamp_millis())
-                    .unwrap_or(0),
-                StatsPeriod::Week => (now - chrono::Duration::days(7)).timestamp_millis(),
-                StatsPeriod::Month => Local
-                    .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-                    .single()
-                    .map(|dt| dt.timestamp_millis())
-                    .unwrap_or(0),
-                StatsPeriod::AllTime => 0,
-            }
+            (
+                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0",
+                "SELECT COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN source = 'LOCAL' THEN listened_ms ELSE 0 END), 0)
+                 FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0",
+                "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
+                 FROM (SELECT * FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 ORDER BY started_at DESC)
+                 GROUP BY track_id
+                 ORDER BY total DESC
+                 LIMIT 25",
+            )
         };
-        let src_clause = match source_filter {
-            Some(s) => format!(" AND source = '{}'", s.as_str()),
-            None => String::new(),
+        let (total_ms, yt_ms, local_ms): (i64, i64, i64) = if let Some(ref src) = src_param {
+            let t = self
+                .conn
+                .query_row(total_sql, params![since_ms, src], |r| r.get(0))
+                .unwrap_or(0);
+            let (y, l) = self
+                .conn
+                .query_row(split_sql, params![since_ms, src], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap_or((0, 0));
+            (t, y, l)
+        } else {
+            let t = self
+                .conn
+                .query_row(total_sql, params![since_ms], |r| r.get(0))
+                .unwrap_or(0);
+            let (y, l) = self
+                .conn
+                .query_row(split_sql, params![since_ms], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap_or((0, 0));
+            (t, y, l)
         };
-        let total_sql = format!(
-            "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1{src_clause}"
-        );
-        let total_ms: i64 = self
-            .conn
-            .query_row(&total_sql, [since_ms], |r| r.get(0))
-            .unwrap_or(0);
-        let items_sql = format!(
-            "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
-             FROM listening_events
-             WHERE started_at >= ?1{src_clause}
-             GROUP BY track_id
-             ORDER BY total DESC
-             LIMIT 25"
-        );
-        let mut stmt = self.conn.prepare(&items_sql)?;
-        let rows = stmt.query_map([since_ms], |r| {
+        let mut stmt = self.conn.prepare(items_sql)?;
+        let map_row = |r: &rusqlite::Row<'_>| {
             Ok(ListeningStat {
                 track_id: r.get(0)?,
                 title: r.get(1)?,
@@ -619,35 +654,73 @@ impl Database {
                 total_ms: r.get::<_, i64>(4)?.max(0) as u64,
                 play_count: r.get::<_, i64>(5)?.max(0) as u64,
             })
-        })?;
-        let stats: Vec<ListeningStat> = rows.collect::<rusqlite::Result<_>>()?;
-        let streak_days = self.compute_streak_days(source_filter);
-        Ok((total_ms.max(0) as u64, streak_days, stats))
+        };
+        let items: Vec<ListeningStat> = if let Some(ref src) = src_param {
+            stmt.query_map(params![since_ms, src], map_row)?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            stmt.query_map(params![since_ms], map_row)?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let streak_days = self.compute_streak_days(source_filter, tz_offset_min);
+        Ok(StatsSummary {
+            total_ms: total_ms.max(0) as u64,
+            yt_ms: yt_ms.max(0) as u64,
+            local_ms: local_ms.max(0) as u64,
+            streak_days,
+            date_range,
+            items,
+        })
     }
 
-    fn compute_streak_days(&self, source_filter: Option<TrackSource>) -> u64 {
-        let src_clause = match source_filter {
-            Some(s) => format!(" WHERE source = '{}'", s.as_str()),
-            None => String::new(),
+    fn compute_streak_days(
+        &self,
+        source_filter: Option<TrackSource>,
+        tz_offset_min: Option<i32>,
+    ) -> u64 {
+        let src_param = source_filter.map(|s| s.as_str().to_string());
+        let sql = if src_param.is_some() {
+            "SELECT DISTINCT started_at FROM listening_events WHERE listened_ms > 0 AND source = ?1"
+        } else {
+            "SELECT DISTINCT started_at FROM listening_events WHERE listened_ms > 0"
         };
-        let sql = format!("SELECT DISTINCT started_at FROM listening_events{src_clause}");
-        let Ok(mut stmt) = self.conn.prepare(&sql) else {
+        let Ok(mut stmt) = self.conn.prepare(sql) else {
             return 0;
         };
+        let now_utc = chrono::Utc::now();
+        let to_date = |ts_ms: i64| -> Option<chrono::NaiveDate> {
+            let dt = chrono::DateTime::from_timestamp_millis(ts_ms)?;
+            if let Some(offset_min) = tz_offset_min {
+                let offset = chrono::FixedOffset::east_opt(offset_min * 60)
+                    .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
+                Some(dt.with_timezone(&offset).date_naive())
+            } else {
+                Some(dt.with_timezone(&Local).date_naive())
+            }
+        };
         let mut days = std::collections::HashSet::new();
-        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, i64>(0)) {
+        if let Some(ref src) = src_param {
+            if let Ok(rows) = stmt.query_map(params![src], |r| r.get::<_, i64>(0)) {
+                for ts in rows.flatten() {
+                    if let Some(d) = to_date(ts) {
+                        days.insert(d);
+                    }
+                }
+            }
+        } else if let Ok(rows) = stmt.query_map([], |r| r.get::<_, i64>(0)) {
             for ts in rows.flatten() {
-                if let Some(dt) = chrono::DateTime::from_timestamp_millis(ts) {
-                    let local_dt = dt.with_timezone(&Local);
-                    days.insert(local_dt.date_naive());
+                if let Some(d) = to_date(ts) {
+                    days.insert(d);
                 }
             }
         }
-        let mut streak = 0u64;
-        let mut day = Local::now().date_naive();
+        let Some(mut day) = to_date(now_utc.timestamp_millis()) else {
+            return 0;
+        };
         if !days.contains(&day) {
             day = day.pred_opt().unwrap_or(day);
         }
+        let mut streak = 0u64;
         while days.contains(&day) {
             streak += 1;
             match day.pred_opt() {
@@ -864,6 +937,59 @@ fn generate_user_number_id() -> String {
     format!("{n:010}")
 }
 
+fn stats_window_start_ms(period: StatsPeriod, tz_offset_min: Option<i32>) -> (i64, String) {
+    let now_utc = chrono::Utc::now();
+    let fmt = |d: chrono::NaiveDate| d.format("%d %b %Y").to_string();
+    let calc = |today: chrono::NaiveDate| -> (chrono::NaiveDate, i64, String) {
+        let start = match period {
+            StatsPeriod::Today => today,
+            StatsPeriod::Week => {
+                today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64)
+            }
+            StatsPeriod::Month => chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+                .unwrap_or(today),
+            StatsPeriod::AllTime => {
+                return (today, 0, format!("All time through {}", fmt(today)));
+            }
+        };
+        let range = if start == today {
+            fmt(today)
+        } else {
+            format!("{} – {}", fmt(start), fmt(today))
+        };
+        (start, 0, range)
+    };
+    if let Some(offset_min) = tz_offset_min {
+        let offset = chrono::FixedOffset::east_opt(offset_min * 60)
+            .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
+        let today = now_utc.with_timezone(&offset).date_naive();
+        let (start, _, range) = calc(today);
+        let since_ms = if period == StatsPeriod::AllTime {
+            0
+        } else {
+            offset
+                .with_ymd_and_hms(start.year(), start.month(), start.day(), 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0)
+        };
+        (since_ms, range)
+    } else {
+        let today = Local::now().date_naive();
+        let (start, _, range) = calc(today);
+        let since_ms = if period == StatsPeriod::AllTime {
+            0
+        } else {
+            Local
+                .with_ymd_and_hms(start.year(), start.month(), start.day(), 0, 0, 0)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0)
+        };
+        (since_ms, range)
+    }
+}
+
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -935,5 +1061,64 @@ mod tests {
         assert_eq!(rows[0].title, "Custom Title");
         assert_eq!(rows[0].artist, "Custom Artist");
         assert_eq!(rows[0].album.as_deref(), Some("My Album"));
+    }
+
+    #[test]
+    fn top_artists_normalizes_case_and_whitespace() {
+        let db = Database::open_in_memory().unwrap();
+        let mk = |id: &str, artist: &str| Track {
+            id: id.into(),
+            source: TrackSource::YouTube,
+            title: "Song".into(),
+            artist: artist.into(),
+            album: None,
+            duration_ms: 180_000,
+            artwork_uri: None,
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        db.record_play(&mk("yt:1", "Hindia"), 60_000).unwrap();
+        db.record_play(&mk("yt:2", "  hindia  "), 90_000).unwrap();
+        db.record_play(&mk("yt:3", "Hindia"), 30_000).unwrap();
+        let top = db.top_artists_stats(StatsPeriod::AllTime, None, Some(420));
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].0, "Hindia");
+        assert_eq!(top[0].1, 180_000);
+        assert_eq!(top[0].2, 3);
+    }
+
+    #[test]
+    fn stats_split_and_zero_ms_streak_filter() {
+        let db = Database::open_in_memory().unwrap();
+        let yt = Track {
+            id: "yt:s1".into(),
+            source: TrackSource::YouTube,
+            title: "YT Track".into(),
+            artist: "Art".into(),
+            album: None,
+            duration_ms: 100_000,
+            artwork_uri: None,
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        let local = Track {
+            id: "local:s2".into(),
+            source: TrackSource::Local,
+            title: "Local Track".into(),
+            local_path: Some("/tmp/a.mp3".into()),
+            ..yt.clone()
+        };
+        db.upsert_track(&local).unwrap();
+        assert_eq!(db.get_track_by_id("local:s2").unwrap().local_path.as_deref(), Some("/tmp/a.mp3"));
+        db.record_play(&yt, 120_000).unwrap();
+        db.record_play(&local, 60_000).unwrap();
+        db.record_play(&yt, 0).unwrap(); // ignored by listened_ms > 0
+        let summary = db.list_stats(StatsPeriod::AllTime, None, Some(420)).unwrap();
+        assert_eq!(summary.total_ms, 180_000);
+        assert_eq!(summary.yt_ms, 120_000);
+        assert_eq!(summary.local_ms, 60_000);
+        assert_eq!(summary.streak_days, 1);
     }
 }

@@ -1,4 +1,4 @@
-use crate::domain::models::{format_duration_ms, ListeningStat};
+use crate::domain::models::{format_duration_human, format_duration_ms, ListeningStat};
 use crate::theme::{FONT_BODY, FONT_DISPLAY_BOLD, FONT_MONO};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::{Rgba, RgbaImage};
@@ -74,6 +74,10 @@ pub struct WrappedOptions {
     pub backdrop: CardBackdrop,
     pub show_user_id: bool,
     pub show_data_usage_mb: Option<f64>,
+    pub date_range: String,
+    pub yt_ms: u64,
+    pub local_ms: u64,
+    pub timezone_label: String,
 }
 
 impl Default for WrappedOptions {
@@ -84,6 +88,10 @@ impl Default for WrappedOptions {
             backdrop: CardBackdrop::Rings,
             show_user_id: true,
             show_data_usage_mb: None,
+            date_range: String::new(),
+            yt_ms: 0,
+            local_ms: 0,
+            timezone_label: "Local".to_string(),
         }
     }
 }
@@ -107,39 +115,45 @@ pub fn render_wrapped_png(
     let pad = 76i32;
     draw_sonora_mark(&mut img, pad as u32, pad as u32, 68);
     draw_text(&mut img, &bold, 44.0, "sonora", pad + 88, pad + 50, TEXT);
-    draw_text(
-        &mut img,
-        &mono,
-        24.0,
-        &period_label.to_ascii_uppercase(),
-        pad,
-        pad + 132,
-        ACCENT,
-    );
-
-    let mins = total_ms / 60_000;
-    draw_text(
-        &mut img,
-        &mono,
-        96.0,
-        &format!("{mins} min"),
-        pad,
-        pad + 236,
-        TEXT,
-    );
-    let subtitle = match opts.show_data_usage_mb {
-        Some(mb) => format!("Active listening · {streak_days}d streak · {mb:.1} MB"),
-        None => format!("Active listening · {streak_days} day streak"),
-    };
-    draw_text(&mut img, &body, 28.0, &subtitle, pad, pad + 286, MUTED);
-
-    let list_top = pad + 350;
-    let row_h = if h >= 1900 {
-        165
-    } else if h >= 1350 {
-        125
+    let period_line = if opts.date_range.is_empty() {
+        period_label.to_ascii_uppercase()
     } else {
-        96
+        format!("{} · {}", period_label.to_ascii_uppercase(), opts.date_range)
+    };
+    draw_text(&mut img, &mono, 22.0, &period_line, pad, pad + 128, ACCENT);
+
+    let hero = format_duration_human(total_ms);
+    draw_text(&mut img, &mono, 96.0, &hero, pad, pad + 230, TEXT);
+    let subtitle = match opts.show_data_usage_mb {
+        Some(mb) => format!("Active listening · {streak_days}-day streak · {mb:.1} MB"),
+        None => format!("Active listening · {streak_days}-day streak"),
+    };
+    draw_text(&mut img, &body, 26.0, &subtitle, pad, pad + 278, MUTED);
+
+    // YouTube vs Local split bar
+    let bar_y = (pad + 306) as u32;
+    let bar_w = (w as i32 - pad * 2) as u32;
+    let split_total = (opts.yt_ms + opts.local_ms).max(1) as f32;
+    let yt_ratio = (opts.yt_ms as f32 / split_total).clamp(0.0, 1.0);
+    draw_rounded_rect(&mut img, pad as u32, bar_y, bar_w, 12, 6, SURFACE);
+    if opts.yt_ms > 0 {
+        let fill_w = ((bar_w as f32) * yt_ratio).round().max(12.0) as u32;
+        draw_rounded_rect(&mut img, pad as u32, bar_y, fill_w.min(bar_w), 12, 6, ACCENT);
+    }
+    let split_legend = format!(
+        "YouTube {}  ·  Local/Offline {}",
+        format_duration_human(opts.yt_ms),
+        format_duration_human(opts.local_ms)
+    );
+    draw_text(&mut img, &mono, 20.0, &split_legend, pad, bar_y as i32 + 40, MUTED);
+
+    let list_top = pad + 382;
+    let row_h = if h >= 1900 {
+        160
+    } else if h >= 1350 {
+        120
+    } else {
+        86
     };
     let take_n = opts.top_n.clamp(1, 5);
     for (idx, item) in items.iter().take(take_n).enumerate() {
@@ -149,50 +163,54 @@ pub fn render_wrapped_png(
             pad as u32,
             y as u32,
             (w as i32 - pad * 2) as u32,
-            (row_h - 18) as u32,
-            18,
+            (row_h - 16) as u32,
+            16,
             SURFACE,
         );
         draw_text(
             &mut img,
             &mono,
-            30.0,
+            28.0,
             &format!("{:02}", idx + 1),
-            pad + 28,
+            pad + 26,
             y + (row_h / 2) - 2,
             ACCENT,
         );
+        let right_label = format!("{}x · {}", item.play_count, format_duration_ms(item.total_ms));
+        let right_w = measure_text(&mono, 22.0, &right_label);
+        let right_x = w as i32 - pad - 26 - right_w.ceil() as i32;
+        draw_text(
+            &mut img,
+            &mono,
+            22.0,
+            &right_label,
+            right_x,
+            y + (row_h / 2) + 2,
+            ACCENT,
+        );
+        let max_title = if right_x - (pad + 96) < 420 { 20 } else { 28 };
         draw_text(
             &mut img,
             &bold,
-            30.0,
-            &clip(&item.title, 28),
-            pad + 96,
+            28.0,
+            &clip(&item.title, max_title),
+            pad + 92,
             y + (row_h / 2) - 10,
             TEXT,
         );
         draw_text(
             &mut img,
             &body,
-            22.0,
-            &clip(&item.artist, 30),
-            pad + 96,
-            y + (row_h / 2) + 22,
-            MUTED,
-        );
-        draw_text(
-            &mut img,
-            &mono,
-            22.0,
-            &format!("{}x · {}", item.play_count, format_duration_ms(item.total_ms)),
-            w as i32 - pad - 210,
-            y + (row_h / 2) + 2,
+            21.0,
+            &clip(&item.artist, max_title + 4),
+            pad + 92,
+            y + (row_h / 2) + 20,
             MUTED,
         );
     }
 
     let foot_user = if opts.show_user_id { user_id } else { "" };
-    draw_footer(&mut img, &mono, w, h, pad, foot_user);
+    draw_footer(&mut img, &mono, w, h, pad, foot_user, &opts.timezone_label);
     img
 }
 
@@ -227,7 +245,7 @@ pub fn render_lyric_png(quote: &str, title: &str, artist: &str, user_id: &str) -
     draw_text(&mut img, &bold, 34.0, &clip(title, 32), pad, 1020, TEXT);
     draw_text(&mut img, &body, 28.0, &clip(artist, 36), pad, 1066, MUTED);
 
-    draw_footer(&mut img, &mono, w, h, pad, user_id);
+    draw_footer(&mut img, &mono, w, h, pad, user_id, "Local");
     img
 }
 
@@ -254,14 +272,25 @@ pub fn save_card_png(img: &RgbaImage, prefix: &str) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-fn draw_footer(img: &mut RgbaImage, mono: &FontRef<'_>, w: u32, h: u32, pad: i32, user_id: &str) {
-    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let label = if user_id.is_empty() {
+fn draw_footer(
+    img: &mut RgbaImage,
+    mono: &FontRef<'_>,
+    w: u32,
+    h: u32,
+    pad: i32,
+    user_id: &str,
+    tz_label: &str,
+) {
+    let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+    let ts_label = if tz_label.is_empty() {
         date
     } else {
-        format!("{date} · {user_id}")
+        format!("{date} ({tz_label})")
     };
-    draw_text(img, mono, 22.0, &label, pad, h as i32 - pad - 18, MUTED);
+    if !user_id.is_empty() {
+        draw_text(img, mono, 20.0, user_id, pad, h as i32 - pad - 44, MUTED);
+    }
+    draw_text(img, mono, 20.0, &ts_label, pad, h as i32 - pad - 14, MUTED);
     let qr_size = 156u32;
     let qr_x = w - pad as u32 - qr_size;
     let qr_y = h - pad as u32 - qr_size - 28;
@@ -412,6 +441,21 @@ fn draw_rounded_rect(img: &mut RgbaImage, x0: u32, y0: u32, w: u32, h: u32, r: u
     }
 }
 
+fn measure_text(font: &FontRef<'_>, px: f32, text: &str) -> f32 {
+    let scaled = font.as_scaled(PxScale::from(px));
+    let mut width = 0.0f32;
+    let mut prev = None;
+    for ch in text.chars() {
+        let gid = scaled.glyph_id(ch);
+        if let Some(p) = prev {
+            width += scaled.kern(p, gid);
+        }
+        prev = Some(gid);
+        width += scaled.h_advance(gid);
+    }
+    width
+}
+
 fn draw_text(
     img: &mut RgbaImage,
     font: &FontRef<'_>,
@@ -524,6 +568,10 @@ mod tests {
                 backdrop: CardBackdrop::Bars,
                 show_user_id: false,
                 show_data_usage_mb: Some(12.4),
+                date_range: "23 Dec 2026 – 29 Dec 2026".into(),
+                yt_ms: 600_000,
+                local_ms: 240_000,
+                timezone_label: "WIB (+7)".into(),
             },
             "All Time",
             840_000,
