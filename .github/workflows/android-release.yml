@@ -1,7 +1,7 @@
 name: Android Build & Release
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -121,11 +121,24 @@ jobs:
             sonora/android/app/build/outputs/apk/release/*.apk
             sonora/android/app/build/outputs/apk/release/SHA256SUMS.txt
 
+  publish-release:
+    name: Publish GitHub Release
+    needs: android-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Release APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sonora-apks
+          path: release
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           generate_release_notes: true
           files: |
-            sonora/android/app/build/outputs/apk/release/*.apk
-            sonora/android/app/build/outputs/apk/release/SHA256SUMS.txt
+            release/*.apk
+            release/SHA256SUMS.txt
