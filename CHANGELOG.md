@@ -2,7 +2,7 @@
 
 All notable changes to Sonora will be documented in this file.
 
-## [0.0.22] - Unreleased
+## [0.0.22] - 2026-12-30
 
 ### New Platform — Desktop (Windows · Linux · macOS)
 - **Sonora Desktop is here (`desktop/`, Rust + `iced 0.14`)**: a lightweight native desktop music player with zero Electron, WebView, Python, or FFmpeg and 100% Apache-2.0/MIT-compatible dependencies (`649` crates, zero GPLv3/AGPL).
