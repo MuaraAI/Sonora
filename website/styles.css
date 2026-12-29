@@ -265,6 +265,14 @@ h3 {
   color: var(--muted);
 }
 
+.hero-install {
+  margin-top: 16px;
+  max-width: 520px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
 /* Mockup Player Card */
 .hero-card {
   width: 100%;
@@ -507,6 +515,26 @@ h3 {
   border-radius: var(--radius);
   padding: 22px;
   min-width: 0;
+}
+
+.dl-card-detected {
+  border-color: var(--accent);
+}
+
+.dl-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.detected-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(45, 196, 154, 0.14);
+  border: 1px solid rgba(45, 196, 154, 0.45);
+  color: var(--accent);
+  font-size: 0.7rem;
 }
 
 .dl-head {
