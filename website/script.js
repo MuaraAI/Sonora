@@ -10,7 +10,7 @@
       ctaApk: "Download APK",
       ctaDesktop: "Download Desktop",
       ctaWindows: "Download for Windows (.exe)",
-      ctaLinux: "Download for Linux (.deb)",
+      ctaLinux: "Download for Linux",
       ctaMac: "Download for macOS",
       yourDevice: "Your device",
       iosNote: "iOS isn't supported yet — available on Android, Windows, Linux & macOS.",
@@ -68,7 +68,7 @@
       ctaApk: "Unduh APK",
       ctaDesktop: "Unduh Desktop",
       ctaWindows: "Unduh untuk Windows (.exe)",
-      ctaLinux: "Unduh untuk Linux (.deb)",
+      ctaLinux: "Unduh untuk Linux",
       ctaMac: "Unduh untuk macOS",
       yourDevice: "Perangkatmu",
       iosNote: "iOS belum tersedia — saat ini hadir di Android, Windows, Linux & macOS.",
@@ -173,7 +173,8 @@
 
     if (isDesktop) {
       setBtnVariant("deskWinExe", detectedOs === "windows");
-      setBtnVariant("deskLinuxDeb", detectedOs === "linux");
+      setBtnVariant("deskLinuxDeb", false);
+      setBtnVariant("deskLinuxTar", detectedOs === "linux");
       setBtnVariant("deskMacTar", detectedOs === "macos");
     }
 
@@ -186,7 +187,7 @@
         heroBtn.href = resolvedUrls.deskWinExe || "#download";
       } else if (detectedOs === "linux") {
         heroBtn.textContent = dict.ctaLinux;
-        heroBtn.href = resolvedUrls.deskLinuxDeb || "#download";
+        heroBtn.href = "#download";
       } else if (detectedOs === "macos") {
         heroBtn.textContent = dict.ctaMac;
         heroBtn.href = resolvedUrls.deskMacTar || "#download";
