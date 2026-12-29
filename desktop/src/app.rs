@@ -31,6 +31,7 @@ pub enum NavTab {
     Stats,
     Settings,
     NowPlaying,
+    ArtistDetail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +92,14 @@ pub enum Message {
     RefreshDiscovery,
     DiscoveryLoaded(Vec<Track>),
     SearchArtist(String),
+    OpenArtist(String, Option<String>),
+    ArtistTracksLoaded(String, Vec<Track>),
+    CloseArtist,
+    OpenEditTrack(Option<Track>),
+    EditTitleInput(String),
+    EditArtistInput(String),
+    EditAlbumInput(String),
+    SaveEditTrack,
     SearchInput(String),
     SubmitSearch,
     SuggestionsLoaded(String, Vec<String>),
@@ -218,6 +227,14 @@ pub struct SonoraApp {
     pub session_accum_ms: u64,
     pub last_removed_queue: Option<(usize, Track, u8)>,
     pub picker_track: Option<Track>,
+    pub edit_track_id: Option<String>,
+    pub edit_title: String,
+    pub edit_artist: String,
+    pub edit_album: String,
+    pub active_artist: String,
+    pub active_artist_avatar: Option<String>,
+    pub artist_tracks: Vec<Track>,
+    pub artist_loading: bool,
     pub tracks: Vec<Track>,
     pub history: Vec<Track>,
     pub playlists: Vec<Playlist>,
@@ -295,6 +312,14 @@ impl SonoraApp {
             session_accum_ms: 0,
             last_removed_queue: None,
             picker_track: None,
+            edit_track_id: None,
+            edit_title: String::new(),
+            edit_artist: String::new(),
+            edit_album: String::new(),
+            active_artist: String::new(),
+            active_artist_avatar: None,
+            artist_tracks: Vec::new(),
+            artist_loading: false,
             tracks,
             history,
             playlists,
@@ -353,11 +378,12 @@ impl SonoraApp {
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         match msg {
             Message::Navigate(tab) => {
-                if self.tab != NavTab::NowPlaying {
+                if self.tab != NavTab::NowPlaying && self.tab != NavTab::ArtistDetail {
                     self.prev_tab = self.tab;
                 }
                 self.tab = tab;
                 self.picker_track = None;
+                self.edit_track_id = None;
                 if tab == NavTab::Stats {
                     self.refresh_stats();
                 } else if tab == NavTab::Library {
@@ -412,6 +438,97 @@ impl SonoraApp {
                 self.search_query = artist;
                 self.suggestions.clear();
                 self.run_search()
+            }
+            Message::OpenArtist(name, avatar) => {
+                if self.tab != NavTab::ArtistDetail && self.tab != NavTab::NowPlaying {
+                    self.prev_tab = self.tab;
+                }
+                self.active_artist = name.clone();
+                self.active_artist_avatar = avatar;
+                self.tab = NavTab::ArtistDetail;
+                let mut local_matches: Vec<Track> = self
+                    .tracks
+                    .iter()
+                    .chain(self.history.iter())
+                    .filter(|t| t.artist.eq_ignore_ascii_case(&name))
+                    .cloned()
+                    .collect();
+                local_matches.sort_by_key(|t| t.title.to_ascii_lowercase());
+                local_matches.dedup_by(|a, b| a.id == b.id);
+                self.artist_tracks = local_matches;
+                if self.offline_mode {
+                    self.artist_loading = false;
+                    return Task::none();
+                }
+                self.artist_loading = true;
+                let client = self.http.clone();
+                let query = name.clone();
+                Task::perform(
+                    async move { youtube::search(&client, &query, 16).await.unwrap_or_default() },
+                    move |items| Message::ArtistTracksLoaded(name, items),
+                )
+            }
+            Message::ArtistTracksLoaded(name, items) => {
+                if self.active_artist == name {
+                    self.artist_loading = false;
+                    let mut seen: HashSet<String> =
+                        self.artist_tracks.iter().map(|t| t.id.clone()).collect();
+                    for t in items {
+                        if seen.insert(t.id.clone()) {
+                            self.artist_tracks.push(t);
+                        }
+                    }
+                    return self.queue_visible_artworks();
+                }
+                Task::none()
+            }
+            Message::CloseArtist => {
+                self.tab = self.prev_tab;
+                Task::none()
+            }
+            Message::OpenEditTrack(opt) => {
+                if let Some(t) = opt {
+                    self.edit_track_id = Some(t.id);
+                    self.edit_title = t.title;
+                    self.edit_artist = t.artist;
+                    self.edit_album = t.album.unwrap_or_default();
+                } else {
+                    self.edit_track_id = None;
+                }
+                Task::none()
+            }
+            Message::EditTitleInput(v) => {
+                self.edit_title = v;
+                Task::none()
+            }
+            Message::EditArtistInput(v) => {
+                self.edit_artist = v;
+                Task::none()
+            }
+            Message::EditAlbumInput(v) => {
+                self.edit_album = v;
+                Task::none()
+            }
+            Message::SaveEditTrack => {
+                if let Some(tid) = self.edit_track_id.take() {
+                    let t = self.edit_title.trim().to_string();
+                    let a = self.edit_artist.trim().to_string();
+                    let al = self.edit_album.trim().to_string();
+                    if !t.is_empty() && !a.is_empty() {
+                        if let Ok(db) = self.db.lock() {
+                            let _ = db.update_track_metadata(
+                                &tid,
+                                &t,
+                                &a,
+                                (!al.is_empty()).then_some(al.as_str()),
+                            );
+                        }
+                        self.refresh_library();
+                        self.refresh_active_playlist();
+                        self.status_message = Some("Track info updated".to_string());
+                    }
+                }
+                Task::none()
             }
             Message::SearchInput(q) => {
                 self.search_query = q.clone();
@@ -1476,6 +1593,14 @@ impl SonoraApp {
         }
         for e in self.playlist_entries.iter().take(24) {
             push_opt(&e.track.artwork_uri, &mut urls);
+        }
+        for pl in self.playlists.iter().take(12) {
+            for a in &pl.artworks {
+                urls.push(a.clone());
+            }
+        }
+        for t in self.artist_tracks.iter().take(16) {
+            push_opt(&t.artwork_uri, &mut urls);
         }
         for s in self.stats_items.iter().take(20) {
             push_opt(&s.artwork_uri, &mut urls);

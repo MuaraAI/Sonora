@@ -117,6 +117,10 @@ impl Database {
             );
             ",
         )?;
+        let _ = self.conn.execute(
+            "ALTER TABLE tracks ADD COLUMN has_custom_metadata INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(())
     }
 
@@ -210,9 +214,9 @@ impl Database {
             "INSERT INTO tracks (id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at, added_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
-               title = excluded.title,
-               artist = excluded.artist,
-               album = COALESCE(excluded.album, tracks.album),
+               title = CASE WHEN tracks.has_custom_metadata = 1 THEN tracks.title ELSE excluded.title END,
+               artist = CASE WHEN tracks.has_custom_metadata = 1 THEN tracks.artist ELSE excluded.artist END,
+               album = CASE WHEN tracks.has_custom_metadata = 1 THEN tracks.album ELSE COALESCE(excluded.album, tracks.album) END,
                duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tracks.duration_ms END,
                artwork_uri = COALESCE(excluded.artwork_uri, tracks.artwork_uri),
                local_path = COALESCE(excluded.local_path, tracks.local_path)",
@@ -229,6 +233,20 @@ impl Database {
                 track.liked_at,
                 now
             ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_track_metadata(
+        &self,
+        track_id: &str,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET title = ?1, artist = ?2, album = ?3, has_custom_metadata = 1 WHERE id = ?4",
+            params![title.trim(), artist.trim(), album.map(str::trim).filter(|s| !s.is_empty()), track_id],
         )?;
         Ok(())
     }
@@ -465,14 +483,44 @@ impl Database {
              GROUP BY p.id
              ORDER BY p.created_at DESC",
         )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Playlist {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                track_count: r.get::<_, i64>(2)?.max(0) as usize,
-            })
-        })?;
-        rows.collect()
+        let base: Vec<(i64, String, usize)> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, i64>(2)?.max(0) as usize,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::with_capacity(base.len());
+        for (id, name, track_count) in base {
+            let artworks = self.playlist_artworks(id);
+            out.push(Playlist {
+                id,
+                name,
+                track_count,
+                artworks,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn playlist_artworks(&self, playlist_id: i64) -> Vec<String> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT DISTINCT t.artwork_uri
+             FROM playlist_tracks pt
+             JOIN tracks t ON t.id = pt.track_id
+             WHERE pt.playlist_id = ?1 AND t.artwork_uri IS NOT NULL AND t.artwork_uri != ''
+             ORDER BY pt.position ASC
+             LIMIT 4",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        stmt.query_map([playlist_id], |r| r.get::<_, String>(0))
+            .ok()
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
     }
 
     pub fn add_track_to_playlist(&self, playlist_id: i64, track: &Track) -> rusqlite::Result<()> {
@@ -646,5 +694,30 @@ mod tests {
         let prefs = db.load_prefs();
         assert!(prefs.user_hash_id.starts_with("SNR-"));
         assert_eq!(prefs.user_hash_id.len(), 14);
+    }
+
+    #[test]
+    fn preserves_custom_metadata_across_upsert() {
+        let db = Database::open_in_memory().unwrap();
+        let t = Track {
+            id: "yt:ccccccccccc".into(),
+            source: TrackSource::YouTube,
+            title: "Original".into(),
+            artist: "Orig Artist".into(),
+            album: None,
+            duration_ms: 100_000,
+            artwork_uri: Some("https://i.ytimg.com/vi/ccccccccccc/sddefault.jpg".into()),
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        db.upsert_track(&t).unwrap();
+        db.update_track_metadata(&t.id, "Custom Title", "Custom Artist", Some("My Album"))
+            .unwrap();
+        db.upsert_track(&t).unwrap();
+        let rows = db.list_tracks(None, false).unwrap();
+        assert_eq!(rows[0].title, "Custom Title");
+        assert_eq!(rows[0].artist, "Custom Artist");
+        assert_eq!(rows[0].album.as_deref(), Some("My Album"));
     }
 }

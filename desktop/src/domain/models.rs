@@ -56,6 +56,7 @@ pub struct Playlist {
     pub id: i64,
     pub name: String,
     pub track_count: usize,
+    pub artworks: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

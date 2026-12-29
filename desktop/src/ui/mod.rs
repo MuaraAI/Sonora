@@ -174,6 +174,10 @@ fn render_main<'a>(
         header = header.push(render_playlist_picker(app, target_track, p, s));
     }
 
+    if app.edit_track_id.is_some() {
+        header = header.push(render_edit_track_card(app, p));
+    }
+
     let body: Element<'_, Message> = match app.tab {
         NavTab::Home => render_home(app, p, s, win_width),
         NavTab::Search => render_search(app, p, s),
@@ -182,6 +186,7 @@ fn render_main<'a>(
         NavTab::Stats => render_stats(app, p, s),
         NavTab::Settings => render_settings(app, p, s),
         NavTab::NowPlaying => render_now_playing(app, p, s, win_width),
+        NavTab::ArtistDetail => render_artist_detail(app, p, s),
     };
 
     container(
@@ -321,7 +326,7 @@ fn render_home<'a>(
                     .align_x(Horizontal::Center),
                 )
                 .style(transparent_btn)
-                .on_press(Message::SearchArtist(name)),
+                .on_press(Message::OpenArtist(name, art)),
             );
         }
         col = col.push(strip);
@@ -670,7 +675,7 @@ fn render_playlists<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<
         col = col.push(
             button(
                 row![
-                    icons::tinted(icons::PLAYLIST_SVG, 20.0, p.accent),
+                    render_playlist_cover(app, &pl.artworks, 48.0, 8.0, p),
                     text(&pl.name).font(BODY_FONT).size(15).color(p.text),
                     space().width(Length::Fill),
                     text(format!("{} tracks", pl.track_count))
@@ -1544,13 +1549,21 @@ fn render_track_row<'a>(
     .align_y(Vertical::Center);
 
     if app.tab == NavTab::Library {
-        actions = actions.push(icon_btn(
-            icons::TRASH_SVG,
-            15.0,
-            p.muted,
-            p,
-            Message::DeleteLibraryTrack(track.id.clone()),
-        ));
+        actions = actions
+            .push(icon_btn(
+                icons::EDIT_SVG,
+                14.0,
+                p.muted,
+                p,
+                Message::OpenEditTrack(Some(track.clone())),
+            ))
+            .push(icon_btn(
+                icons::TRASH_SVG,
+                15.0,
+                p.muted,
+                p,
+                Message::DeleteLibraryTrack(track.id.clone()),
+            ));
     }
 
     container(
@@ -1599,6 +1612,139 @@ fn render_track_row<'a>(
         ..Default::default()
     })
     .into()
+}
+
+fn render_edit_track_card<'a>(app: &'a SonoraApp, p: Palette) -> Element<'a, Message> {
+    container(
+        column![
+            row![
+                text("Edit track info").font(DISPLAY_FONT).size(14).color(p.text),
+                space().width(Length::Fill),
+                icon_btn(icons::CLOSE_SVG, 14.0, p.muted, p, Message::OpenEditTrack(None)),
+            ]
+            .align_y(Vertical::Center),
+            styled_input("Title", &app.edit_title, p, Message::EditTitleInput, Message::SaveEditTrack),
+            styled_input("Artist", &app.edit_artist, p, Message::EditArtistInput, Message::SaveEditTrack),
+            styled_input("Album (optional)", &app.edit_album, p, Message::EditAlbumInput, Message::SaveEditTrack),
+            row![
+                accent_btn("Save", p, Message::SaveEditTrack),
+                ghost_btn("Cancel", p, Message::OpenEditTrack(None)),
+            ]
+            .spacing(8),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(p.surface)),
+        border: Border {
+            radius: 12.0.into(),
+            color: p.accent,
+            width: 1.0,
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn render_artist_detail<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
+    let header = row![
+        icon_btn(icons::BACK_SVG, 18.0, p.text, p, Message::CloseArtist),
+        render_artwork(app, app.active_artist_avatar.as_deref(), 68.0, 34.0, p),
+        column![
+            text(&app.active_artist).font(DISPLAY_FONT).size(24).color(p.text),
+            text(format!("{} tracks", app.artist_tracks.len()))
+                .font(MONO_FONT)
+                .size(12)
+                .color(p.muted),
+        ]
+        .spacing(4),
+        space().width(Length::Fill),
+    ]
+    .spacing(14)
+    .align_y(Vertical::Center);
+
+    let mut col = column![header].spacing(14);
+    if !app.artist_tracks.is_empty() {
+        let first = app.artist_tracks[0].clone();
+        col = col.push(
+            row![
+                accent_btn(
+                    s.play_all,
+                    p,
+                    Message::PlayTrack {
+                        track: first,
+                        queue: app.artist_tracks.clone(),
+                        start_index: 0,
+                        repeat_counts: Vec::new(),
+                    }
+                ),
+                ghost_btn("Search more", p, Message::SearchArtist(app.active_artist.clone())),
+            ]
+            .spacing(10),
+        );
+    }
+    if app.artist_loading && app.artist_tracks.is_empty() {
+        col = col.push(text("Loading artist tracks...").font(BODY_FONT).size(13).color(p.muted));
+    }
+    let queue_list = app.artist_tracks.clone();
+    for (idx, t) in app.artist_tracks.iter().enumerate() {
+        col = col.push(render_track_row(app, t, queue_list.clone(), idx, p));
+    }
+    col.into()
+}
+
+fn render_playlist_cover<'a>(
+    app: &'a SonoraApp,
+    artworks: &[String],
+    size: f32,
+    radius: f32,
+    p: Palette,
+) -> Element<'a, Message> {
+    if artworks.len() >= 4 {
+        let half = size / 2.0;
+        return container(
+            column![
+                row![
+                    render_artwork(app, Some(&artworks[0]), half, 2.0, p),
+                    render_artwork(app, Some(&artworks[1]), half, 2.0, p),
+                ],
+                row![
+                    render_artwork(app, Some(&artworks[2]), half, 2.0, p),
+                    render_artwork(app, Some(&artworks[3]), half, 2.0, p),
+                ],
+            ],
+        )
+        .width(size)
+        .height(size)
+        .clip(true)
+        .style(move |_| container::Style {
+            border: Border {
+                radius: radius.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into();
+    }
+    if let Some(first) = artworks.first() {
+        return render_artwork(app, Some(first), size, radius, p);
+    }
+    container(icons::tinted(icons::PLAYLIST_SVG, size * 0.45, p.accent))
+        .width(size)
+        .height(size)
+        .center_x(size)
+        .center_y(size)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.surface_alt)),
+            border: Border {
+                radius: radius.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 fn render_artwork<'a>(
