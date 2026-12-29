@@ -17,6 +17,9 @@
       starGithub: "Star on GitHub",
       metaDesktop: "~31 MB Rust + iced Desktop",
       metaNoBloat: "No Electron · No Python · No FFmpeg",
+      demoReady: "Interactive Demo",
+      demoPlaying: "Playing · Web Audio",
+      demoPaused: "Paused · Web Audio",
       featuresTitle: "Built for everyday listening",
       featuresSub: "Fast on low-end phones and everyday laptops, respectful of your storage and RAM.",
       f1Title: "Unified Library",
@@ -75,6 +78,9 @@
       starGithub: "Star di GitHub",
       metaDesktop: "~31 MB Desktop Rust + iced",
       metaNoBloat: "Tanpa Electron · Tanpa Python · Tanpa FFmpeg",
+      demoReady: "Demo Interaktif",
+      demoPlaying: "Diputar · Web Audio",
+      demoPaused: "Dijeda · Web Audio",
       featuresTitle: "Dirancang buat dengar setiap hari",
       featuresSub: "Ringan di HP spek rendah dan laptop harian, hemat penyimpanan dan RAM.",
       f1Title: "Library Terpadu",
@@ -123,6 +129,7 @@
   let desktopAssetsLive = false;
   let releaseTag = "";
   const resolvedUrls = {};
+  let updateHeroStatus = () => {};
   const toggleBtn = document.getElementById("langToggle");
 
   function detectPlatform() {
@@ -254,6 +261,7 @@
     renderDownloadCount();
     renderDesktopNote();
     renderDetectedOs();
+    updateHeroStatus();
     if (releaseTag) {
       const badge = document.getElementById("versionBadge");
       if (badge) badge.textContent = `Android · Desktop · ${releaseTag} · Apache-2.0`;
@@ -401,7 +409,349 @@
     }
   }
 
+  function initHeroPlayer() {
+    const card = document.getElementById("heroPlayer");
+    const vizEl = document.getElementById("demoViz");
+    const statusEl = document.getElementById("demoStatus");
+    const titleEl = document.getElementById("demoTitle");
+    const subEl = document.getElementById("demoSub");
+    const seekEl = document.getElementById("demoSeek");
+    const fillEl = document.getElementById("demoProgress");
+    const curEl = document.getElementById("demoCurTime");
+    const durEl = document.getElementById("demoDurTime");
+    const playBtn = document.getElementById("demoPlay");
+    const playIcon = document.getElementById("demoPlayIcon");
+    const pauseIcon = document.getElementById("demoPauseIcon");
+    const prevBtn = document.getElementById("demoPrev");
+    const nextBtn = document.getElementById("demoNext");
+    const dots = [...document.querySelectorAll(".demo-dot[data-track]")];
+    if (!card || !vizEl || !playBtn) return;
+
+    const BAR_COUNT = 18;
+    const bars = [];
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const s = document.createElement("span");
+      vizEl.appendChild(s);
+      bars.push(s);
+    }
+
+    const TRACKS = [
+      {
+        title: "Pop Pulse",
+        sub: "Original Synth · 122 BPM",
+        duration: 16,
+        bpm: 122,
+        // Original upbeat bouncy "tu-tu-tu" staccato hook (F major)
+        chords: [
+          [174.61, 220.0, 261.63, 329.63],
+          [196.0, 246.94, 293.66, 392.0],
+          [220.0, 261.63, 329.63, 392.0],
+          [130.81, 196.0, 261.63, 329.63]
+        ],
+        lead: [
+          523.25, 0, 523.25, 587.33, 659.25, 0, 523.25, 0,
+          587.33, 0, 587.33, 659.25, 783.99, 0, 659.25, 0,
+          659.25, 0, 659.25, 587.33, 523.25, 0, 440.0, 0,
+          523.25, 587.33, 659.25, 0, 523.25, 0, 0, 0
+        ],
+        leadWave: "triangle",
+        padWave: "sine",
+        kickEvery: 1
+      },
+      {
+        title: "Warm Lo-Fi",
+        sub: "Original Chords · 82 BPM",
+        duration: 18,
+        bpm: 82,
+        chords: [
+          [146.83, 220.0, 277.18, 369.99],
+          [123.47, 185.0, 220.0, 293.66],
+          [196.0, 246.94, 293.66, 369.99],
+          [110.0, 164.81, 220.0, 277.18]
+        ],
+        lead: [
+          554.37, 0, 0, 440.0, 0, 369.99, 0, 0,
+          440.0, 0, 493.88, 0, 440.0, 0, 0, 0,
+          587.33, 0, 0, 493.88, 0, 440.0, 0, 0,
+          554.37, 0, 493.88, 440.0, 369.99, 0, 0, 0
+        ],
+        leadWave: "sine",
+        padWave: "triangle",
+        kickEvery: 2
+      },
+      {
+        title: "Midnight Drive",
+        sub: "Original Ambient · 96 BPM",
+        duration: 16,
+        bpm: 96,
+        chords: [
+          [110.0, 164.81, 220.0, 261.63],
+          [174.61, 220.0, 261.63, 329.63],
+          [130.81, 196.0, 246.94, 329.63],
+          [196.0, 246.94, 293.66, 392.0]
+        ],
+        lead: [
+          329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 0,
+          349.23, 440.0, 523.25, 659.25, 523.25, 440.0, 349.23, 0,
+          392.0, 493.88, 523.25, 659.25, 523.25, 493.88, 392.0, 0,
+          392.0, 440.0, 493.88, 587.33, 493.88, 440.0, 392.0, 0
+        ],
+        leadWave: "triangle",
+        padWave: "sine",
+        kickEvery: 2
+      }
+    ];
+
+    const reducedMotion =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let idx = 0;
+    let playing = false;
+    let hasPlayed = false;
+    let offsetSec = 0;
+    let startedAt = 0;
+    let ctx = null;
+    let masterGain = null;
+    let analyser = null;
+    let schedTimer = null;
+    let schedStep = 0;
+    let nextStepTime = 0;
+    let rafId = null;
+    let freqBuf = null;
+
+    function fmt(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+
+    updateHeroStatus = () => {
+      if (!statusEl) return;
+      const dict = I18N[lang];
+      statusEl.textContent = playing
+        ? dict.demoPlaying
+        : hasPlayed
+          ? dict.demoPaused
+          : dict.demoReady;
+    };
+
+    function renderMeta() {
+      const t = TRACKS[idx];
+      if (titleEl) titleEl.textContent = t.title;
+      if (subEl) subEl.textContent = t.sub;
+      if (durEl) durEl.textContent = fmt(t.duration);
+      if (seekEl) seekEl.setAttribute("aria-valuemax", String(t.duration));
+      dots.forEach((d, i) => d.classList.toggle("is-active", i === idx));
+      updateHeroStatus();
+    }
+
+    function renderProgress(sec) {
+      const t = TRACKS[idx];
+      const clamped = Math.max(0, Math.min(t.duration, sec));
+      const pct = (clamped / t.duration) * 100;
+      if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
+      if (curEl) curEl.textContent = fmt(clamped);
+      if (seekEl) seekEl.setAttribute("aria-valuenow", String(Math.floor(clamped)));
+    }
+
+    function resetBars() {
+      bars.forEach((b, i) => {
+        const rest = 6 + Math.round(Math.sin((i + 0.5) / BAR_COUNT * Math.PI) * 6);
+        b.style.height = `${rest}px`;
+      });
+    }
+
+    function ensureAudio() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        ctx = new AC();
+        const comp = ctx.createDynamicsCompressor();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.28;
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.78;
+        masterGain.connect(comp);
+        comp.connect(analyser);
+        analyser.connect(ctx.destination);
+        freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      }
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      return true;
+    }
+
+    function playNote(freq, time, dur, wave, gainPeak, cutoff) {
+      if (!ctx || !masterGain || !freq) return;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, time);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(cutoff, time);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(gainPeak, time + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(masterGain);
+      osc.start(time);
+      osc.stop(time + dur + 0.03);
+    }
+
+    function playKick(time) {
+      if (!ctx || !masterGain) return;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(125, time);
+      osc.frequency.exponentialRampToValueAtTime(44, time + 0.13);
+      g.gain.setValueAtTime(0.32, time);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(time);
+      osc.stop(time + 0.18);
+    }
+
+    function scheduleTick() {
+      if (!playing || !ctx) return;
+      const t = TRACKS[idx];
+      const stepSec = 60 / t.bpm / 2;
+      while (nextStepTime < ctx.currentTime + 0.16) {
+        const s = schedStep % t.lead.length;
+        const note = t.lead[s];
+        if (note) {
+          playNote(note, nextStepTime, stepSec * 0.82, t.leadWave, 0.24, 2400);
+        }
+        if (s % 8 === 0) {
+          const chord = t.chords[Math.floor(s / 8) % t.chords.length];
+          for (const hz of chord) {
+            playNote(hz, nextStepTime, stepSec * 7.4, t.padWave, 0.09, 1100);
+          }
+        }
+        if (s % (2 * t.kickEvery) === 0) {
+          playKick(nextStepTime);
+        }
+        nextStepTime += stepSec;
+        schedStep += 1;
+      }
+    }
+
+    function frame() {
+      if (!playing) return;
+      const t = TRACKS[idx];
+      const elapsed = offsetSec + (ctx ? ctx.currentTime - startedAt : 0);
+      const loopPos = elapsed % t.duration;
+      renderProgress(loopPos);
+
+      if (!reducedMotion && analyser && freqBuf) {
+        analyser.getByteFrequencyData(freqBuf);
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const bin = Math.min(freqBuf.length - 1, Math.floor((i / BAR_COUNT) * 28));
+          const env = Math.sin(((i + 0.5) / BAR_COUNT) * Math.PI);
+          const v = (freqBuf[bin] / 255) * (0.55 + 0.45 * env);
+          bars[i].style.height = `${Math.round(5 + v * 31)}px`;
+        }
+      }
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function stopLoop() {
+      if (schedTimer) {
+        clearInterval(schedTimer);
+        schedTimer = null;
+      }
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function startPlayback() {
+      if (!ensureAudio()) return;
+      stopLoop();
+      const t = TRACKS[idx];
+      const stepSec = 60 / t.bpm / 2;
+      schedStep = Math.floor(offsetSec / stepSec) % t.lead.length;
+      startedAt = ctx.currentTime;
+      nextStepTime = ctx.currentTime + 0.02;
+      playing = true;
+      hasPlayed = true;
+      card.classList.add("is-playing");
+      playBtn.setAttribute("aria-pressed", "true");
+      playBtn.setAttribute("aria-label", "Pause demo track");
+      if (playIcon) playIcon.hidden = true;
+      if (pauseIcon) pauseIcon.hidden = false;
+      updateHeroStatus();
+      scheduleTick();
+      schedTimer = setInterval(scheduleTick, 60);
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function pausePlayback() {
+      if (playing && ctx) {
+        offsetSec = (offsetSec + (ctx.currentTime - startedAt)) % TRACKS[idx].duration;
+      }
+      playing = false;
+      stopLoop();
+      card.classList.remove("is-playing");
+      playBtn.setAttribute("aria-pressed", "false");
+      playBtn.setAttribute("aria-label", "Play demo track");
+      if (playIcon) playIcon.hidden = false;
+      if (pauseIcon) pauseIcon.hidden = true;
+      updateHeroStatus();
+      resetBars();
+    }
+
+    function selectTrack(nextIdx, autoPlay) {
+      idx = (nextIdx + TRACKS.length) % TRACKS.length;
+      offsetSec = 0;
+      renderMeta();
+      renderProgress(0);
+      if (autoPlay) startPlayback();
+      else if (playing) startPlayback();
+    }
+
+    function seekTo(sec) {
+      const t = TRACKS[idx];
+      offsetSec = Math.max(0, Math.min(t.duration - 0.05, sec));
+      renderProgress(offsetSec);
+      if (playing) startPlayback();
+    }
+
+    playBtn.addEventListener("click", () => (playing ? pausePlayback() : startPlayback()));
+    if (prevBtn) prevBtn.addEventListener("click", () => selectTrack(idx - 1, playing));
+    if (nextBtn) nextBtn.addEventListener("click", () => selectTrack(idx + 1, playing));
+    dots.forEach((d, i) => d.addEventListener("click", () => selectTrack(i, playing)));
+
+    if (seekEl) {
+      seekEl.addEventListener("click", (e) => {
+        const rect = seekEl.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        seekTo(frac * TRACKS[idx].duration);
+      });
+      seekEl.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          seekTo(offsetSec + 2);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          seekTo(offsetSec - 2);
+        } else if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          playing ? pausePlayback() : startPlayback();
+        }
+      });
+    }
+
+    renderMeta();
+    renderProgress(0);
+    resetBars();
+  }
+
   applyLang(lang);
+  initHeroPlayer();
   hydrateLatestRelease();
   hydrateRepoStars();
   hydrateTotalDownloads();
