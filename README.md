@@ -15,17 +15,17 @@ The current version is `0.0.22` (Apache-2.0). **Desktop (`desktop/`)** is writte
 ### Desktop (Linux, v0.0.22)
 
 <p align="left">
-  <img src="website/assets/screenshots/desktop_01_home.png" alt="Sonora Desktop Home screen" width="520" />
+  <img src="website/assets/screenshots/desktop_01_home.webp" alt="Sonora Desktop Home screen" width="520" />
 </p>
 
 ### Android (v0.0.22)
 
 <p align="left">
-  <img src="assets/screenshots/01_home.png" alt="Home screen" width="160" />
-  <img src="assets/screenshots/02_now_playing.png" alt="Now Playing screen" width="160" />
-  <img src="assets/screenshots/04_lyrics_view.png" alt="Synced Lyrics" width="160" />
-  <img src="assets/screenshots/11_equalizer.png" alt="5-Band Equalizer" width="160" />
-  <img src="assets/screenshots/09_share_card.png" alt="Wrapped Share Card preview" width="160" />
+  <img src="assets/screenshots/01_home.webp" alt="Home screen" width="160" />
+  <img src="assets/screenshots/02_now_playing.webp" alt="Now Playing screen" width="160" />
+  <img src="assets/screenshots/04_lyrics_view.webp" alt="Synced Lyrics" width="160" />
+  <img src="assets/screenshots/11_equalizer.webp" alt="5-Band Equalizer" width="160" />
+  <img src="assets/screenshots/09_share_card.webp" alt="Wrapped Share Card preview" width="160" />
 </p>
 
 ## Benchmarks
