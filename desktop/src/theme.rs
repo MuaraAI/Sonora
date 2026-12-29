@@ -258,6 +258,10 @@ pub struct Strings {
     pub whats_new_notes: &'static str,
     pub got_it: &'static str,
     pub changelog: &'static str,
+    pub update_available: &'static str,
+    pub update_fallback_notes: &'static str,
+    pub later: &'static str,
+    pub download_update: &'static str,
 }
 
 impl Strings {
@@ -384,6 +388,10 @@ impl Strings {
                 whats_new_notes: "• First native Sonora Desktop release (Rust + iced, zero Electron/FFmpeg)\n• Full Android feature parity: Home, Search, Library, Playlists, Stats, EQ & Backup\n• Discord Rich Presence IPC (toggle in Settings → General)\n• Animated playing logo, skeleton loaders & live GitHub release notes",
                 got_it: "Got it",
                 changelog: "Changelog",
+                update_available: "Update available",
+                update_fallback_notes: "A newer version of Sonora is available on GitHub Releases.",
+                later: "Later",
+                download_update: "Download",
             },
             Language::Id => Self {
                 home: "Beranda",
@@ -506,6 +514,10 @@ impl Strings {
                 whats_new_notes: "• Rilis perdana Sonora Desktop native (Rust + iced, tanpa Electron/FFmpeg)\n• Parity penuh fitur Android: Beranda, Cari, Pustaka, Playlist, Statistik, EQ & Backup\n• Discord Rich Presence IPC (toggle di Pengaturan → Umum)\n• Animasi logo saat putar, skeleton loader & catatan rilis langsung dari GitHub",
                 got_it: "Mengerti",
                 changelog: "Changelog",
+                update_available: "Pembaruan tersedia",
+                update_fallback_notes: "Versi terbaru Sonora sudah tersedia di GitHub Releases.",
+                later: "Nanti",
+                download_update: "Unduh",
             },
         }
     }

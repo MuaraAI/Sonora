@@ -288,7 +288,11 @@ pub enum Message {
     ConfirmClearAction,
     CancelClearAction,
     CheckUpdates,
-    UpdateCheckFinished(Result<(String, String, Option<String>), String>),
+    UpdateCheckFinished {
+        silent: bool,
+        result: Result<(String, String, Option<String>), String>,
+    },
+    DismissUpdateModal,
     DismissWhatsNew,
     ExportLyricCard,
     BootSizesReady {
@@ -379,8 +383,11 @@ pub struct SonoraApp {
     pub backup_passphrase: String,
     pub backup_path: String,
     pub update_status: Option<String>,
+    pub update_tag: Option<String>,
+    pub dismissed_update_tag: Option<String>,
     pub latest_release_url: Option<String>,
     pub latest_release_notes: Option<String>,
+    pub show_update_modal: bool,
     pub show_whats_new: bool,
     pub search_query: String,
     pub search_seq: u64,
@@ -564,8 +571,11 @@ impl SonoraApp {
                 .to_string_lossy()
                 .to_string(),
             update_status: None,
+            update_tag: None,
+            dismissed_update_tag: None,
             latest_release_url: None,
             latest_release_notes: None,
+            show_update_modal: false,
             show_whats_new,
             search_query: String::new(),
             search_seq: 0,
@@ -655,7 +665,25 @@ impl SonoraApp {
         } else {
             app.load_discovery()
         };
-        (app, Task::batch([art_task, boot_io_task, disc_task]))
+        let update_task = if app.offline_mode {
+            Task::none()
+        } else {
+            let client = app.http.clone();
+            Task::perform(
+                async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    check_latest_release(&client).await
+                },
+                |result| Message::UpdateCheckFinished {
+                    silent: true,
+                    result,
+                },
+            )
+        };
+        (
+            app,
+            Task::batch([art_task, boot_io_task, disc_task, update_task]),
+        )
     }
 
     pub fn title(&self) -> String {
@@ -864,6 +892,12 @@ impl SonoraApp {
                 self.confirm_bulk_delete = false;
                 self.confirm_clear_action = None;
                 self.show_whats_new = false;
+                if let Some(tag) = self.update_tag.clone() {
+                    if self.show_update_modal {
+                        self.dismissed_update_tag = Some(tag);
+                    }
+                }
+                self.show_update_modal = false;
                 Task::none()
             }
             Message::Noop => Task::none(),
@@ -2492,6 +2526,7 @@ impl SonoraApp {
                 if let Some(url) = self.latest_release_url.clone() {
                     open_safe_https_url(&url);
                 }
+                self.show_update_modal = false;
                 Task::none()
             }
             Message::RequestClearAction(kind) => {
@@ -2516,32 +2551,59 @@ impl SonoraApp {
                 let client = self.http.clone();
                 Task::perform(
                     async move { check_latest_release(&client).await },
-                    Message::UpdateCheckFinished,
+                    |result| Message::UpdateCheckFinished {
+                        silent: false,
+                        result,
+                    },
                 )
             }
-            Message::UpdateCheckFinished(res) => {
-                match res {
+            Message::UpdateCheckFinished { silent, result } => {
+                match result {
                     Ok((tag, html_url, notes)) => {
                         let current = env!("CARGO_PKG_VERSION");
                         if is_newer_version(current, &tag) {
                             self.update_status =
                                 Some(format!("Update available: {tag} (current: v{current})"));
+                            self.update_tag = Some(tag.clone());
                             self.latest_release_url = Some(html_url);
                             self.latest_release_notes = notes;
+                            let already_dismissed =
+                                self.dismissed_update_tag.as_deref() == Some(tag.as_str());
+                            if !self.show_whats_new && (!silent || !already_dismissed) {
+                                self.show_update_modal = true;
+                            }
                         } else {
-                            self.update_status = Some(format!("Up to date (v{current})"));
+                            self.update_tag = None;
                             self.latest_release_url = None;
                             self.latest_release_notes = None;
+                            self.show_update_modal = false;
+                            if !silent {
+                                self.update_status = Some(format!("Up to date (v{current})"));
+                            }
                         }
                     }
                     Err(e) => {
-                        self.update_status = Some(format!("Update check failed: {e}"));
+                        if !silent {
+                            self.update_status = Some(format!("Update check failed: {e}"));
+                        }
                     }
                 }
                 Task::none()
             }
+            Message::DismissUpdateModal => {
+                self.dismissed_update_tag = self.update_tag.clone();
+                self.show_update_modal = false;
+                Task::none()
+            }
             Message::DismissWhatsNew => {
                 self.show_whats_new = false;
+                if let Some(tag) = self.update_tag.as_deref() {
+                    if self.latest_release_url.is_some()
+                        && self.dismissed_update_tag.as_deref() != Some(tag)
+                    {
+                        self.show_update_modal = true;
+                    }
+                }
                 Task::none()
             }
             Message::ExportLyricCard => {
