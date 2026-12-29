@@ -1,5 +1,6 @@
 use crate::audio::cache::{
-    clear_stream_cache, download_stream_cached, fetch_artwork_rgba, stream_cache_size_bytes,
+    clear_stream_cache, download_hls_cached, download_stream_cached, fetch_artwork_rgba,
+    stream_cache_size_bytes,
 };
 use crate::audio::AudioEngine;
 use crate::db::Database;
@@ -158,8 +159,14 @@ pub enum Message {
     ProfileNameInput(String),
     FolderInput(String),
     AddFolder,
+    BrowseFolder,
+    FolderPicked(Option<String>),
     AddDefaultMusicFolder,
     RemoveFolder(usize),
+    CycleMinSizeKb,
+    ExcludeInput(String),
+    AddExcludedFolder,
+    RemoveExcludedFolder(usize),
     RescanFolders,
     ScanFinished(Vec<Track>),
     ClearCache,
@@ -191,6 +198,9 @@ pub struct SonoraApp {
     pub offline_mode: bool,
     pub local_folders: Vec<String>,
     pub folder_input: String,
+    pub min_size_kb: u64,
+    pub excluded_folders: Vec<String>,
+    pub exclude_input: String,
     pub cache_bytes: u64,
     pub search_query: String,
     pub suggestions: Vec<String>,
@@ -265,6 +275,9 @@ impl SonoraApp {
             offline_mode: prefs.offline_mode,
             local_folders: prefs.local_folders,
             folder_input: String::new(),
+            min_size_kb: prefs.min_size_kb,
+            excluded_folders: prefs.excluded_folders,
+            exclude_input: String::new(),
             cache_bytes,
             search_query: String::new(),
             suggestions: Vec::new(),
@@ -934,6 +947,63 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::BrowseFolder => Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(scanner::pick_folder_native)
+                        .await
+                        .ok()
+                        .flatten()
+                },
+                Message::FolderPicked,
+            ),
+            Message::FolderPicked(Some(path)) => {
+                if !self.local_folders.contains(&path) {
+                    self.local_folders.push(path);
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.save_folders(&self.local_folders);
+                    }
+                    return self.trigger_scan();
+                }
+                Task::none()
+            }
+            Message::FolderPicked(None) => Task::none(),
+            Message::CycleMinSizeKb => {
+                self.min_size_kb = match self.min_size_kb {
+                    0 => 50,
+                    50 => 100,
+                    100 => 250,
+                    250 => 500,
+                    _ => 0,
+                };
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref("min_size_kb", &self.min_size_kb.to_string());
+                }
+                self.trigger_scan()
+            }
+            Message::ExcludeInput(v) => {
+                self.exclude_input = v;
+                Task::none()
+            }
+            Message::AddExcludedFolder => {
+                let raw = self.exclude_input.trim().to_string();
+                if !raw.is_empty() && !self.excluded_folders.contains(&raw) {
+                    self.excluded_folders.push(raw);
+                    self.exclude_input.clear();
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.save_excluded_folders(&self.excluded_folders);
+                    }
+                }
+                Task::none()
+            }
+            Message::RemoveExcludedFolder(idx) => {
+                if idx < self.excluded_folders.len() {
+                    self.excluded_folders.remove(idx);
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.save_excluded_folders(&self.excluded_folders);
+                    }
+                }
+                Task::none()
+            }
             Message::AddDefaultMusicFolder => {
                 if let Some(music_dir) = dirs::audio_dir() {
                     let p = music_dir.to_string_lossy().to_string();
@@ -1121,9 +1191,11 @@ impl SonoraApp {
 
     fn trigger_scan(&self) -> Task<Message> {
         let folders = self.local_folders.clone();
+        let min_kb = self.min_size_kb;
+        let excluded = self.excluded_folders.clone();
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || scanner::scan_folders(&folders))
+                tokio::task::spawn_blocking(move || scanner::scan_folders(&folders, min_kb, &excluded))
                     .await
                     .unwrap_or_default()
             },
@@ -1167,18 +1239,49 @@ impl SonoraApp {
             let cache_id = format!("{vid}|{}", quality.as_str());
             Task::perform(
                 async move {
-                    let stream = youtube::extract_audio(&client, &vid, quality).await?;
-                    let client_name = stream.client_name.clone();
-                    let path = download_stream_cached(
-                        &client,
-                        &cache_id,
-                        &stream.stream_url,
-                        &stream.user_agent,
-                        &stream.ext,
-                    )
-                    .await
-                    .map_err(|e| youtube::friendly_playback_error(&e))?;
-                    Ok((client_name, path))
+                    let mut excluded: Vec<String> = Vec::new();
+                    let mut last_err = String::from("No audio stream available");
+                    for _ in 0..4 {
+                        let stream =
+                            match youtube::extract_audio_excluding(&client, &vid, quality, &excluded)
+                                .await
+                            {
+                                Ok(s) => s,
+                                Err(e) => {
+                                    last_err = e;
+                                    break;
+                                }
+                            };
+                        let client_name = stream.client_name.clone();
+                        match download_stream_cached(
+                            &client,
+                            &cache_id,
+                            &stream.stream_url,
+                            &stream.user_agent,
+                            &stream.ext,
+                        )
+                        .await
+                        {
+                            Ok(path) => return Ok((client_name, path)),
+                            Err(direct_err) => {
+                                if let Some(hls_url) = stream.hls_url.as_deref() {
+                                    if let Ok(path) = download_hls_cached(
+                                        &client,
+                                        &cache_id,
+                                        hls_url,
+                                        &stream.user_agent,
+                                    )
+                                    .await
+                                    {
+                                        return Ok((format!("{client_name} HLS"), path));
+                                    }
+                                }
+                                last_err = youtube::friendly_playback_error(&direct_err);
+                                excluded.push(client_name);
+                            }
+                        }
+                    }
+                    Err(last_err)
                 },
                 move |res: Result<(String, PathBuf), String>| match res {
                     Ok((client_name, path)) => Message::StreamResolved {

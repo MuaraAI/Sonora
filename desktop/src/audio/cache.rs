@@ -188,6 +188,155 @@ pub async fn download_stream_cached(
     Ok(final_path)
 }
 
+pub fn pick_m3u8_media_playlist(master: &str) -> Option<String> {
+    let mut best_url: Option<String> = None;
+    let mut best_bw: u64 = 0;
+    let mut next_is_media = false;
+    let mut next_bw: u64 = 0;
+    for raw_line in master.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO") {
+            if let Some(uri_part) = line.split("URI=\"").nth(1) {
+                if let Some(uri) = uri_part.split('"').next() {
+                    if crate::remote::youtube::is_allowed_stream_url(uri) {
+                        return Some(uri.to_string());
+                    }
+                }
+            }
+        }
+        if line.starts_with("#EXT-X-STREAM-INF:") {
+            next_is_media = true;
+            next_bw = line
+                .split("BANDWIDTH=")
+                .nth(1)
+                .and_then(|s| s.split(',').next())
+                .and_then(|n| n.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            continue;
+        }
+        if next_is_media && !line.starts_with('#') {
+            next_is_media = false;
+            if crate::remote::youtube::is_allowed_stream_url(line)
+                && (best_url.is_none() || (next_bw > 0 && next_bw < best_bw) || best_bw == 0)
+            {
+                best_bw = next_bw;
+                best_url = Some(line.to_string());
+            }
+        }
+    }
+    best_url
+}
+
+pub fn parse_m3u8_segments(playlist: &str) -> Vec<String> {
+    playlist
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|u| crate::remote::youtube::is_allowed_stream_url(u))
+        .map(String::from)
+        .collect()
+}
+
+pub async fn download_hls_cached(
+    client: &reqwest::Client,
+    cache_id: &str,
+    hls_url: &str,
+    user_agent: &str,
+) -> Result<PathBuf, String> {
+    let dir = stream_cache_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Cache dir error: {e}"))?;
+    let final_path = dir.join(format!("{}.m4a", cache_key(&format!("{cache_id}|hls"))));
+    if final_path.exists() {
+        let len = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+        if len > 16 * 1024 {
+            return Ok(final_path);
+        }
+    }
+
+    if !crate::remote::youtube::is_allowed_stream_url(hls_url) {
+        return Err("Disallowed HLS URL".to_string());
+    }
+    let master = client
+        .get(hls_url)
+        .header("User-Agent", user_agent)
+        .send()
+        .await
+        .map_err(|e| format!("HLS network error: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("HLS read error: {e}"))?;
+
+    let media_text = if let Some(media_url) = pick_m3u8_media_playlist(&master) {
+        client
+            .get(&media_url)
+            .header("User-Agent", user_agent)
+            .send()
+            .await
+            .map_err(|e| format!("HLS playlist error: {e}"))?
+            .text()
+            .await
+            .map_err(|e| format!("HLS playlist read error: {e}"))?
+    } else {
+        master
+    };
+
+    let segments = parse_m3u8_segments(&media_text);
+    if segments.is_empty() {
+        return Err("Empty HLS playlist".to_string());
+    }
+
+    let part_path = dir.join(format!("{}.hls.part", cache_key(cache_id)));
+    let _ = tokio::fs::remove_file(&part_path).await;
+    let mut file = tokio::fs::File::create(&part_path)
+        .await
+        .map_err(|e| format!("Write error: {e}"))?;
+    let mut total: u64 = 0;
+
+    for seg_url in segments.into_iter().take(400) {
+        let resp = match client
+            .get(&seg_url)
+            .header("User-Agent", user_agent)
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(format!("HLS segment HTTP {}", r.status().as_u16()));
+            }
+            Err(e) => {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(format!("HLS segment error: {e}"));
+            }
+        };
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("HLS segment read error: {e}"))?;
+        total += bytes.len() as u64;
+        if total > MAX_SINGLE_FILE_BYTES {
+            drop(file);
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err("HLS stream exceeds size limit".to_string());
+        }
+        file.write_all(&bytes)
+            .await
+            .map_err(|e| format!("Write error: {e}"))?;
+    }
+    file.flush()
+        .await
+        .map_err(|e| format!("Flush error: {e}"))?;
+    drop(file);
+    std::fs::rename(&part_path, &final_path).map_err(|e| format!("Rename error: {e}"))?;
+    evict_lru_if_needed(&dir);
+    Ok(final_path)
+}
+
 fn evict_lru_if_needed(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -252,4 +401,21 @@ pub async fn fetch_artwork_rgba(
     }
     let (w, h) = rgba.dimensions();
     Some((w, h, rgba.into_raw()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_m3u8_master_and_segments_with_host_allowlist() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nhttps://manifest.googlevideo.com/api/manifest/hls_playlist/audio.m3u8\n";
+        assert_eq!(
+            pick_m3u8_media_playlist(master).as_deref(),
+            Some("https://manifest.googlevideo.com/api/manifest/hls_playlist/audio.m3u8")
+        );
+        let media = "#EXTM3U\n#EXTINF:5.0,\nhttps://rr1.googlevideo.com/seg1\n#EXTINF:5.0,\nhttps://evil.example.com/seg2\n";
+        let segs = parse_m3u8_segments(media);
+        assert_eq!(segs, vec!["https://rr1.googlevideo.com/seg1"]);
+    }
 }

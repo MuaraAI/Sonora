@@ -74,6 +74,7 @@ const PLAYER_CLIENTS: &[ClientSpec] = &[
 #[derive(Debug, Clone)]
 pub struct ExtractedStream {
     pub stream_url: String,
+    pub hls_url: Option<String>,
     pub user_agent: String,
     pub ext: String,
     pub client_name: String,
@@ -350,15 +351,19 @@ pub async fn fetch_official_lyrics(client: &reqwest::Client, video_id: &str) -> 
     parse_official_lyrics_json(&browse_resp)
 }
 
-pub async fn extract_audio(
+pub async fn extract_audio_excluding(
     client: &reqwest::Client,
     video_id: &str,
     quality: AudioQuality,
+    exclude: &[String],
 ) -> Result<ExtractedStream, String> {
     let visitor = ensure_visitor_data(client).await;
     let mut last_err = String::from("No audio stream available");
 
     for spec in PLAYER_CLIENTS {
+        if exclude.iter().any(|e| e.eq_ignore_ascii_case(spec.name)) {
+            continue;
+        }
         match fetch_innertube_stream(client, video_id, spec, &visitor, quality).await {
             Ok(stream) => return Ok(stream),
             Err(err) => {
@@ -367,21 +372,22 @@ pub async fn extract_audio(
         }
     }
 
-    // Tier 5 fallback: ytInitialPlayerResponse from watch HTML
-    let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
-    if let Ok(resp) = client
-        .get(&watch_url)
-        .header("User-Agent", WEB_USER_AGENT)
-        .send()
-        .await
-    {
-        if let Ok(html) = resp.text().await {
-            capture_visitor_data(&html);
-            if let Some(player_json) = extract_watch_player_json(&html) {
-                if let Ok(stream) =
-                    parse_player_json(&player_json, quality, WEB_USER_AGENT, "WATCH_HTML")
-                {
-                    return Ok(stream);
+    if !exclude.iter().any(|e| e.eq_ignore_ascii_case("WATCH_HTML")) {
+        let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
+        if let Ok(resp) = client
+            .get(&watch_url)
+            .header("User-Agent", WEB_USER_AGENT)
+            .send()
+            .await
+        {
+            if let Ok(html) = resp.text().await {
+                capture_visitor_data(&html);
+                if let Some(player_json) = extract_watch_player_json(&html) {
+                    if let Ok(stream) =
+                        parse_player_json(&player_json, quality, WEB_USER_AGENT, "WATCH_HTML")
+                    {
+                        return Ok(stream);
+                    }
                 }
             }
         }
@@ -534,6 +540,13 @@ pub fn parse_player_json(
         return Err(format!("Playability {status}: {reason}"));
     }
 
+    let hls_url = root
+        .pointer("/streamingData/hlsManifestUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| !u.is_empty() && is_allowed_stream_url(u))
+        .map(String::from);
+
     let adaptive = root
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
@@ -577,6 +590,7 @@ pub fn parse_player_json(
     if let Some((_, url)) = best_m4a {
         return Ok(ExtractedStream {
             stream_url: url,
+            hls_url,
             user_agent: user_agent.to_string(),
             ext: "m4a".to_string(),
             client_name: client_name.to_string(),
@@ -585,6 +599,7 @@ pub fn parse_player_json(
     if let Some((_, url, ext)) = best_other {
         return Ok(ExtractedStream {
             stream_url: url,
+            hls_url,
             user_agent: user_agent.to_string(),
             ext,
             client_name: client_name.to_string(),
@@ -836,5 +851,6 @@ mod tests {
         let stream = parse_player_json(player, AudioQuality::Medium, "UA-Test", "VISIONOS").unwrap();
         assert_eq!(stream.ext, "m4a");
         assert_eq!(stream.client_name, "VISIONOS");
+        assert!(stream.hls_url.is_some());
     }
 }

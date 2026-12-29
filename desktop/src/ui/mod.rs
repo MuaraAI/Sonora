@@ -1074,12 +1074,60 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 Message::FolderInput,
                 Message::AddFolder
             ),
+            ghost_btn("Browse…", p, Message::BrowseFolder),
             accent_btn(s.add_folder, p, Message::AddFolder),
             ghost_btn(s.rescan, p, Message::RescanFolders),
         ]
         .spacing(8),
+        setting_row(
+            "Skip files smaller than",
+            ghost_btn(
+                if app.min_size_kb == 0 {
+                    "Off"
+                } else if app.min_size_kb == 50 {
+                    "50 KB"
+                } else if app.min_size_kb == 100 {
+                    "100 KB"
+                } else if app.min_size_kb == 250 {
+                    "250 KB"
+                } else {
+                    "500 KB"
+                },
+                p,
+                Message::CycleMinSizeKb
+            ),
+            p
+        ),
+        row![
+            styled_input(
+                "Exclude folder keyword (e.g. Ringtones)",
+                &app.exclude_input,
+                p,
+                Message::ExcludeInput,
+                Message::AddExcludedFolder
+            ),
+            ghost_btn("Exclude", p, Message::AddExcludedFolder),
+        ]
+        .spacing(8),
     ]
     .spacing(10);
+
+    for (idx, ex) in app.excluded_folders.iter().enumerate() {
+        folders_col = folders_col.push(
+            row![
+                text(format!("✕ {ex}")).font(MONO_FONT).size(11).color(p.warn),
+                space().width(Length::Fill),
+                icon_btn(
+                    icons::CLOSE_SVG,
+                    12.0,
+                    p.muted,
+                    p,
+                    Message::RemoveExcludedFolder(idx)
+                ),
+            ]
+            .align_y(Vertical::Center),
+        );
+    }
 
     for (idx, f) in app.local_folders.iter().enumerate() {
         folders_col = folders_col.push(

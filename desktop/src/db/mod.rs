@@ -19,6 +19,8 @@ pub struct AppPrefs {
     pub autoplay_enabled: bool,
     pub offline_mode: bool,
     pub local_folders: Vec<String>,
+    pub min_size_kb: u64,
+    pub excluded_folders: Vec<String>,
 }
 
 pub struct Database {
@@ -152,6 +154,14 @@ impl Database {
             .get_pref("local_folders")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
             .unwrap_or_default();
+        let min_size_kb = self
+            .get_pref("min_size_kb")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(100);
+        let excluded_folders = self
+            .get_pref("excluded_folders")
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_default();
         AppPrefs {
             theme,
             language,
@@ -162,6 +172,8 @@ impl Database {
             autoplay_enabled,
             offline_mode,
             local_folders,
+            min_size_kb,
+            excluded_folders,
         }
     }
 
@@ -185,6 +197,11 @@ impl Database {
     pub fn save_folders(&self, folders: &[String]) -> rusqlite::Result<()> {
         let json = serde_json::to_string(folders).unwrap_or_else(|_| "[]".to_string());
         self.set_pref("local_folders", &json)
+    }
+
+    pub fn save_excluded_folders(&self, folders: &[String]) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(folders).unwrap_or_else(|_| "[]".to_string());
+        self.set_pref("excluded_folders", &json)
     }
 
     pub fn upsert_track(&self, track: &Track) -> rusqlite::Result<()> {
