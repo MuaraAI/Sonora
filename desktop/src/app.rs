@@ -5,6 +5,7 @@ use crate::audio::cache::{
 use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
 use crate::db::Database;
+use crate::discord_rpc::{DiscordRpc, PresenceTrack};
 use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
 use crate::domain::lrc::{active_line_index, parse_lrc, LyricLine};
 use crate::domain::models::{
@@ -104,7 +105,10 @@ pub enum Message {
     ToggleLibraryGrid,
     RefreshDiscovery,
     SetHomeGenre(Option<String>),
-    DiscoveryLoaded(Vec<Track>),
+    DiscoveryLoaded {
+        seq: u64,
+        result: Result<Vec<Track>, String>,
+    },
     OpenArtist(String, Option<String>),
     ArtistTracksLoaded(String, Vec<Track>),
     CloseArtist,
@@ -114,10 +118,14 @@ pub enum Message {
     EditAlbumInput(String),
     SaveEditTrack,
     SearchInput(String),
+    ClearSearchInput,
     SubmitSearch,
     SuggestionsLoaded(String, Vec<String>),
     UseSuggestion(String),
-    SearchFinished(Result<Vec<Track>, String>),
+    SearchFinished {
+        seq: u64,
+        result: Result<Vec<Track>, String>,
+    },
     PlayTrackById(String),
     PlayTrack {
         track: Track,
@@ -208,6 +216,7 @@ pub enum Message {
     CycleQuality,
     ToggleAutoplay,
     ToggleOfflineMode,
+    ToggleDiscordRpc,
     ProfileNameInput(String),
     FolderInput(String),
     AddFolder,
@@ -251,6 +260,7 @@ pub struct SonoraApp {
     pub db: Arc<Mutex<Database>>,
     pub http: reqwest::Client,
     pub audio: AudioEngine,
+    pub discord_rpc: DiscordRpc,
     pub queue: QueueManager,
     pub tab: NavTab,
     pub prev_tab: NavTab,
@@ -314,11 +324,16 @@ pub struct SonoraApp {
     pub update_status: Option<String>,
     pub latest_release_url: Option<String>,
     pub search_query: String,
+    pub search_seq: u64,
+    pub search_error: Option<String>,
     pub suggestions: Vec<String>,
     pub search_results: Vec<Track>,
     pub local_search_results: Vec<Track>,
     pub discovery_tracks: Vec<Track>,
     pub discovery_loading: bool,
+    pub discovery_seq: u64,
+    pub discovery_error: Option<String>,
+    pub discord_rpc_enabled: bool,
     pub home_genre: Option<String>,
     pub last_scrolled_lyric: Option<usize>,
     pub offline_count: usize,
@@ -388,6 +403,7 @@ impl SonoraApp {
             .filter(|t| t.source == TrackSource::Local)
             .count();
         let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
+        let discord_rpc = DiscordRpc::spawn(prefs.discord_rpc_enabled);
         crate::audio::cache::cleanup_stale_part_files();
         let cache_bytes = stream_cache_size_bytes();
         let downloads_bytes = downloads_size_bytes();
@@ -396,6 +412,7 @@ impl SonoraApp {
             db: Arc::new(Mutex::new(db)),
             http: youtube::build_http_client(),
             audio,
+            discord_rpc,
             queue: QueueManager::default(),
             tab: NavTab::Home,
             prev_tab: NavTab::Home,
@@ -463,11 +480,16 @@ impl SonoraApp {
             update_status: None,
             latest_release_url: None,
             search_query: String::new(),
+            search_seq: 0,
+            search_error: None,
             suggestions: Vec::new(),
             search_results: Vec::new(),
             local_search_results: Vec::new(),
             discovery_tracks: Vec::new(),
             discovery_loading: false,
+            discovery_seq: 0,
+            discovery_error: None,
+            discord_rpc_enabled: prefs.discord_rpc_enabled,
             home_genre: None,
             last_scrolled_lyric: None,
             offline_count,
@@ -776,10 +798,22 @@ impl SonoraApp {
                     self.load_discovery()
                 }
             }
-            Message::DiscoveryLoaded(items) => {
+            Message::DiscoveryLoaded { seq, result } => {
+                if seq != self.discovery_seq || self.offline_mode {
+                    return Task::none();
+                }
                 self.discovery_loading = false;
-                self.discovery_tracks = items;
-                self.queue_visible_artworks()
+                match result {
+                    Ok(items) => {
+                        self.discovery_error = None;
+                        self.discovery_tracks = items;
+                        return self.queue_visible_artworks();
+                    }
+                    Err(err) => {
+                        self.discovery_error = Some(err);
+                    }
+                }
+                Task::none()
             }
             Message::OpenArtist(name, avatar) => {
                 if self.tab != NavTab::ArtistDetail && self.tab != NavTab::NowPlaying {
@@ -876,25 +910,42 @@ impl SonoraApp {
             }
             Message::SearchInput(q) => {
                 self.search_query = q.clone();
-                if let Ok(db) = self.db.lock() {
-                    self.local_search_results = if q.trim().is_empty() {
-                        Vec::new()
-                    } else {
-                        db.search_local(&q).unwrap_or_default()
-                    };
+                self.search_error = None;
+                if q.trim().is_empty() {
+                    self.search_seq = self.search_seq.wrapping_add(1);
+                    self.is_searching = false;
+                    self.search_results.clear();
+                    self.local_search_results.clear();
+                    self.suggestions.clear();
+                    return Task::none();
                 }
+                if let Ok(db) = self.db.lock() {
+                    self.local_search_results = db.search_local(&q).unwrap_or_default();
+                }
+                let art_task = self.queue_visible_artworks();
                 if !self.offline_mode && q.trim().len() >= 2 {
                     let client = self.http.clone();
                     let query = q.clone();
-                    return Task::perform(
+                    let sug_task = Task::perform(
                         async move {
                             (query.clone(), youtube::fetch_suggestions(&client, &query).await)
                         },
                         |(orig, items)| Message::SuggestionsLoaded(orig, items),
                     );
+                    return Task::batch([art_task, sug_task]);
                 } else {
                     self.suggestions.clear();
                 }
+                art_task
+            }
+            Message::ClearSearchInput => {
+                self.search_query.clear();
+                self.search_seq = self.search_seq.wrapping_add(1);
+                self.is_searching = false;
+                self.search_error = None;
+                self.search_results.clear();
+                self.local_search_results.clear();
+                self.suggestions.clear();
                 Task::none()
             }
             Message::SuggestionsLoaded(orig, items) => {
@@ -912,16 +963,21 @@ impl SonoraApp {
                 self.suggestions.clear();
                 self.run_search()
             }
-            Message::SearchFinished(res) => {
+            Message::SearchFinished { seq, result } => {
+                if seq != self.search_seq || self.offline_mode || self.search_query.trim().is_empty() {
+                    return Task::none();
+                }
                 self.is_searching = false;
-                match res {
+                match result {
                     Ok(items) => {
+                        self.search_error = None;
                         self.search_results = items;
                         self.status_message = None;
                         return self.queue_visible_artworks();
                     }
                     Err(err) => {
-                        self.status_message = Some(err);
+                        self.search_results.clear();
+                        self.search_error = Some(err);
                     }
                 }
                 Task::none()
@@ -989,6 +1045,7 @@ impl SonoraApp {
                     self.audio.resume();
                     self.is_playing = true;
                 }
+                self.sync_discord_presence();
                 Task::none()
             }
             Message::SkipNext => {
@@ -1126,6 +1183,7 @@ impl SonoraApp {
             Message::ClearQueue => {
                 self.flush_session();
                 self.audio.stop();
+                self.discord_rpc.clear();
                 self.queue.clear();
                 self.last_removed_queue = None;
                 self.is_playing = false;
@@ -1322,7 +1380,7 @@ impl SonoraApp {
                     self.artwork_cache
                         .insert(url, ImageHandle::from_rgba(w, h, rgba));
                 }
-                Task::none()
+                self.queue_visible_artworks()
             }
             Message::LyricsLoaded {
                 track_id,
@@ -1739,6 +1797,31 @@ impl SonoraApp {
                 if let Ok(db) = self.db.lock() {
                     let _ = db.set_pref("offline_mode", if self.offline_mode { "1" } else { "0" });
                 }
+                if self.offline_mode {
+                    self.search_seq = self.search_seq.wrapping_add(1);
+                    self.discovery_seq = self.discovery_seq.wrapping_add(1);
+                    self.is_searching = false;
+                    self.discovery_loading = false;
+                    self.search_results.clear();
+                    self.suggestions.clear();
+                    self.search_error = None;
+                    self.discovery_error = None;
+                    return Task::none();
+                }
+                self.load_discovery()
+            }
+            Message::ToggleDiscordRpc => {
+                self.discord_rpc_enabled = !self.discord_rpc_enabled;
+                self.discord_rpc.set_enabled(self.discord_rpc_enabled);
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.set_pref(
+                        "discord_rpc_enabled",
+                        if self.discord_rpc_enabled { "1" } else { "0" },
+                    );
+                }
+                if self.discord_rpc_enabled {
+                    self.sync_discord_presence();
+                }
                 Task::none()
             }
             Message::ProfileNameInput(v) => {
@@ -2122,6 +2205,7 @@ impl SonoraApp {
                 if snap.duration_ms > 0 {
                     self.duration_ms = snap.duration_ms;
                 }
+                self.sync_discord_presence();
                 if self.is_playing {
                     self.eq_anim_phase = self.eq_anim_phase.wrapping_add(1);
                     self.session_accum_ms += 250;
@@ -2220,59 +2304,100 @@ impl SonoraApp {
     }
 
     pub fn home_artists(&self) -> Vec<(String, Option<String>)> {
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        let ignored = ["", "youtube", "youtube music", "local audio", "unknown artist"];
-        for t in self
-            .history
-            .iter()
-            .chain(self.discovery_tracks.iter())
-            .chain(self.tracks.iter())
-        {
-            let name = t.artist.trim();
+        let mut idx_by_key: HashMap<String, usize> = HashMap::new();
+        let mut out: Vec<(String, Option<String>)> = Vec::new();
+        let ignored = [
+            "",
+            "youtube",
+            "youtube music",
+            "local audio",
+            "local folder",
+            "unknown artist",
+        ];
+        for t in self.history.iter().chain(self.discovery_tracks.iter()) {
+            let clean = t.artist.replace(" - Topic", "");
+            let name = clean.trim();
             let key = name.to_ascii_lowercase();
-            if name.len() < 2 || ignored.contains(&key.as_str()) || !seen.insert(key) {
+            if name.len() < 2 || ignored.contains(&key.as_str()) {
                 continue;
             }
-            out.push((name.to_string(), t.artwork_uri.clone()));
-            if out.len() >= 10 {
-                break;
+            if let Some(&idx) = idx_by_key.get(&key) {
+                if out[idx].1.is_none() && t.artwork_uri.is_some() {
+                    out[idx].1 = t.artwork_uri.clone();
+                }
+                continue;
             }
+            if out.len() >= 10 {
+                continue;
+            }
+            idx_by_key.insert(key, out.len());
+            out.push((name.to_string(), t.artwork_uri.clone()));
         }
         out
     }
 
-    fn load_discovery(&mut self) -> Task<Message> {
-        self.discovery_loading = true;
-        let queries = if let Some(genre) = self.home_genre.clone() {
-            vec![genre]
+    fn sync_discord_presence(&self) {
+        if !self.discord_rpc_enabled {
+            return;
+        }
+        if let Some(track) = self.queue.current() {
+            self.discord_rpc.update(PresenceTrack {
+                title: track.title.clone(),
+                artist: track.artist.replace(" - Topic", "").trim().to_string(),
+                artwork_url: track.artwork_uri.clone(),
+                position_ms: self.position_ms,
+                duration_ms: self.duration_ms,
+                is_playing: self.is_playing,
+            });
         } else {
-            let top_artists = self
+            self.discord_rpc.clear();
+        }
+    }
+
+    fn load_discovery(&mut self) -> Task<Message> {
+        self.discovery_seq = self.discovery_seq.wrapping_add(1);
+        let seq = self.discovery_seq;
+        self.discovery_loading = true;
+        self.discovery_error = None;
+        let queries = if let Some(genre) = self.home_genre.clone() {
+            let enriched = if genre.to_ascii_lowercase().contains("hits")
+                || genre.to_ascii_lowercase().contains("music")
+            {
+                genre
+            } else {
+                format!("{genre} music")
+            };
+            vec![enriched]
+        } else {
+            let (top_artists, liked_artists) = self
                 .db
                 .lock()
                 .ok()
-                .map(|db| db.top_artists_for_discovery())
+                .map(|db| (db.top_artists_for_discovery(), db.list_liked_artist_names()))
                 .unwrap_or_default();
-            let liked_artists: Vec<String> = self
-                .tracks
-                .iter()
-                .filter(|t| t.is_liked)
-                .map(|t| t.artist.clone())
-                .collect();
             build_discovery_queries(&top_artists, &liked_artists)
         };
         let client = self.http.clone();
         Task::perform(
             async move {
                 let mut combined = Vec::new();
+                let mut last_err = None;
                 for q in queries {
-                    if let Ok(items) = youtube::search(&client, &q, 14).await {
-                        combined.extend(items);
+                    match youtube::search(&client, &q, 14).await {
+                        Ok(items) => combined.extend(items),
+                        Err(e) => last_err = Some(e),
                     }
                 }
-                filter_single_tracks(combined).into_iter().take(16).collect()
+                let filtered: Vec<Track> =
+                    filter_single_tracks(combined).into_iter().take(16).collect();
+                if filtered.is_empty() {
+                    if let Some(err) = last_err {
+                        return (seq, Err(err));
+                    }
+                }
+                (seq, Ok(filtered))
             },
-            Message::DiscoveryLoaded,
+            |(seq, result)| Message::DiscoveryLoaded { seq, result },
         )
     }
 
@@ -2282,21 +2407,30 @@ impl SonoraApp {
             return Task::none();
         }
         self.tab = NavTab::Search;
-        self.search_history.retain(|h| !h.eq_ignore_ascii_case(&q));
-        self.search_history.insert(0, q.clone());
-        self.search_history.truncate(8);
+        self.search_error = None;
+        if q.chars().count() >= 2 {
+            self.search_history.retain(|h| !h.eq_ignore_ascii_case(&q));
+            self.search_history.insert(0, q.clone());
+            self.search_history.truncate(10);
+            if let Ok(db) = self.db.lock() {
+                let _ = db.save_search_history(&self.search_history);
+            }
+        }
         if let Ok(db) = self.db.lock() {
-            let _ = db.save_search_history(&self.search_history);
+            self.local_search_results = db.search_local(&q).unwrap_or_default();
         }
         if self.offline_mode {
             self.search_results.clear();
-            return Task::none();
+            self.is_searching = false;
+            return self.queue_visible_artworks();
         }
+        self.search_seq = self.search_seq.wrapping_add(1);
+        let seq = self.search_seq;
         self.is_searching = true;
         let client = self.http.clone();
         Task::perform(
-            async move { youtube::search(&client, &q, 18).await },
-            Message::SearchFinished,
+            async move { (seq, youtube::search(&client, &q, 18).await) },
+            |(seq, result)| Message::SearchFinished { seq, result },
         )
     }
 
@@ -2685,6 +2819,9 @@ impl SonoraApp {
             push_opt(&cur.artwork_uri, &mut urls);
         }
         for t in self.discovery_tracks.iter().take(16) {
+            push_opt(&t.artwork_uri, &mut urls);
+        }
+        for t in self.local_search_results.iter().take(18) {
             push_opt(&t.artwork_uri, &mut urls);
         }
         for t in self.search_results.iter().take(18) {

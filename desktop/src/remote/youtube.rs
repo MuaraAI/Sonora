@@ -167,15 +167,19 @@ pub async fn search(client: &reqwest::Client, query: &str, limit: usize) -> Resu
     // 2. Fallback: YouTube HTML results
     let encoded = urlencoding::encode(clean);
     let url = format!("https://www.youtube.com/results?search_query={encoded}");
-    let html = client
+    let resp = client
         .get(url)
         .header("User-Agent", WEB_USER_AGENT)
         .send()
         .await
-        .map_err(|e| format!("Network error: {e}"))?
+        .map_err(|e| friendly_playback_error(&format!("Network error: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(friendly_playback_error(&format!("HTTP {}", resp.status().as_u16())));
+    }
+    let html = resp
         .text()
         .await
-        .map_err(|e| format!("Read error: {e}"))?;
+        .map_err(|e| friendly_playback_error(&format!("Read error: {e}")))?;
     capture_visitor_data(&html);
     Ok(parse_search_html(&html, safe_limit))
 }

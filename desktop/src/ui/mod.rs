@@ -705,6 +705,14 @@ fn render_home<'a>(
     col = col.push(g_row.wrap());
 
     // Spotify-style Quick Picks 2-row compact grid
+    let quick_pick_cols = if main_width >= 760.0 {
+        3
+    } else if main_width >= 440.0 {
+        2
+    } else {
+        1
+    };
+    let quick_pick_count = quick_pick_cols * 2;
     if !app.history.is_empty() {
         col = col.push(
             text(s.quick_picks)
@@ -712,22 +720,21 @@ fn render_home<'a>(
                 .size(16)
                 .color(p.text),
         );
-        let cols = if main_width >= 760.0 {
-            3
-        } else if main_width >= 440.0 {
-            2
-        } else {
-            1
-        };
         let hist_q = app.history.clone();
         let mut grid = column![].spacing(8);
-        for chunk in app.history.iter().take(cols * 2).collect::<Vec<_>>().chunks(cols) {
+        for chunk in app
+            .history
+            .iter()
+            .take(quick_pick_count)
+            .collect::<Vec<_>>()
+            .chunks(quick_pick_cols)
+        {
             let mut r = row![].spacing(8);
             for t in chunk {
                 let idx = hist_q.iter().position(|x| x.id == t.id).unwrap_or(0);
                 r = r.push(render_quick_pick_tile(app, t, hist_q.clone(), idx, p));
             }
-            for _ in chunk.len()..cols {
+            for _ in chunk.len()..quick_pick_cols {
                 r = r.push(space().width(Length::Fill));
             }
             grid = grid.push(r);
@@ -781,18 +788,51 @@ fn render_home<'a>(
     }
 
     col = col.push(
-        text(s.popular_on_youtube)
-            .font(DISPLAY_SEMIBOLD)
-            .size(16)
-            .color(p.text),
+        row![
+            text(s.popular_on_youtube)
+                .font(DISPLAY_SEMIBOLD)
+                .size(16)
+                .color(p.text),
+            if app.discovery_loading {
+                Element::from(text(s.loading).font(MONO_FONT).size(11).color(p.accent))
+            } else {
+                Element::from(space().width(0))
+            },
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
     );
+    if let Some(err) = app.discovery_error.as_deref() {
+        col = col.push(
+            container(
+                row![
+                    text(truncate_chars(err, 72))
+                        .font(BODY_FONT)
+                        .size(13)
+                        .color(p.warn),
+                    space().width(Length::Fill),
+                    accent_btn(s.refresh, p, Message::RefreshDiscovery),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center),
+            )
+            .padding([12, 14])
+            .width(Length::Fill)
+            .style(move |_| card_style_alt(p)),
+        );
+    }
     if app.discovery_loading && app.discovery_tracks.is_empty() {
         col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
-    } else if app.discovery_tracks.is_empty() && app.tracks.is_empty() {
+    } else if app.discovery_tracks.is_empty() {
+        let msg = if app.offline_mode {
+            "Offline mode is on. Turn it off in Settings to load YouTube picks."
+        } else {
+            s.empty_home
+        };
         col = col.push(
             container(
                 column![
-                    text(s.empty_home).font(BODY_FONT).size(14).color(p.muted),
+                    text(msg).font(BODY_FONT).size(14).color(p.muted),
                     row![
                         accent_btn(s.refresh, p, Message::RefreshDiscovery),
                         ghost_btn(s.search, p, Message::Navigate(NavTab::Search)),
@@ -808,27 +848,28 @@ fn render_home<'a>(
             .style(move |_| card_style(p)),
         );
     } else {
-        let list = if !app.discovery_tracks.is_empty() {
-            &app.discovery_tracks
-        } else {
-            &app.tracks
-        };
-        let queue_list = list.clone();
+        let queue_list = app.discovery_tracks.clone();
         col = col.push(render_track_header(p, s, main_width >= 560.0));
-        for (idx, t) in list.iter().take(14).enumerate() {
+        for (idx, t) in app.discovery_tracks.iter().take(14).enumerate() {
             col = col.push(render_track_row(app, t, queue_list.clone(), idx, p, s, main_width));
         }
     }
 
-    if app.history.len() > 6 {
+    if app.history.len() > quick_pick_count {
         col = col.push(
             text(s.more_from_history)
                 .font(DISPLAY_SEMIBOLD)
                 .size(16)
                 .color(p.text),
         );
-        let more_q: Vec<Track> = app.history.iter().skip(6).take(8).cloned().collect();
-        for (idx, t) in app.history.iter().skip(6).take(8).enumerate() {
+        let more_q: Vec<Track> = app
+            .history
+            .iter()
+            .skip(quick_pick_count)
+            .take(8)
+            .cloned()
+            .collect();
+        for (idx, t) in app.history.iter().skip(quick_pick_count).take(8).enumerate() {
             col = col.push(render_track_row(app, t, more_q.clone(), idx, p, s, main_width));
         }
     }
@@ -955,7 +996,7 @@ fn render_search<'a>(
     s: &Strings,
     main_width: f32,
 ) -> Element<'a, Message> {
-    let bar = row![
+    let mut bar = row![
         styled_input(
             s.search_placeholder,
             &app.search_query,
@@ -963,10 +1004,20 @@ fn render_search<'a>(
             Message::SearchInput,
             Message::SubmitSearch
         ),
-        accent_btn(s.search, p, Message::SubmitSearch),
     ]
-    .spacing(10)
+    .spacing(8)
     .align_y(Vertical::Center);
+    if !app.search_query.is_empty() {
+        bar = bar.push(icon_btn_tip(
+            icons::CLOSE_SVG,
+            15.0,
+            p.muted,
+            p,
+            s.clear_cache,
+            Message::ClearSearchInput,
+        ));
+    }
+    bar = bar.push(accent_btn(s.search, p, Message::SubmitSearch));
 
     let mut col = column![text(s.search).font(DISPLAY_FONT).size(26).color(p.text), bar].spacing(14);
 
@@ -1105,9 +1156,9 @@ fn render_search<'a>(
         col = col.push(text(s.loading).font(BODY_FONT).size(13).color(p.muted));
     }
 
-    if !app.local_search_results.is_empty() {
+    if !app.search_query.trim().is_empty() && !app.local_search_results.is_empty() {
         col = col.push(
-            text(s.local)
+            text(format!("{} ({})", s.local, app.local_search_results.len()))
                 .font(DISPLAY_SEMIBOLD)
                 .size(16)
                 .color(p.text),
@@ -1119,23 +1170,67 @@ fn render_search<'a>(
         }
     }
 
-    if !app.search_results.is_empty() {
-        col = col.push(
-            text("YouTube Music")
-                .font(DISPLAY_SEMIBOLD)
-                .size(16)
-                .color(p.text),
-        );
-        let queue_list = app.search_results.clone();
-        col = col.push(render_track_header(p, s, main_width >= 560.0));
-        for (idx, t) in app.search_results.iter().enumerate() {
-            col = col.push(render_track_row(app, t, queue_list.clone(), idx, p, s, main_width));
+    if !app.search_query.trim().is_empty() {
+        if let Some(err) = app.search_error.as_deref() {
+            col = col.push(
+                container(
+                    row![
+                        text(truncate_chars(err, 72))
+                            .font(BODY_FONT)
+                            .size(13)
+                            .color(p.warn),
+                        space().width(Length::Fill),
+                        accent_btn(s.refresh, p, Message::SubmitSearch),
+                    ]
+                    .spacing(10)
+                    .align_y(Vertical::Center),
+                )
+                .padding([12, 14])
+                .width(Length::Fill)
+                .style(move |_| card_style_alt(p)),
+            );
+        } else if app.offline_mode {
+            col = col.push(
+                text("Offline mode is on — showing local & downloaded matches only.")
+                    .font(BODY_FONT)
+                    .size(12)
+                    .color(p.muted),
+            );
+        } else if !app.search_results.is_empty() {
+            let local_ids: std::collections::HashSet<&str> = app
+                .local_search_results
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect();
+            let yt_refs: Vec<&'a Track> = app
+                .search_results
+                .iter()
+                .filter(|t| !local_ids.contains(t.id.as_str()))
+                .collect();
+            if !yt_refs.is_empty() {
+                col = col.push(
+                    text("YouTube Music")
+                        .font(DISPLAY_SEMIBOLD)
+                        .size(16)
+                        .color(p.text),
+                );
+                let queue_list: Vec<Track> = yt_refs.iter().map(|t| (*t).clone()).collect();
+                col = col.push(render_track_header(p, s, main_width >= 560.0));
+                for (idx, t) in yt_refs.iter().enumerate() {
+                    col = col.push(render_track_row(
+                        app,
+                        t,
+                        queue_list.clone(),
+                        idx,
+                        p,
+                        s,
+                        main_width,
+                    ));
+                }
+            }
+        } else if !app.is_searching && app.local_search_results.is_empty() {
+            col = col.push(empty_state(icons::SEARCH_SVG, s.no_results, p));
         }
-    } else if !app.is_searching
-        && !app.search_query.trim().is_empty()
-        && app.local_search_results.is_empty()
-    {
-        col = col.push(empty_state(icons::SEARCH_SVG, s.no_results, p));
     }
 
     col.into()
@@ -2399,6 +2494,16 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                     app.offline_mode,
                     p,
                     Message::ToggleOfflineMode
+                ),
+                p
+            ),
+            setting_row(
+                "Discord Rich Presence",
+                chip_btn(
+                    if app.discord_rpc_enabled { s.on } else { s.off },
+                    app.discord_rpc_enabled,
+                    p,
+                    Message::ToggleDiscordRpc
                 ),
                 p
             ),

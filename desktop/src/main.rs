@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod backup;
 mod db;
+mod discord_rpc;
 mod domain;
 mod icons;
 mod remote;

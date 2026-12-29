@@ -30,6 +30,7 @@ pub struct AppPrefs {
     pub pinned_playlist_ids: Vec<i64>,
     pub data_usage_bytes: u64,
     pub timezone_offset_min: Option<i32>,
+    pub discord_rpc_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +221,10 @@ impl Database {
         let timezone_offset_min = self
             .get_pref("timezone_offset_min")
             .and_then(|s| s.parse::<i32>().ok());
+        let discord_rpc_enabled = self
+            .get_pref("discord_rpc_enabled")
+            .map(|s| s != "0")
+            .unwrap_or(true);
         AppPrefs {
             theme,
             language,
@@ -240,6 +245,7 @@ impl Database {
             pinned_playlist_ids,
             data_usage_bytes,
             timezone_offset_min,
+            discord_rpc_enabled,
         }
     }
 
@@ -586,15 +592,44 @@ impl Database {
     }
 
     pub fn search_local(&self, query: &str) -> rusqlite::Result<Vec<Track>> {
-        let q = format!("%{}%", query.trim());
+        let escaped = query
+            .trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let q = format!("%{escaped}%");
         let mut stmt = self.conn.prepare(
             "SELECT id, source, title, artist, album, duration_ms, artwork_uri, local_path, is_liked, liked_at
              FROM tracks
-             WHERE title LIKE ?1 COLLATE NOCASE OR artist LIKE ?1 COLLATE NOCASE
-             ORDER BY added_at DESC LIMIT 50",
+             WHERE (source = 'LOCAL' OR (downloaded_path IS NOT NULL AND downloaded_path != ''))
+               AND (
+                 title LIKE ?1 ESCAPE '\\' COLLATE NOCASE
+                 OR artist LIKE ?1 ESCAPE '\\' COLLATE NOCASE
+                 OR COALESCE(album, '') LIKE ?1 ESCAPE '\\' COLLATE NOCASE
+               )
+             ORDER BY CASE WHEN downloaded_path IS NOT NULL THEN 0 ELSE 1 END, title COLLATE NOCASE ASC
+             LIMIT 50",
         )?;
         let rows = stmt.query_map([q], map_track_row)?;
         rows.collect()
+    }
+
+    pub fn list_liked_artist_names(&self) -> Vec<String> {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT DISTINCT artist FROM tracks WHERE is_liked = 1 LIMIT 20")
+        else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .ok()
+            .map(|rows| {
+                rows.flatten()
+                    .map(|a| a.replace(" - Topic", "").trim().to_string())
+                    .filter(|a| a.len() >= 2)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn list_history(&self, limit: usize) -> rusqlite::Result<Vec<Track>> {
@@ -643,19 +678,30 @@ impl Database {
     }
 
     pub fn top_artists_for_discovery(&self) -> Vec<String> {
+        let ignored = ["", "youtube", "youtube music", "local audio", "local folder", "unknown artist"];
         let mut stmt = match self.conn.prepare(
             "SELECT artist FROM listening_events
-             WHERE source = 'YOUTUBE'
-             GROUP BY artist
+             WHERE source = 'YOUTUBE' AND listened_ms > 0
+             GROUP BY LOWER(TRIM(artist))
              ORDER BY SUM(listened_ms) DESC
-             LIMIT 6",
+             LIMIT 12",
         ) {
             Ok(s) => s,
             Err(_) => return Vec::new(),
         };
+        let mut seen = std::collections::HashSet::new();
         stmt.query_map([], |r| r.get::<_, String>(0))
             .ok()
-            .map(|rows| rows.flatten().collect())
+            .map(|rows| {
+                rows.flatten()
+                    .map(|a| a.replace(" - Topic", "").trim().to_string())
+                    .filter(|a| {
+                        let key = a.to_ascii_lowercase();
+                        a.len() >= 2 && !ignored.contains(&key.as_str()) && seen.insert(key)
+                    })
+                    .take(6)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -1210,5 +1256,40 @@ mod tests {
         assert_eq!(summary.yt_ms, 120_000);
         assert_eq!(summary.local_ms, 60_000);
         assert_eq!(summary.streak_days, 1);
+    }
+
+    #[test]
+    fn search_local_filters_offline_and_escapes_wildcards() {
+        let db = Database::open_in_memory().unwrap();
+        let yt_online = Track {
+            id: "yt:online1".into(),
+            source: TrackSource::YouTube,
+            title: "Online 100%".into(),
+            artist: "Web".into(),
+            album: None,
+            duration_ms: 100_000,
+            artwork_uri: None,
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        let local = Track {
+            id: "local:loc1".into(),
+            source: TrackSource::Local,
+            title: "Studio Demo".into(),
+            artist: "Indie".into(),
+            album: Some("Tape 1".into()),
+            local_path: Some("/tmp/demo.mp3".into()),
+            ..yt_online.clone()
+        };
+        db.upsert_track(&yt_online).unwrap();
+        db.upsert_track(&local).unwrap();
+        // Wildcard "%" must NOT match Studio Demo
+        assert!(db.search_local("%").unwrap().is_empty());
+        // Must find local by album and exclude un-downloaded YouTube
+        let res = db.search_local("tape").unwrap();
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].id, "local:loc1");
+        assert!(db.search_local("Online").unwrap().is_empty());
     }
 }
