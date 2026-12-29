@@ -15,7 +15,12 @@ The current version is `0.0.22` (Apache-2.0). **Desktop (`desktop/`)** is writte
 ### Desktop (Linux, v0.0.22)
 
 <p align="left">
-  <img src="website/assets/screenshots/desktop_01_home.webp" alt="Sonora Desktop Home screen" width="520" />
+  <img src="assets/screenshots/desktop_01_home.webp" alt="Sonora Desktop Home screen" width="430" />
+  <img src="assets/screenshots/desktop_02_now_playing.webp" alt="Sonora Desktop Now Playing" width="430" />
+</p>
+<p align="left">
+  <img src="assets/screenshots/desktop_04_library.webp" alt="Sonora Desktop Library + Queue" width="430" />
+  <img src="assets/screenshots/desktop_05_stats.webp" alt="Sonora Desktop Stats + Queue" width="430" />
 </p>
 
 ### Android (v0.0.22)

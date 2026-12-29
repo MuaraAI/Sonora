@@ -454,25 +454,35 @@ h3 {
 }
 
 /* Screenshots Gallery */
+.desktop-shots-row {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 4px 2px 16px;
+  margin-bottom: 24px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
 .desktop-shot {
-  margin: 0 0 28px;
+  flex: 0 0 min(760px, 88vw);
+  margin: 0;
+  scroll-snap-align: start;
   text-align: center;
 }
 
 .desktop-shot img {
   display: block;
   width: 100%;
-  max-width: 720px;
   height: auto;
-  margin: 0 auto;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--surface);
 }
 
 .desktop-shot figcaption {
-  margin-top: 10px;
-  font-size: 0.88rem;
+  margin-top: 8px;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
