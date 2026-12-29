@@ -2,6 +2,22 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.22] - Unreleased
+
+### Desktop (Windows · Linux · macOS)
+- **Rilis perdana Sonora Desktop (`desktop/`, Rust + `iced 0.14`)**: pemutar musik native ringan tanpa Electron, WebView, Python, maupun FFmpeg dengan seluruh dependensi kompatibel Apache-2.0/MIT (`649` crate, 0 GPLv3/AGPL).
+- **Parity fitur penuh Android**: UX 3-panel ala Spotify dengan tampilan sejalan Android (Home shortcuts, 9 chip genre, Quick Picks, Artists, Discover; Search browse grid, dedup lokal + YouTube, saran pencarian; Library filter, grid/list, bulk select, edit metadata/cover; Playlists mosaic cover, pin hingga 4, repeat per lagu, Undo, download offline batch; Queue shuffle history & autoplay; Now Playing sticky dengan lirik sinkron LRCLIB + fallback `MPLYt_`; EQ 5-band dengan soft limiter; Stats dengan timezone, ISO week, split bar YT/Lokal, Top Artists & Share/Lyric Card ber-QR; Backup/restore terenkripsi v2; Scanner folder lokal; tema Dark/AMOLED/Light & bahasa EN/ID).
+- **Hardening pemutaran & keamanan**: client utama `VISIONOS` dengan fallback `hls_url` `#EXT-X-MAP`, allowlist ketat HTTPS/video ID, pembatasan artwork `file://` ke folder terkelola, batas ukuran streaming, dan validasi URL eksternal.
+- **Discord Rich Presence (default On)**: IPC lokal pure-Rust tanpa dependensi tambahan (status `Listening`, toggle di Pengaturan → Umum, tidak pernah membocorkan path `file://` lokal).
+- **Optimasi memori & performa**: hapus `O(N²)` clone queue per frame (`QueueSource`), matikan `Tick` 250ms saat idle & guard Discord RPC, downscale artwork (`320×320`, LRU asli, `spawn_blocking`, `image::Limits`), cache `SvgHandle` ikon, tambah 5 index SQLite + PRAGMA WAL + transaksi batch, aktifkan `gzip`/`brotli` di `reqwest` + single-flight `visitorData`, render preview `share_card` async dengan `OnceLock<FontRef>` & ring polar cepat, bypass EQ saat Flat, `lto = true` + `panic = "abort"`, dan scan disk boot async.
+- **Catatan update**: menampilkan ringkasan `body` dari GitHub Releases saat cek update (tanpa request API tambahan).
+- **Windows:** menyembunyikan jendela console pada build release (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` untuk picker native, Named Pipe Discord IPC.
+- **Linux:** dukungan socket Discord Flatpak/Snap dan Wayland.
+- **macOS:** build & packaging native melalui CI matrix.
+
+### Android
+- **Perbaikan bug Search & Home (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoize Flow `searchLocal` dengan `remember(searchQuery)`, menjalankan `fetchSearchSuggestions` secara paralel agar saran lambat tidak menahan hasil YouTube, menambahkan `suppressSuggestions` agar klik saran/submit menutup dropdown dengan rapi, menahan `popularTracks` startup, backfill avatar artis & refresh saat `offlineMode` aktif, menjaga tombol refresh/retry `Populer di YouTube` tetap muncul di Beranda walau riwayat sudah terisi, serta menaikkan versi ke `v0.0.22` (`versionCode = 22`).
+
 ## [0.0.21] - 2026-12-29
 
 ### Diperbaiki

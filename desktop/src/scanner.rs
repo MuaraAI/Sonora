@@ -225,7 +225,18 @@ pub fn save_square_image(src_path: &str, name: &str) -> Result<String, String> {
     if meta.len() > 12 * 1024 * 1024 {
         return Err("Image exceeds 12 MB limit".to_string());
     }
-    let decoded = image::open(src_path).map_err(|_| "Unsupported image format".to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    let mut reader = image::ImageReader::open(src_path)
+        .map_err(|e| format!("Image error: {e}"))?
+        .with_guessed_format()
+        .map_err(|_| "Unsupported image format".to_string())?;
+    reader.limits(limits);
+    let decoded = reader
+        .decode()
+        .map_err(|_| "Unsupported or oversized image".to_string())?;
     let (w, h) = (decoded.width(), decoded.height());
     let side = w.min(h);
     let x = (w - side) / 2;
@@ -245,9 +256,11 @@ pub fn save_square_image(src_path: &str, name: &str) -> Result<String, String> {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
         .collect();
     let dest = dir.join(format!("{safe}.png"));
+    let tmp = dir.join(format!("{safe}.{}.tmp", std::process::id()));
     cropped
-        .save(&dest)
+        .save_with_format(&tmp, image::ImageFormat::Png)
         .map_err(|e| format!("Save image error: {e}"))?;
+    std::fs::rename(&tmp, &dest).map_err(|e| format!("Save image error: {e}"))?;
     Ok(format!("file://{}", dest.to_string_lossy()))
 }
 

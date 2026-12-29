@@ -31,6 +31,7 @@ pub struct AppPrefs {
     pub data_usage_bytes: u64,
     pub timezone_offset_min: Option<i32>,
     pub discord_rpc_enabled: bool,
+    pub last_seen_version: String,
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +78,10 @@ impl Database {
         self.conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA cache_size = -16000;
+            PRAGMA busy_timeout = 5000;
             PRAGMA foreign_keys = ON;
 
             CREATE TABLE IF NOT EXISTS tracks (
@@ -144,6 +149,15 @@ impl Database {
         let _ = self
             .conn
             .execute("ALTER TABLE tracks ADD COLUMN downloaded_path TEXT", []);
+        self.conn.execute_batch(
+            "
+            CREATE INDEX IF NOT EXISTS idx_listening_events_started ON listening_events(started_at, source, listened_ms);
+            CREATE INDEX IF NOT EXISTS idx_tracks_source_added ON tracks(source, added_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_tracks_liked ON tracks(is_liked, liked_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_history_played ON history(played_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_playlist_tracks_pos ON playlist_tracks(playlist_id, position);
+            ",
+        )?;
         Ok(())
     }
 
@@ -161,11 +175,15 @@ impl Database {
             .get_pref("audio_quality")
             .map(|s| AudioQuality::from_str_lossy(&s))
             .unwrap_or(AudioQuality::Medium);
-        let volume = self
+        let raw_volume = self
             .get_pref("volume")
             .and_then(|s| s.parse::<f32>().ok())
-            .unwrap_or(0.85)
-            .clamp(0.0, 1.0);
+            .unwrap_or(0.85);
+        let volume = if raw_volume.is_finite() {
+            raw_volume.clamp(0.0, 1.0)
+        } else {
+            0.85
+        };
         let user_hash_id = match self.get_pref("user_hash_id") {
             Some(id) if id.starts_with("SNR-") => id,
             _ => {
@@ -225,6 +243,7 @@ impl Database {
             .get_pref("discord_rpc_enabled")
             .map(|s| s != "0")
             .unwrap_or(true);
+        let last_seen_version = self.get_pref("last_seen_version").unwrap_or_default();
         AppPrefs {
             theme,
             language,
@@ -246,6 +265,7 @@ impl Database {
             data_usage_bytes,
             timezone_offset_min,
             discord_rpc_enabled,
+            last_seen_version,
         }
     }
 
@@ -428,11 +448,48 @@ impl Database {
     }
 
     pub fn list_downloaded_ids(&self) -> std::collections::HashSet<String> {
-        self.list_downloads()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|t| t.id)
-            .collect()
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT id, downloaded_path FROM tracks
+             WHERE downloaded_path IS NOT NULL AND downloaded_path != ''",
+        ) else {
+            return std::collections::HashSet::new();
+        };
+        let mut valid = std::collections::HashSet::new();
+        let mut stale = Vec::new();
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for item in rows.flatten() {
+                if Path::new(&item.1).is_file() {
+                    valid.insert(item.0);
+                } else {
+                    stale.push(item.0);
+                }
+            }
+        }
+        for id in stale {
+            let _ = self.set_downloaded_path(&id, None);
+        }
+        valid
+    }
+
+    pub fn count_tracks_by_source(&self, source: TrackSource) -> usize {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM tracks WHERE source = ?1",
+                [source.as_str()],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n.max(0) as usize)
+            .unwrap_or(0)
+    }
+
+    pub fn upsert_tracks_batch(&self, tracks: &[Track]) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for t in tracks {
+            self.upsert_track(t)?;
+        }
+        tx.commit()
     }
 
     pub fn upsert_track(&self, track: &Track) -> rusqlite::Result<()> {
@@ -682,6 +739,7 @@ impl Database {
         if listened_ms < 1000 {
             return Ok(());
         }
+        let tx = self.conn.unchecked_transaction()?;
         self.upsert_track(track)?;
         let now = now_ms();
         self.conn.execute(
@@ -702,7 +760,7 @@ impl Database {
                 listened_ms as i64
             ],
         )?;
-        Ok(())
+        tx.commit()
     }
 
     pub fn delete_track(&self, track_id: &str) -> rusqlite::Result<()> {
@@ -747,51 +805,43 @@ impl Database {
     ) -> rusqlite::Result<StatsSummary> {
         let (since_ms, date_range) = stats_window_start_ms(period, tz_offset_min);
         let src_param = source_filter.map(|s| s.as_str().to_string());
-        let (total_sql, split_sql, items_sql) = if src_param.is_some() {
+        let (total_sql, items_sql) = if src_param.is_some() {
             (
-                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2",
-                "SELECT COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
+                "SELECT COALESCE(SUM(listened_ms), 0),
+                        COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
                         COALESCE(SUM(CASE WHEN source = 'LOCAL' THEN listened_ms ELSE 0 END), 0)
                  FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2",
                 "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
-                 FROM (SELECT * FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2 ORDER BY started_at DESC)
+                 FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 AND source = ?2
                  GROUP BY track_id
                  ORDER BY total DESC
                  LIMIT 25",
             )
         } else {
             (
-                "SELECT COALESCE(SUM(listened_ms), 0) FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0",
-                "SELECT COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
+                "SELECT COALESCE(SUM(listened_ms), 0),
+                        COALESCE(SUM(CASE WHEN source = 'YOUTUBE' THEN listened_ms ELSE 0 END), 0),
                         COALESCE(SUM(CASE WHEN source = 'LOCAL' THEN listened_ms ELSE 0 END), 0)
                  FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0",
                 "SELECT track_id, title, artist, MAX(artwork_uri), SUM(listened_ms) as total, COUNT(*) as plays
-                 FROM (SELECT * FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0 ORDER BY started_at DESC)
+                 FROM listening_events WHERE started_at >= ?1 AND listened_ms > 0
                  GROUP BY track_id
                  ORDER BY total DESC
                  LIMIT 25",
             )
         };
         let (total_ms, yt_ms, local_ms): (i64, i64, i64) = if let Some(ref src) = src_param {
-            let t = self
-                .conn
-                .query_row(total_sql, params![since_ms, src], |r| r.get(0))
-                .unwrap_or(0);
-            let (y, l) = self
-                .conn
-                .query_row(split_sql, params![since_ms, src], |r| Ok((r.get(0)?, r.get(1)?)))
-                .unwrap_or((0, 0));
-            (t, y, l)
+            self.conn
+                .query_row(total_sql, params![since_ms, src], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .unwrap_or((0, 0, 0))
         } else {
-            let t = self
-                .conn
-                .query_row(total_sql, params![since_ms], |r| r.get(0))
-                .unwrap_or(0);
-            let (y, l) = self
-                .conn
-                .query_row(split_sql, params![since_ms], |r| Ok((r.get(0)?, r.get(1)?)))
-                .unwrap_or((0, 0));
-            (t, y, l)
+            self.conn
+                .query_row(total_sql, params![since_ms], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .unwrap_or((0, 0, 0))
         };
         let mut stmt = self.conn.prepare(items_sql)?;
         let map_row = |r: &rusqlite::Row<'_>| {
@@ -924,35 +974,37 @@ impl Database {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut out = Vec::with_capacity(base.len());
-        for (id, name, track_count) in base {
-            let artworks = self.playlist_artworks(id);
-            out.push(Playlist {
+        let mut artworks_by_pl: std::collections::HashMap<i64, Vec<String>> =
+            std::collections::HashMap::new();
+        if !base.is_empty() {
+            if let Ok(mut astmt) = self.conn.prepare(
+                "SELECT pt.playlist_id, t.artwork_uri
+                 FROM playlist_tracks pt
+                 JOIN tracks t ON t.id = pt.track_id
+                 WHERE t.artwork_uri IS NOT NULL AND t.artwork_uri != ''
+                 ORDER BY pt.playlist_id ASC, pt.position ASC",
+            ) {
+                if let Ok(rows) = astmt.query_map([], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                }) {
+                    for (pid, uri) in rows.flatten() {
+                        let list = artworks_by_pl.entry(pid).or_default();
+                        if list.len() < 4 && !list.contains(&uri) {
+                            list.push(uri);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(base
+            .into_iter()
+            .map(|(id, name, track_count)| Playlist {
+                artworks: artworks_by_pl.remove(&id).unwrap_or_default(),
                 id,
                 name,
                 track_count,
-                artworks,
-            });
-        }
-        Ok(out)
-    }
-
-    pub fn playlist_artworks(&self, playlist_id: i64) -> Vec<String> {
-        let mut stmt = match self.conn.prepare(
-            "SELECT DISTINCT t.artwork_uri
-             FROM playlist_tracks pt
-             JOIN tracks t ON t.id = pt.track_id
-             WHERE pt.playlist_id = ?1 AND t.artwork_uri IS NOT NULL AND t.artwork_uri != ''
-             ORDER BY pt.position ASC
-             LIMIT 4",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        stmt.query_map([playlist_id], |r| r.get::<_, String>(0))
-            .ok()
-            .map(|rows| rows.flatten().collect())
-            .unwrap_or_default()
+            })
+            .collect())
     }
 
     pub fn add_track_to_playlist(&self, playlist_id: i64, track: &Track) -> rusqlite::Result<bool> {
@@ -980,7 +1032,21 @@ impl Database {
         position: i64,
         repeat_count: u8,
     ) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
         self.upsert_track(track)?;
+        let exists: bool = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2",
+                params![playlist_id, track.id],
+                |_| Ok(true),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if exists {
+            tx.commit()?;
+            return Ok(false);
+        }
         let safe_pos = position.max(0);
         self.conn.execute(
             "UPDATE playlist_tracks SET position = position + 1 WHERE playlist_id = ?1 AND position >= ?2",
@@ -991,6 +1057,7 @@ impl Database {
              VALUES (?1, ?2, ?3, ?4)",
             params![playlist_id, track.id, safe_pos, repeat_count.clamp(1, 20) as i64],
         )?;
+        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -1036,13 +1103,14 @@ impl Database {
         }
         let item = entries.remove(from);
         entries.insert(to, item);
+        let tx = self.conn.unchecked_transaction()?;
         for (idx, entry) in entries.iter().enumerate() {
             self.conn.execute(
                 "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
                 params![idx as i64, playlist_id, entry.track.id],
             )?;
         }
-        Ok(())
+        tx.commit()
     }
 
     pub fn get_cached_lyrics(&self, track_id: &str) -> Option<(Option<String>, Option<String>)> {

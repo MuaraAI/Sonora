@@ -1,6 +1,8 @@
 use iced::widget::svg::{self, Handle as SvgHandle};
 use iced::window::icon::{self, Icon};
 use iced::{Color, Length};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 pub const SONORA_MARK_SVG: &[u8] = include_bytes!("../../assets/favicon.svg");
 
@@ -49,14 +51,29 @@ pub const SIDEBAR_TOGGLE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg
 pub const COPY_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>"#;
 pub const CHECK_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
+fn cached_handle(bytes: &'static [u8]) -> SvgHandle {
+    static CACHE: LazyLock<Mutex<HashMap<usize, SvgHandle>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let key = bytes.as_ptr() as usize;
+    if let Ok(mut map) = CACHE.lock() {
+        if let Some(h) = map.get(&key) {
+            return h.clone();
+        }
+        let h = SvgHandle::from_memory(bytes);
+        map.insert(key, h.clone());
+        return h;
+    }
+    SvgHandle::from_memory(bytes)
+}
+
 pub fn logo_mark(size: f32) -> svg::Svg<'static> {
-    svg::Svg::new(SvgHandle::from_memory(SONORA_MARK_SVG))
+    svg::Svg::new(cached_handle(SONORA_MARK_SVG))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
 }
 
 pub fn tinted(bytes: &'static [u8], size: f32, color: Color) -> svg::Svg<'static> {
-    svg::Svg::new(SvgHandle::from_memory(bytes))
+    svg::Svg::new(cached_handle(bytes))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_, _| svg::Style { color: Some(color) })

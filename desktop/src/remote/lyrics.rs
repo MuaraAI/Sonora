@@ -1,5 +1,21 @@
 use super::youtube;
+use futures_util::StreamExt;
 use serde::Deserialize;
+
+const MAX_LYRICS_BYTES: usize = 512 * 1024;
+
+async fn read_json_capped<T: serde::de::DeserializeOwned>(resp: reqwest::Response) -> Option<T> {
+    let mut buf = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let data = chunk.ok()?;
+        if buf.len() + data.len() > MAX_LYRICS_BYTES {
+            return None;
+        }
+        buf.extend_from_slice(&data);
+    }
+    serde_json::from_slice(&buf).ok()
+}
 
 #[derive(Debug, Deserialize)]
 struct LrcLibResponse {
@@ -30,7 +46,7 @@ pub async fn fetch_lyrics(
     }
     if let Ok(resp) = client.get(&url).header("User-Agent", "Sonora/0.0.22").send().await {
         if resp.status().is_success() {
-            if let Ok(parsed) = resp.json::<LrcLibResponse>().await {
+            if let Some(parsed) = read_json_capped::<LrcLibResponse>(resp).await {
                 if parsed.synced_lyrics.is_some() || parsed.plain_lyrics.is_some() {
                     return Some((parsed.synced_lyrics, parsed.plain_lyrics));
                 }
@@ -48,7 +64,7 @@ pub async fn fetch_lyrics(
         .await
     {
         if resp.status().is_success() {
-            if let Ok(items) = resp.json::<Vec<LrcLibResponse>>().await {
+            if let Some(items) = read_json_capped::<Vec<LrcLibResponse>>(resp).await {
                 if let Some(best) = items
                     .iter()
                     .find(|i| i.synced_lyrics.is_some())

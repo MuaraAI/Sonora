@@ -127,7 +127,7 @@ fn default_true() -> bool {
 }
 
 pub fn encrypt_v2(plaintext: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
-    if passphrase.trim().len() < MIN_PASSPHRASE_LEN {
+    if passphrase.trim().chars().count() < MIN_PASSPHRASE_LEN {
         return Err(format!(
             "Passphrase must be at least {MIN_PASSPHRASE_LEN} characters"
         ));
@@ -292,7 +292,25 @@ pub fn export_to_file(db: &Database, path: &Path, passphrase: &str) -> Result<us
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(path, encrypted).map_err(|e| format!("Write failed: {e}"))?;
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    {
+        use std::io::Write;
+        let mut f = opts.open(&tmp).map_err(|e| format!("Write failed: {e}"))?;
+        f.write_all(&encrypted)
+            .map_err(|e| format!("Write failed: {e}"))?;
+        let _ = f.sync_all();
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Write failed: {e}"));
+    }
     Ok(tracks.len())
 }
 

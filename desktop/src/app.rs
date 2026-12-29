@@ -19,10 +19,26 @@ use crate::ui;
 use iced::widget::image::Handle as ImageHandle;
 use iced::{Element, Subscription, Task, Theme};
 use rand::seq::SliceRandom;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+const ARTWORK_CACHE_CAP: usize = 160;
+const MAX_CONCURRENT_DOWNLOADS: usize = 3;
+const MAX_NAV_BACK: usize = 24;
+pub const MAX_LIBRARY_VISIBLE_ROWS: usize = 250;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueSource {
+    HomeHistory,
+    HomeDiscovery,
+    SearchFallback,
+    SearchLocal,
+    SearchYouTube,
+    LibraryFiltered,
+    ArtistTracks,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTab {
@@ -89,7 +105,7 @@ pub enum Message {
     Navigate(NavTab),
     NavBack,
     NavForward,
-    ToggleSidebar,
+    ToggleSidebar(bool),
     ToggleEqModal,
     OpenTrackMenu(Option<Track>),
     CloseModals,
@@ -116,6 +132,7 @@ pub enum Message {
         result: Result<Vec<Track>, String>,
     },
     RetryArtist,
+    ShuffleArtistTracks,
     CloseArtist,
     OpenEditTrack(Option<Track>),
     EditTitleInput(String),
@@ -125,20 +142,23 @@ pub enum Message {
     SearchInput(String),
     ClearSearchInput,
     SubmitSearch,
-    SuggestionsLoaded(String, Vec<String>),
+    SuggestionsLoaded {
+        seq: u64,
+        orig: String,
+        items: Vec<String>,
+    },
     UseSuggestion(String),
     SearchFinished {
         seq: u64,
         result: Result<Vec<Track>, String>,
     },
     PlayTrackById(String),
-    PlayTrack {
-        track: Track,
-        queue: Vec<Track>,
-        start_index: usize,
-        repeat_counts: Vec<u8>,
+    PlayFromContext {
+        source: QueueSource,
+        index: usize,
     },
     StreamResolved {
+        seq: u64,
         track_id: String,
         client_name: String,
         result: Result<PathBuf, String>,
@@ -190,7 +210,10 @@ pub enum Message {
         synced: Option<String>,
         plain: Option<String>,
     },
-    AutoplayLoaded(Vec<Track>),
+    AutoplayLoaded {
+        seq: u64,
+        items: Vec<Track>,
+    },
     SeekToMs(u64),
     PlaylistNameInput(String),
     PlaylistRenameInput(String),
@@ -259,8 +282,17 @@ pub enum Message {
     ConfirmClearAction,
     CancelClearAction,
     CheckUpdates,
-    UpdateCheckFinished(Result<(String, String), String>),
+    UpdateCheckFinished(Result<(String, String, Option<String>), String>),
+    DismissWhatsNew,
     ExportLyricCard,
+    BootSizesReady {
+        cache_bytes: u64,
+        downloads_bytes: u64,
+    },
+    CardPreviewReady {
+        seq: u64,
+        pixels: (u32, u32, Vec<u8>),
+    },
     Tick,
     DismissStatus,
 }
@@ -306,6 +338,7 @@ pub struct SonoraApp {
     pub confirm_bulk_delete: bool,
     pub downloaded_ids: HashSet<String>,
     pub downloads_epoch: u64,
+    pub downloads_epoch_atomic: Arc<std::sync::atomic::AtomicU64>,
     pub artist_seq: u64,
     pub artist_error: Option<String>,
     pub timezone_offset_min: Option<i32>,
@@ -316,6 +349,7 @@ pub struct SonoraApp {
     pub card_show_id: bool,
     pub card_show_data: bool,
     pub card_preview_handle: Option<ImageHandle>,
+    pub card_preview_seq: u64,
     pub eq_anim_phase: u8,
     pub stats_top_artists: Vec<(String, u64, u64)>,
     pub prefetched_for_track_id: Option<String>,
@@ -333,12 +367,16 @@ pub struct SonoraApp {
     pub downloads_bytes: u64,
     pub eq: EqSettings,
     pub downloading_ids: HashSet<String>,
+    pub pending_downloads: VecDeque<Track>,
     pub backup_passphrase: String,
     pub backup_path: String,
     pub update_status: Option<String>,
     pub latest_release_url: Option<String>,
+    pub latest_release_notes: Option<String>,
+    pub show_whats_new: bool,
     pub search_query: String,
     pub search_seq: u64,
+    pub search_suggest_seq: u64,
     pub search_error: Option<String>,
     pub suggestions: Vec<String>,
     pub search_results: Vec<Track>,
@@ -354,12 +392,18 @@ pub struct SonoraApp {
     pub local_count: usize,
     pub is_searching: bool,
     pub is_loading_stream: bool,
+    pub pending_audio_start: bool,
+    pub stream_seq: u64,
+    pub autoplay_seq: u64,
+    pub last_error_seq: u64,
     pub active_stream_client: Option<String>,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub is_playing: bool,
     pub last_ended_seq: u64,
     pub session_accum_ms: u64,
+    pub sleep_accum_ms: u64,
+    pub last_discord_key: Option<(String, bool, u64)>,
     pub last_removed_queue: Option<(usize, Track, u8)>,
     pub picker_track: Option<Track>,
     pub edit_track_id: Option<String>,
@@ -389,6 +433,8 @@ pub struct SonoraApp {
     pub lyrics_lines: Vec<LyricLine>,
     pub lyrics_loading: bool,
     pub artwork_cache: HashMap<String, ImageHandle>,
+    pub artwork_lru: VecDeque<String>,
+    pub artwork_failed: HashSet<String>,
     pub artwork_inflight: HashSet<String>,
     pub status_message: Option<String>,
     pub is_fetching_autoplay: bool,
@@ -417,11 +463,17 @@ impl SonoraApp {
             .iter()
             .filter(|t| t.source == TrackSource::Local)
             .count();
+        let cur_version = env!("CARGO_PKG_VERSION");
+        let show_whats_new = if prefs.last_seen_version != cur_version {
+            let _ = db.set_pref("last_seen_version", cur_version);
+            true
+        } else {
+            false
+        };
         let audio = AudioEngine::spawn(prefs.volume, prefs.eq.clone());
         let discord_rpc = DiscordRpc::spawn(prefs.discord_rpc_enabled);
-        crate::audio::cache::cleanup_stale_part_files();
-        let cache_bytes = stream_cache_size_bytes();
-        let downloads_bytes = downloads_size_bytes();
+        let cache_bytes = 0u64;
+        let downloads_bytes = 0u64;
 
         let mut app = Self {
             db: Arc::new(Mutex::new(db)),
@@ -464,6 +516,7 @@ impl SonoraApp {
             confirm_bulk_delete: false,
             downloaded_ids,
             downloads_epoch: 0,
+            downloads_epoch_atomic: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             artist_seq: 0,
             artist_error: None,
             timezone_offset_min: prefs.timezone_offset_min,
@@ -474,6 +527,7 @@ impl SonoraApp {
             card_show_id: true,
             card_show_data: false,
             card_preview_handle: None,
+            card_preview_seq: 0,
             eq_anim_phase: 0,
             stats_top_artists: Vec::new(),
             prefetched_for_track_id: None,
@@ -491,6 +545,7 @@ impl SonoraApp {
             downloads_bytes,
             eq: prefs.eq,
             downloading_ids: HashSet::new(),
+            pending_downloads: VecDeque::new(),
             backup_passphrase: String::new(),
             backup_path: dirs::home_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
@@ -499,8 +554,11 @@ impl SonoraApp {
                 .to_string(),
             update_status: None,
             latest_release_url: None,
+            latest_release_notes: None,
+            show_whats_new,
             search_query: String::new(),
             search_seq: 0,
+            search_suggest_seq: 0,
             search_error: None,
             suggestions: Vec::new(),
             search_results: Vec::new(),
@@ -516,12 +574,18 @@ impl SonoraApp {
             local_count,
             is_searching: false,
             is_loading_stream: false,
+            pending_audio_start: false,
+            stream_seq: 0,
+            autoplay_seq: 0,
+            last_error_seq: 0,
             active_stream_client: None,
             position_ms: 0,
             duration_ms: 0,
             is_playing: false,
             last_ended_seq: 0,
             session_accum_ms: 0,
+            sleep_accum_ms: 0,
+            last_discord_key: None,
             last_removed_queue: None,
             picker_track: None,
             edit_track_id: None,
@@ -551,17 +615,34 @@ impl SonoraApp {
             lyrics_lines: Vec::new(),
             lyrics_loading: false,
             artwork_cache: HashMap::new(),
+            artwork_lru: VecDeque::new(),
+            artwork_failed: HashSet::new(),
             artwork_inflight: HashSet::new(),
             status_message: None,
             is_fetching_autoplay: false,
         };
         let art_task = app.queue_visible_artworks();
+        let boot_io_task = Task::perform(
+            async {
+                tokio::task::spawn_blocking(|| {
+                    crate::audio::cache::cleanup_stale_part_files();
+                    crate::audio::cache::enforce_artworks_cache_cap();
+                    (stream_cache_size_bytes(), downloads_size_bytes())
+                })
+                .await
+                .unwrap_or((0, 0))
+            },
+            |(cache_bytes, downloads_bytes)| Message::BootSizesReady {
+                cache_bytes,
+                downloads_bytes,
+            },
+        );
         let disc_task = if app.offline_mode {
             Task::none()
         } else {
             app.load_discovery()
         };
-        (app, Task::batch([art_task, disc_task]))
+        (app, Task::batch([art_task, boot_io_task, disc_task]))
     }
 
     pub fn title(&self) -> String {
@@ -584,14 +665,18 @@ impl SonoraApp {
                 danger: if self.theme == AppTheme::Light {
                     iced::color!(0xC62828)
                 } else {
-                    iced::color!(0xE5484D)
+                    iced::color!(0xF06469)
                 },
             },
         )
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let tick = iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick);
+        let tick = if self.is_playing || self.is_loading_stream || self.pending_audio_start {
+            iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
+        } else {
+            Subscription::none()
+        };
         let keys = iced::event::listen_with(|event, status, _window| {
             if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key, modifiers, ..
@@ -654,18 +739,20 @@ impl SonoraApp {
                     if self.tab != NavTab::NowPlaying && self.tab != NavTab::ArtistDetail {
                         self.prev_tab = self.tab;
                     }
-                    self.nav_back.push(self.tab);
-                    if self.nav_back.len() > 24 {
-                        self.nav_back.remove(0);
-                    }
+                    self.push_nav_back(self.tab);
                     self.nav_forward.clear();
                 }
                 self.tab = tab;
                 self.close_all_modals();
                 self.confirm_delete_track = None;
+                if tab != NavTab::Stats {
+                    self.card_preview_handle = None;
+                    self.card_preview_open = false;
+                }
                 if tab != NavTab::Library {
                     self.select_mode = false;
                     self.selected_track_ids.clear();
+                    self.confirm_bulk_delete = false;
                 }
                 if tab == NavTab::Stats {
                     self.flush_session();
@@ -674,7 +761,21 @@ impl SonoraApp {
                     self.refresh_library();
                 } else if tab == NavTab::Playlists {
                     self.refresh_playlists();
-                } else if (tab == NavTab::Search || tab == NavTab::Home)
+                } else if tab == NavTab::Search {
+                    let focus = iced::widget::operation::focus(iced::widget::Id::new(
+                        "sonora-search-input",
+                    ));
+                    let d = if self.discovery_tracks.is_empty()
+                        && !self.discovery_loading
+                        && !self.offline_mode
+                    {
+                        self.load_discovery()
+                    } else {
+                        Task::none()
+                    };
+                    let a = self.queue_visible_artworks();
+                    return Task::batch([focus, d, a]);
+                } else if tab == NavTab::Home
                     && self.discovery_tracks.is_empty()
                     && !self.discovery_loading
                     && !self.offline_mode
@@ -688,8 +789,11 @@ impl SonoraApp {
             Message::NavBack => {
                 if let Some(prev) = self.nav_back.pop() {
                     self.nav_forward.push(self.tab);
+                    if self.nav_forward.len() > MAX_NAV_BACK {
+                        self.nav_forward.remove(0);
+                    }
+                    self.leave_tab_cleanup(prev);
                     self.tab = prev;
-                    self.close_all_modals();
                     if prev == NavTab::Stats {
                         self.refresh_stats();
                     } else if prev == NavTab::Library {
@@ -703,9 +807,9 @@ impl SonoraApp {
             }
             Message::NavForward => {
                 if let Some(next) = self.nav_forward.pop() {
-                    self.nav_back.push(self.tab);
+                    self.push_nav_back(self.tab);
+                    self.leave_tab_cleanup(next);
                     self.tab = next;
-                    self.close_all_modals();
                     if next == NavTab::Stats {
                         self.refresh_stats();
                     } else if next == NavTab::Library {
@@ -717,12 +821,8 @@ impl SonoraApp {
                 }
                 Task::none()
             }
-            Message::ToggleSidebar => {
-                self.sidebar_collapsed = match self.sidebar_collapsed {
-                    None => Some(true),
-                    Some(true) => Some(false),
-                    Some(false) => Some(true),
-                };
+            Message::ToggleSidebar(currently_compact) => {
+                self.sidebar_collapsed = Some(!currently_compact);
                 Task::none()
             }
             Message::ToggleEqModal => {
@@ -743,12 +843,23 @@ impl SonoraApp {
                 self.close_all_modals();
                 self.confirm_delete_track = None;
                 self.confirm_delete_playlist = None;
+                self.confirm_bulk_delete = false;
+                self.confirm_clear_action = None;
+                self.show_whats_new = false;
                 Task::none()
             }
             Message::Noop => Task::none(),
             Message::LibrarySearchInput(q) => {
                 self.library_search = q;
-                Task::none()
+                self.confirm_bulk_delete = false;
+                let valid_ids: HashSet<String> = self
+                    .visible_library_tracks()
+                    .into_iter()
+                    .take(MAX_LIBRARY_VISIBLE_ROWS)
+                    .map(|t| t.id.clone())
+                    .collect();
+                self.selected_track_ids.retain(|id| valid_ids.contains(id));
+                self.queue_visible_artworks()
             }
             Message::ToggleMute => {
                 if self.muted || self.volume <= 0.001 {
@@ -764,11 +875,11 @@ impl SonoraApp {
                 }
                 Task::none()
             }
-            Message::CopyUserId => iced::clipboard::write(self.user_hash_id.clone())
+            Message::CopyUserId => iced::clipboard::write(self.formatted_user_id())
                 .chain(Task::done(Message::UserIdCopied(true))),
             Message::UserIdCopied(ok) => {
                 self.status_message = Some(if ok {
-                    format!("Copied ID: {}", self.user_hash_id)
+                    format!("Copied ID: {}", self.formatted_user_id())
                 } else {
                     "Could not access clipboard".to_string()
                 });
@@ -779,6 +890,7 @@ impl SonoraApp {
                     if self.tab != NavTab::NowPlaying {
                         self.prev_tab = self.tab;
                     }
+                    self.leave_tab_cleanup(NavTab::NowPlaying);
                     self.tab = NavTab::NowPlaying;
                     return self.ensure_lyrics_loaded();
                 }
@@ -789,12 +901,14 @@ impl SonoraApp {
                 Task::none()
             }
             Message::SetLibraryFilter(f) => {
+                if self.tab != NavTab::Library {
+                    self.prev_tab = self.tab;
+                    self.push_nav_back(self.tab);
+                    self.nav_forward.clear();
+                }
+                self.leave_tab_cleanup(NavTab::Library);
                 self.tab = NavTab::Library;
                 self.library_filter = f;
-                self.confirm_delete_track = None;
-                self.confirm_bulk_delete = false;
-                self.select_mode = false;
-                self.selected_track_ids.clear();
                 self.refresh_library();
                 self.queue_visible_artworks()
             }
@@ -816,15 +930,16 @@ impl SonoraApp {
                     self.status_message = Some("Offline mode is on".to_string());
                     Task::none()
                 } else {
+                    self.artwork_failed.clear();
                     self.load_discovery()
                 }
             }
             Message::SetHomeGenre(genre) => {
-                self.home_genre = genre;
                 if self.offline_mode {
                     self.status_message = Some("Offline mode is on".to_string());
                     Task::none()
                 } else {
+                    self.home_genre = genre;
                     self.load_discovery()
                 }
             }
@@ -851,10 +966,10 @@ impl SonoraApp {
                     self.prev_tab = self.tab;
                 }
                 if self.tab != NavTab::ArtistDetail {
-                    self.nav_back.push(self.tab);
+                    self.push_nav_back(self.tab);
                     self.nav_forward.clear();
                 }
-                self.close_all_modals();
+                self.leave_tab_cleanup(NavTab::ArtistDetail);
                 self.active_artist = clean_name.clone();
                 self.active_artist_avatar = avatar;
                 self.artist_error = None;
@@ -895,6 +1010,19 @@ impl SonoraApp {
                     |(seq, name, result)| Message::ArtistTracksLoaded { seq, name, result },
                 );
                 Task::batch([art_task, fetch_task])
+            }
+            Message::ShuffleArtistTracks => {
+                if self.artist_tracks.is_empty() {
+                    return Task::none();
+                }
+                let mut list = self.artist_tracks.clone();
+                let mut rng = rand::rng();
+                list.shuffle(&mut rng);
+                let first = list[0].clone();
+                self.flush_session();
+                self.last_removed_queue = None;
+                self.queue.set_queue(list, 0, Vec::new());
+                self.start_current_track(first)
             }
             Message::RetryArtist => {
                 let name = self.active_artist.clone();
@@ -1008,16 +1136,21 @@ impl SonoraApp {
                 }
                 let art_task = self.queue_visible_artworks();
                 if !self.offline_mode && q.trim().len() >= 2 {
+                    self.search_suggest_seq = self.search_suggest_seq.wrapping_add(1);
+                    let seq = self.search_suggest_seq;
                     let client = self.http.clone();
                     let query = q.clone();
                     let sug_task = Task::perform(
                         async move {
-                            (query.clone(), youtube::fetch_suggestions(&client, &query).await)
+                            tokio::time::sleep(Duration::from_millis(220)).await;
+                            let items = youtube::fetch_suggestions(&client, &query).await;
+                            (seq, query, items)
                         },
-                        |(orig, items)| Message::SuggestionsLoaded(orig, items),
+                        |(seq, orig, items)| Message::SuggestionsLoaded { seq, orig, items },
                     );
                     return Task::batch([art_task, sug_task]);
                 } else {
+                    self.search_suggest_seq = self.search_suggest_seq.wrapping_add(1);
                     self.suggestions.clear();
                 }
                 art_task
@@ -1025,6 +1158,7 @@ impl SonoraApp {
             Message::ClearSearchInput => {
                 self.search_query.clear();
                 self.search_seq = self.search_seq.wrapping_add(1);
+                self.search_suggest_seq = self.search_suggest_seq.wrapping_add(1);
                 self.is_searching = false;
                 self.search_error = None;
                 self.search_results.clear();
@@ -1032,8 +1166,8 @@ impl SonoraApp {
                 self.suggestions.clear();
                 Task::none()
             }
-            Message::SuggestionsLoaded(orig, items) => {
-                if self.search_query == orig {
+            Message::SuggestionsLoaded { seq, orig, items } => {
+                if seq == self.search_suggest_seq && self.search_query == orig {
                     self.suggestions = items;
                 }
                 Task::none()
@@ -1081,41 +1215,54 @@ impl SonoraApp {
                 self.status_message = Some("Track no longer exists in library".to_string());
                 Task::none()
             }
-            Message::PlayTrack {
-                track,
-                queue,
-                start_index,
-                repeat_counts,
-            } => {
+            Message::PlayFromContext { source, index } => {
+                let queue = self.build_queue_for_source(source);
+                let Some(track) = queue.get(index).cloned() else {
+                    return Task::none();
+                };
                 self.flush_session();
                 self.last_removed_queue = None;
-                self.queue.set_queue(queue, start_index, repeat_counts);
+                self.queue.set_queue(queue, index, Vec::new());
                 self.start_current_track(track)
             }
             Message::StreamResolved {
+                seq,
                 track_id,
                 client_name,
                 result,
             } => {
+                if seq != self.stream_seq {
+                    return Task::none();
+                }
                 let current_id = self.queue.current().map(|t| t.id.as_str());
                 if current_id != Some(track_id.as_str()) {
                     return Task::none();
                 }
                 self.is_loading_stream = false;
-                self.cache_bytes = stream_cache_size_bytes();
+                let cache_task = Task::perform(
+                    async { tokio::task::spawn_blocking(stream_cache_size_bytes).await.unwrap_or(0) },
+                    |bytes| Message::BootSizesReady {
+                        cache_bytes: bytes,
+                        downloads_bytes: u64::MAX,
+                    },
+                );
                 match result {
                     Ok(path) => {
                         self.active_stream_client = Some(client_name);
+                        self.is_playing = true;
+                        self.pending_audio_start = true;
                         self.audio.play_file(path, 0, self.speed);
                         self.status_message = None;
+                        self.sync_discord_presence();
                     }
                     Err(err) => {
                         self.is_playing = false;
+                        self.pending_audio_start = false;
                         self.active_stream_client = None;
                         self.status_message = Some(err);
                     }
                 }
-                Task::none()
+                cache_task
             }
             Message::TogglePlayPause => {
                 if self.queue.current().is_none() {
@@ -1199,6 +1346,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::CycleSleepTimer => {
+                self.sleep_accum_ms = 0;
                 match (self.sleep_remaining_sec, self.sleep_end_of_track) {
                     (None, false) => self.sleep_remaining_sec = Some(15 * 60),
                     (Some(s), false) if s > 0 && s <= 15 * 60 => {
@@ -1288,6 +1436,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::PlayNext(track) => {
+                self.close_all_modals();
                 let was_empty = self.queue.items.is_empty();
                 self.queue.play_next(track.clone());
                 if was_empty {
@@ -1297,6 +1446,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::AddToQueue(track) => {
+                self.close_all_modals();
                 let was_empty = self.queue.items.is_empty();
                 self.queue.add_to_end(track.clone());
                 if was_empty {
@@ -1306,6 +1456,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::DeleteLibraryTrack(track_id) => {
+                self.close_all_modals();
                 self.confirm_delete_track = Some(track_id);
                 Task::none()
             }
@@ -1336,20 +1487,11 @@ impl SonoraApp {
                 Task::none()
             }
             Message::ToggleSelectAll => {
+                self.confirm_bulk_delete = false;
                 let visible_ids: Vec<String> = self
-                    .tracks
-                    .iter()
-                    .filter(|t| {
-                        let q = self.library_search.trim().to_ascii_lowercase();
-                        q.is_empty()
-                            || t.title.to_ascii_lowercase().contains(&q)
-                            || t.artist.to_ascii_lowercase().contains(&q)
-                            || t.album
-                                .as_deref()
-                                .unwrap_or("")
-                                .to_ascii_lowercase()
-                                .contains(&q)
-                    })
+                    .visible_library_tracks()
+                    .into_iter()
+                    .take(MAX_LIBRARY_VISIBLE_ROWS)
                     .map(|t| t.id.clone())
                     .collect();
                 let all_selected = !visible_ids.is_empty()
@@ -1362,6 +1504,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::ToggleSelectTrack(track_id) => {
+                self.confirm_bulk_delete = false;
                 if !self.selected_track_ids.remove(&track_id) {
                     self.selected_track_ids.insert(track_id);
                 }
@@ -1455,7 +1598,7 @@ impl SonoraApp {
             Message::ToggleCardPreview => {
                 self.card_preview_open = !self.card_preview_open;
                 if self.card_preview_open {
-                    self.rebuild_card_preview();
+                    return self.rebuild_card_preview_task();
                 } else {
                     self.card_preview_handle = None;
                 }
@@ -1463,28 +1606,23 @@ impl SonoraApp {
             }
             Message::SetCardFormat(fmt) => {
                 self.card_format = fmt;
-                self.rebuild_card_preview();
-                Task::none()
+                self.rebuild_card_preview_task()
             }
             Message::ToggleCardTopN => {
                 self.card_top_n = if self.card_top_n == 5 { 3 } else { 5 };
-                self.rebuild_card_preview();
-                Task::none()
+                self.rebuild_card_preview_task()
             }
             Message::CycleCardBackdrop => {
                 self.card_backdrop = self.card_backdrop.next();
-                self.rebuild_card_preview();
-                Task::none()
+                self.rebuild_card_preview_task()
             }
             Message::ToggleCardShowId => {
                 self.card_show_id = !self.card_show_id;
-                self.rebuild_card_preview();
-                Task::none()
+                self.rebuild_card_preview_task()
             }
             Message::ToggleCardShowData => {
                 self.card_show_data = !self.card_show_data;
-                self.rebuild_card_preview();
-                Task::none()
+                self.rebuild_card_preview_task()
             }
             Message::SaveWrappedPreview => {
                 let fmt = self.card_format;
@@ -1518,13 +1656,13 @@ impl SonoraApp {
             Message::ArtworkLoaded { url, pixels } => {
                 self.artwork_inflight.remove(&url);
                 if let Some((w, h, rgba)) = pixels {
-                    if self.artwork_cache.len() >= 140 {
-                        if let Some(first_key) = self.artwork_cache.keys().next().cloned() {
-                            self.artwork_cache.remove(&first_key);
-                        }
+                    self.artwork_failed.remove(&url);
+                    self.insert_artwork_lru(url, ImageHandle::from_rgba(w, h, rgba));
+                } else {
+                    if self.artwork_failed.len() >= ARTWORK_CACHE_CAP * 2 {
+                        self.artwork_failed.clear();
                     }
-                    self.artwork_cache
-                        .insert(url, ImageHandle::from_rgba(w, h, rgba));
+                    self.artwork_failed.insert(url);
                 }
                 self.queue_visible_artworks()
             }
@@ -1550,8 +1688,11 @@ impl SonoraApp {
                 }
                 Task::none()
             }
-            Message::AutoplayLoaded(items) => {
+            Message::AutoplayLoaded { seq, items } => {
                 self.is_fetching_autoplay = false;
+                if seq != self.autoplay_seq || !self.autoplay_enabled {
+                    return Task::none();
+                }
                 let existing: HashSet<String> =
                     self.queue.items.iter().map(|t| t.id.clone()).collect();
                 let fresh: Vec<Track> = items
@@ -1619,9 +1760,10 @@ impl SonoraApp {
             Message::OpenPlaylist(id) => {
                 if id.is_some() {
                     if self.tab != NavTab::Playlists {
-                        self.nav_back.push(self.tab);
+                        self.push_nav_back(self.tab);
                         self.nav_forward.clear();
                     }
+                    self.leave_tab_cleanup(NavTab::Playlists);
                     self.tab = NavTab::Playlists;
                 }
                 self.active_playlist_id = id;
@@ -1752,14 +1894,16 @@ impl SonoraApp {
                     return Task::none();
                 }
                 let queued = yt_tracks.len();
-                let mut tasks = Vec::with_capacity(queued);
                 for t in yt_tracks {
-                    tasks.push(self.update(Message::DownloadTrackOffline(t)));
+                    if !self.pending_downloads.iter().any(|p| p.id == t.id) {
+                        self.pending_downloads.push_back(t);
+                    }
                 }
                 self.status_message = Some(format!("Queued {queued} offline downloads"));
-                Task::batch(tasks)
+                self.drain_pending_downloads()
             }
             Message::RemoveSingleDownload(track_id) => {
+                self.close_all_modals();
                 let _ = self.remove_single_download_checked(&track_id);
                 self.downloads_bytes = downloads_size_bytes();
                 self.refresh_library();
@@ -1811,6 +1955,7 @@ impl SonoraApp {
                         }
                         self.profile_avatar_uri = Some(uri.clone());
                         self.artwork_cache.remove(&uri);
+                        self.artwork_lru.retain(|k| k != &uri);
                         self.status_message = Some("Profile avatar updated".to_string());
                         return self.queue_visible_artworks();
                     }
@@ -1837,6 +1982,7 @@ impl SonoraApp {
                                 let _ = db.update_track_artwork(&tid, &uri);
                             }
                             self.artwork_cache.remove(&uri);
+                            self.artwork_lru.retain(|k| k != &uri);
                             self.artwork_inflight.remove(&uri);
                             self.sync_track_artwork(&tid, &uri);
                             self.refresh_library();
@@ -2075,21 +2221,32 @@ impl SonoraApp {
             Message::ScanFinished(found) => {
                 let count = found.len();
                 if let Ok(db) = self.db.lock() {
-                    for t in &found {
-                        let _ = db.upsert_track(t);
-                    }
+                    let _ = db.upsert_tracks_batch(&found);
                 }
                 self.refresh_library();
                 self.status_message = Some(format!("Scanned {count} local audio files"));
-                Task::none()
+                Task::perform(
+                    async {
+                        let _ = tokio::task::spawn_blocking(
+                            crate::audio::cache::enforce_artworks_cache_cap,
+                        )
+                        .await;
+                    },
+                    |_| Message::Noop,
+                )
             }
             Message::ClearCache => {
-                clear_stream_cache();
                 self.cache_bytes = 0;
                 self.status_message = Some("Stream cache cleared".to_string());
-                Task::none()
+                Task::perform(
+                    async {
+                        let _ = tokio::task::spawn_blocking(clear_stream_cache).await;
+                    },
+                    |_| Message::Noop,
+                )
             }
             Message::DownloadTrackOffline(track) => {
+                self.close_all_modals();
                 let Some(vid) = track.video_id().map(String::from) else {
                     return Task::none();
                 };
@@ -2106,6 +2263,7 @@ impl SonoraApp {
                 let tid = track.id.clone();
                 let cache_id = format!("{vid}|{}", quality.as_str());
                 let epoch = self.downloads_epoch;
+                let epoch_ref = Arc::clone(&self.downloads_epoch_atomic);
                 Task::perform(
                     async move {
                         let stream = youtube::extract_audio_excluding(&client, &vid, quality, &[]).await?;
@@ -2117,7 +2275,12 @@ impl SonoraApp {
                             &stream.ext,
                         )
                         .await?;
-                        save_offline_copy(&cached, &tid)
+                        if epoch_ref.load(std::sync::atomic::Ordering::Relaxed) != epoch {
+                            return Err("Download cancelled".to_string());
+                        }
+                        tokio::task::spawn_blocking(move || save_offline_copy(&cached, &tid))
+                            .await
+                            .unwrap_or_else(|_| Err("Download worker failed".to_string()))
                     },
                     move |result| Message::OfflineDownloadDone {
                         epoch,
@@ -2133,7 +2296,7 @@ impl SonoraApp {
             } => {
                 self.downloading_ids.remove(&track_id);
                 if epoch != self.downloads_epoch {
-                    return Task::none();
+                    return self.drain_pending_downloads();
                 }
                 self.downloads_bytes = downloads_size_bytes();
                 match result {
@@ -2149,11 +2312,13 @@ impl SonoraApp {
                         self.status_message = Some(format!("Download failed: {e}"));
                     }
                 }
-                Task::none()
+                self.drain_pending_downloads()
             }
             Message::ClearDownloads => {
                 self.downloads_epoch = self.downloads_epoch.wrapping_add(1);
-                clear_all_downloads();
+                self.downloads_epoch_atomic
+                    .store(self.downloads_epoch, std::sync::atomic::Ordering::Relaxed);
+                self.pending_downloads.clear();
                 if let Ok(db) = self.db.lock() {
                     let _ = db.clear_all_downloaded_paths();
                 }
@@ -2161,7 +2326,12 @@ impl SonoraApp {
                 self.downloads_bytes = 0;
                 self.refresh_library();
                 self.status_message = Some("Offline downloads cleared".to_string());
-                Task::none()
+                Task::perform(
+                    async {
+                        let _ = tokio::task::spawn_blocking(clear_all_downloads).await;
+                    },
+                    |_| Message::Noop,
+                )
             }
             Message::ToggleEqEnabled => {
                 self.eq.enabled = !self.eq.enabled;
@@ -2290,21 +2460,27 @@ impl SonoraApp {
             }
             Message::UpdateCheckFinished(res) => {
                 match res {
-                    Ok((tag, html_url)) => {
+                    Ok((tag, html_url, notes)) => {
                         let current = env!("CARGO_PKG_VERSION");
                         if is_newer_version(current, &tag) {
                             self.update_status =
                                 Some(format!("Update available: {tag} (current: v{current})"));
                             self.latest_release_url = Some(html_url);
+                            self.latest_release_notes = notes;
                         } else {
                             self.update_status = Some(format!("Up to date (v{current})"));
                             self.latest_release_url = None;
+                            self.latest_release_notes = None;
                         }
                     }
                     Err(e) => {
                         self.update_status = Some(format!("Update check failed: {e}"));
                     }
                 }
+                Task::none()
+            }
+            Message::DismissWhatsNew => {
+                self.show_whats_new = false;
                 Task::none()
             }
             Message::ExportLyricCard => {
@@ -2321,7 +2497,7 @@ impl SonoraApp {
                     quote,
                     &track.title,
                     &track.artist,
-                    &self.user_hash_id,
+                    &self.formatted_user_id(),
                 );
                 match crate::share_card::save_card_png(&img, "lyric") {
                     Ok(p) => {
@@ -2331,14 +2507,33 @@ impl SonoraApp {
                 }
                 Task::none()
             }
+            Message::BootSizesReady {
+                cache_bytes,
+                downloads_bytes,
+            } => {
+                self.cache_bytes = cache_bytes;
+                if downloads_bytes != u64::MAX {
+                    self.downloads_bytes = downloads_bytes;
+                }
+                Task::none()
+            }
+            Message::CardPreviewReady { seq, pixels } => {
+                if seq == self.card_preview_seq && self.card_preview_open {
+                    let (w, h, rgba) = pixels;
+                    self.card_preview_handle = Some(ImageHandle::from_rgba(w, h, rgba));
+                }
+                Task::none()
+            }
             Message::Tick => {
                 if let Some(rem) = self.sleep_remaining_sec {
                     if rem > 0 && self.is_playing {
-                        // Tick runs every 250ms, approximate via static counter? Simpler: check audio pos mod not reliable; decrement once per 4 ticks below? Skip heavy state — keep smooth seconds via simple flag? Let's just use `session_accum_ms % 1000 == 0` when playing!
-                        if self.session_accum_ms % 1000 == 0 {
+                        self.sleep_accum_ms += 250;
+                        if self.sleep_accum_ms >= 1000 {
+                            self.sleep_accum_ms -= 1000;
                             let next = rem.saturating_sub(1);
                             if next == 0 {
                                 self.sleep_remaining_sec = None;
+                                self.sleep_accum_ms = 0;
                                 self.audio.pause();
                                 self.flush_session();
                                 self.is_playing = false;
@@ -2347,15 +2542,29 @@ impl SonoraApp {
                             }
                         }
                     }
+                } else {
+                    self.sleep_accum_ms = 0;
                 }
 
                 let snap = self.audio.snapshot();
-                if let Some(err) = snap.error {
-                    if self.is_playing {
+                let had_new_error = snap.error_seq != self.last_error_seq;
+                if had_new_error {
+                    self.last_error_seq = snap.error_seq;
+                    if let Some(err) = snap.error {
                         self.status_message = Some(err);
                     }
+                    self.pending_audio_start = false;
                 }
-                self.is_playing = snap.is_playing;
+                if self.pending_audio_start {
+                    if snap.is_playing {
+                        self.pending_audio_start = false;
+                        self.is_playing = true;
+                    } else if had_new_error {
+                        self.is_playing = false;
+                    }
+                } else {
+                    self.is_playing = snap.is_playing;
+                }
                 self.position_ms = snap.position_ms;
                 if snap.duration_ms > 0 {
                     self.duration_ms = snap.duration_ms;
@@ -2425,11 +2634,13 @@ impl SonoraApp {
                     }
                     if self.autoplay_enabled && !self.offline_mode && !self.is_fetching_autoplay {
                         if let Some(vid) = self.queue.current().and_then(|t| t.video_id()).map(String::from) {
+                            self.autoplay_seq = self.autoplay_seq.wrapping_add(1);
+                            let seq = self.autoplay_seq;
                             self.is_fetching_autoplay = true;
                             let client = self.http.clone();
                             return Task::perform(
-                                async move { youtube::fetch_related_tracks(&client, &vid, 8).await },
-                                Message::AutoplayLoaded,
+                                async move { (seq, youtube::fetch_related_tracks(&client, &vid, 8).await) },
+                                |(seq, items)| Message::AutoplayLoaded { seq, items },
                             );
                         }
                     }
@@ -2491,11 +2702,18 @@ impl SonoraApp {
         out
     }
 
-    fn sync_discord_presence(&self) {
+    fn sync_discord_presence(&mut self) {
         if !self.discord_rpc_enabled {
+            self.last_discord_key = None;
             return;
         }
         if let Some(track) = self.queue.current() {
+            let bucket = self.position_ms / 2000;
+            let key = (track.id.clone(), self.is_playing, bucket);
+            if self.last_discord_key.as_ref() == Some(&key) {
+                return;
+            }
+            self.last_discord_key = Some(key);
             self.discord_rpc.update(PresenceTrack {
                 title: track.title.clone(),
                 artist: track.artist.replace(" - Topic", "").trim().to_string(),
@@ -2504,7 +2722,7 @@ impl SonoraApp {
                 duration_ms: self.duration_ms,
                 is_playing: self.is_playing,
             });
-        } else {
+        } else if self.last_discord_key.take().is_some() {
             self.discord_rpc.clear();
         }
     }
@@ -2610,6 +2828,9 @@ impl SonoraApp {
         if let Ok(db) = self.db.lock() {
             let _ = db.upsert_track(&track);
         }
+        self.stream_seq = self.stream_seq.wrapping_add(1);
+        self.autoplay_seq = self.autoplay_seq.wrapping_add(1);
+        let stream_seq = self.stream_seq;
         self.duration_ms = track.duration_ms;
         self.position_ms = 0;
         self.session_accum_ms = 0;
@@ -2636,19 +2857,30 @@ impl SonoraApp {
 
         let play_task = if let Some(path) = offline_path {
             self.is_loading_stream = false;
+            self.is_playing = true;
+            self.pending_audio_start = true;
             self.active_stream_client = Some("OFFLINE".to_string());
             self.audio.play_file(PathBuf::from(path), 0, self.speed);
+            self.sync_discord_presence();
             Task::none()
         } else if let Some(path) = track.local_path.clone() {
             self.is_loading_stream = false;
+            self.is_playing = true;
+            self.pending_audio_start = true;
             self.active_stream_client = Some("LOCAL".to_string());
             self.audio.play_file(PathBuf::from(path), 0, self.speed);
+            self.sync_discord_presence();
             Task::none()
         } else if self.offline_mode {
+            self.is_loading_stream = false;
+            self.is_playing = false;
+            self.pending_audio_start = false;
+            self.audio.stop();
             self.status_message = Some("Offline mode is on. Choose a local track.".to_string());
             Task::none()
         } else if let Some(vid) = track.video_id().map(String::from) {
             self.is_loading_stream = true;
+            self.pending_audio_start = false;
             let client = self.http.clone();
             let quality = self.quality;
             let track_id = track.id.clone();
@@ -2701,11 +2933,13 @@ impl SonoraApp {
                 },
                 move |res: Result<(String, PathBuf), String>| match res {
                     Ok((client_name, path)) => Message::StreamResolved {
+                        seq: stream_seq,
                         track_id,
                         client_name,
                         result: Ok(path),
                     },
                     Err(e) => Message::StreamResolved {
+                        seq: stream_seq,
                         track_id,
                         client_name: String::new(),
                         result: Err(e),
@@ -2877,6 +3111,11 @@ impl SonoraApp {
                 e.track.is_liked = liked;
             }
         }
+        if let Some(m) = self.menu_track.as_mut() {
+            if m.id == id {
+                m.is_liked = liked;
+            }
+        }
     }
 
     fn apply_library_sort(&mut self) {
@@ -2905,10 +3144,7 @@ impl SonoraApp {
             self.history = db.list_history(30).unwrap_or_default();
             self.downloaded_ids = db.list_downloaded_ids();
             self.offline_count = self.downloaded_ids.len();
-            self.local_count = db
-                .list_tracks(Some(TrackSource::Local), false)
-                .map(|v| v.len())
-                .unwrap_or(0);
+            self.local_count = db.count_tracks_by_source(TrackSource::Local);
         }
         self.apply_library_sort();
     }
@@ -2956,9 +3192,6 @@ impl SonoraApp {
             self.stats_top_artists =
                 db.top_artists_stats(self.stats_period, src, self.timezone_offset_min);
         }
-        if self.card_preview_open {
-            self.rebuild_card_preview();
-        }
     }
 
     pub fn timezone_label(&self) -> &'static str {
@@ -3003,19 +3236,148 @@ impl SonoraApp {
         format!("{} · #{}", self.user_hash_id, self.user_number_id)
     }
 
-    fn rebuild_card_preview(&mut self) {
+    fn leave_tab_cleanup(&mut self, next: NavTab) {
+        self.close_all_modals();
+        self.confirm_delete_track = None;
+        self.confirm_delete_playlist = None;
+        self.confirm_bulk_delete = false;
+        if next != NavTab::Stats {
+            self.card_preview_handle = None;
+            self.card_preview_open = false;
+        }
+        if next != NavTab::Library {
+            self.select_mode = false;
+            self.selected_track_ids.clear();
+        }
+    }
+
+    fn push_nav_back(&mut self, tab: NavTab) {
+        self.nav_back.push(tab);
+        if self.nav_back.len() > MAX_NAV_BACK {
+            self.nav_back.remove(0);
+        }
+    }
+
+    pub fn visible_library_tracks(&self) -> Vec<&Track> {
+        let q = self.library_search.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            return self.tracks.iter().collect();
+        }
+        self.tracks
+            .iter()
+            .filter(|t| {
+                t.title.to_ascii_lowercase().contains(&q)
+                    || t.artist.to_ascii_lowercase().contains(&q)
+                    || t.album
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&q)
+            })
+            .collect()
+    }
+
+    fn build_queue_for_source(&self, source: QueueSource) -> Vec<Track> {
+        match source {
+            QueueSource::HomeHistory => self.history.clone(),
+            QueueSource::HomeDiscovery => self.discovery_tracks.clone(),
+            QueueSource::SearchFallback => {
+                if !self.discovery_tracks.is_empty() {
+                    self.discovery_tracks.iter().take(12).cloned().collect()
+                } else {
+                    self.history.iter().take(12).cloned().collect()
+                }
+            }
+            QueueSource::SearchLocal => self.local_search_results.clone(),
+            QueueSource::SearchYouTube => {
+                let local_ids: HashSet<&str> = self
+                    .local_search_results
+                    .iter()
+                    .map(|t| t.id.as_str())
+                    .collect();
+                self.search_results
+                    .iter()
+                    .filter(|t| !local_ids.contains(t.id.as_str()))
+                    .cloned()
+                    .collect()
+            }
+            QueueSource::LibraryFiltered => self
+                .visible_library_tracks()
+                .into_iter()
+                .cloned()
+                .collect(),
+            QueueSource::ArtistTracks => self.artist_tracks.clone(),
+        }
+    }
+
+    fn insert_artwork_lru(&mut self, url: String, handle: ImageHandle) {
+        if self.artwork_cache.contains_key(&url) {
+            self.artwork_lru.retain(|k| k != &url);
+        } else if self.artwork_cache.len() >= ARTWORK_CACHE_CAP {
+            if let Some(oldest) = self.artwork_lru.pop_front() {
+                self.artwork_cache.remove(&oldest);
+            }
+        }
+        self.artwork_lru.push_back(url.clone());
+        self.artwork_cache.insert(url, handle);
+    }
+
+    fn touch_artwork_lru(&mut self, url: &str) {
+        if self.artwork_cache.contains_key(url) {
+            self.artwork_lru.retain(|k| k != url);
+            self.artwork_lru.push_back(url.to_string());
+        }
+    }
+
+    fn drain_pending_downloads(&mut self) -> Task<Message> {
+        let mut tasks = Vec::new();
+        while self.downloading_ids.len() < MAX_CONCURRENT_DOWNLOADS {
+            let Some(next) = self.pending_downloads.pop_front() else {
+                break;
+            };
+            if self.downloading_ids.contains(&next.id) || self.downloaded_ids.contains(&next.id) {
+                continue;
+            }
+            tasks.push(self.update(Message::DownloadTrackOffline(next)));
+        }
+        if tasks.is_empty() {
+            Task::none()
+        } else {
+            Task::batch(tasks)
+        }
+    }
+
+    fn rebuild_card_preview_task(&mut self) -> Task<Message> {
+        if !self.card_preview_open {
+            return Task::none();
+        }
+        self.card_preview_seq = self.card_preview_seq.wrapping_add(1);
+        let seq = self.card_preview_seq;
         let opts = self.wrapped_options(self.card_format);
+        let period_label = self.stats_period_label();
+        let total_ms = self.stats_total_ms;
+        let streak_days = self.stats_streak_days;
         let uid = self.formatted_user_id();
-        let img = crate::share_card::render_wrapped_png(
-            &opts,
-            self.stats_period_label(),
-            self.stats_total_ms,
-            self.stats_streak_days,
-            &uid,
-            &self.stats_items,
-        );
-        let (w, h, rgba) = crate::share_card::preview_rgba(&img, 300);
-        self.card_preview_handle = Some(ImageHandle::from_rgba(w, h, rgba));
+        let items = self.stats_items.clone();
+        Task::perform(
+            async move {
+                let pixels = tokio::task::spawn_blocking(move || {
+                    let img = crate::share_card::render_wrapped_png(
+                        &opts,
+                        period_label,
+                        total_ms,
+                        streak_days,
+                        &uid,
+                        &items,
+                    );
+                    crate::share_card::preview_rgba(&img, 300)
+                })
+                .await
+                .unwrap_or((1, 1, vec![0, 0, 0, 0]));
+                (seq, pixels)
+            },
+            |(seq, pixels)| Message::CardPreviewReady { seq, pixels },
+        )
     }
 
     fn queue_visible_artworks(&mut self) -> Task<Message> {
@@ -3028,43 +3390,81 @@ impl SonoraApp {
             }
         };
         push_opt(&self.profile_avatar_uri, &mut urls);
-        push_opt(&self.active_artist_avatar, &mut urls);
         if let Some(cur) = self.queue.current() {
             push_opt(&cur.artwork_uri, &mut urls);
         }
-        for t in self.discovery_tracks.iter().take(16) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for t in self.local_search_results.iter().take(18) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for t in self.search_results.iter().take(18) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for t in self.tracks.iter().take(24) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for t in self.history.iter().take(18) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for e in self.playlist_entries.iter().take(24) {
-            push_opt(&e.track.artwork_uri, &mut urls);
-        }
-        for pl in self.playlists.iter().take(12) {
-            for a in &pl.artworks {
-                urls.push(a.clone());
+        match self.tab {
+            NavTab::Home => {
+                for t in self.history.iter().take(18) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
+                for t in self.discovery_tracks.iter().take(16) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
             }
+            NavTab::Search => {
+                for t in self.local_search_results.iter().take(18) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
+                for t in self.search_results.iter().take(18) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
+                if self.search_query.trim().is_empty() {
+                    for t in self.discovery_tracks.iter().take(12) {
+                        push_opt(&t.artwork_uri, &mut urls);
+                    }
+                    for t in self.history.iter().take(12) {
+                        push_opt(&t.artwork_uri, &mut urls);
+                    }
+                }
+            }
+            NavTab::Library => {
+                for t in self.visible_library_tracks().into_iter().take(64) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
+            }
+            NavTab::Playlists => {
+                for pl in self.playlists.iter().take(12) {
+                    for a in &pl.artworks {
+                        if a.starts_with("https://") || a.starts_with("file://") {
+                            urls.push(a.clone());
+                        }
+                    }
+                }
+                for e in self.playlist_entries.iter().take(32) {
+                    push_opt(&e.track.artwork_uri, &mut urls);
+                }
+            }
+            NavTab::ArtistDetail => {
+                push_opt(&self.active_artist_avatar, &mut urls);
+                for t in self.artist_tracks.iter().take(24) {
+                    push_opt(&t.artwork_uri, &mut urls);
+                }
+            }
+            NavTab::Stats => {
+                for s in self.stats_items.iter().take(25) {
+                    push_opt(&s.artwork_uri, &mut urls);
+                }
+            }
+            NavTab::NowPlaying | NavTab::Settings => {}
         }
-        for t in self.artist_tracks.iter().take(16) {
-            push_opt(&t.artwork_uri, &mut urls);
-        }
-        for s in self.stats_items.iter().take(20) {
-            push_opt(&s.artwork_uri, &mut urls);
+
+        // Mark visible URLs as recently used so LRU never evicts the active view
+        let mut seen = HashSet::new();
+        let unique_urls: Vec<String> = urls
+            .into_iter()
+            .filter(|u| seen.insert(u.clone()))
+            .collect();
+        for u in &unique_urls {
+            self.touch_artwork_lru(u);
         }
 
         let mut tasks = Vec::new();
-        for url in urls {
-            if self.artwork_cache.contains_key(&url) || self.artwork_inflight.contains(&url) {
+        for url in unique_urls.into_iter().take(ARTWORK_CACHE_CAP) {
+            if self.artwork_cache.contains_key(&url)
+                || self.artwork_inflight.contains(&url)
+                || self.artwork_failed.contains(&url)
+            {
                 continue;
             }
             if tasks.len() >= 14 {
@@ -3093,11 +3493,11 @@ pub const LICENSE_URL: &str = "https://github.com/MuaraAI/Sonora/blob/main/LICEN
 pub const WEBSITE_URL: &str = "https://sonora.muaraai.com";
 pub const GITHUB_URL: &str = "https://github.com/MuaraAI/Sonora";
 pub const BUG_REPORT_URL: &str = if cfg!(target_os = "windows") {
-    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20Windows"
+    concat!("https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v", env!("CARGO_PKG_VERSION"), "&device=Desktop%20Windows")
 } else if cfg!(target_os = "macos") {
-    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20macOS"
+    concat!("https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v", env!("CARGO_PKG_VERSION"), "&device=Desktop%20macOS")
 } else {
-    "https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v0.0.22&device=Desktop%20Linux"
+    concat!("https://github.com/MuaraAI/Sonora/issues/new?template=bug_report.yml&app-version=v", env!("CARGO_PKG_VERSION"), "&device=Desktop%20Linux")
 };
 pub const FEATURE_REQUEST_URL: &str =
     "https://github.com/MuaraAI/Sonora/issues/new?template=feature_request.yml";
@@ -3215,7 +3615,9 @@ mod tests {
     }
 }
 
-async fn check_latest_release(client: &reqwest::Client) -> Result<(String, String), String> {
+async fn check_latest_release(
+    client: &reqwest::Client,
+) -> Result<(String, String, Option<String>), String> {
     let resp = client
         .get("https://api.github.com/repos/MuaraAI/Sonora/releases/latest")
         .header("User-Agent", format!("Sonora-Desktop/{}", env!("CARGO_PKG_VERSION")))
@@ -3226,7 +3628,9 @@ async fn check_latest_release(client: &reqwest::Client) -> Result<(String, Strin
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("JSON error: {e}"))?;
+    let text = youtube::read_text_capped(resp, 1024 * 1024).await?;
+    let val: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("JSON error: {e}"))?;
     let tag = val
         .get("tag_name")
         .and_then(serde_json::Value::as_str)
@@ -3238,5 +3642,19 @@ async fn check_latest_release(client: &reqwest::Client) -> Result<(String, Strin
         .filter(|u| is_allowed_external_url(u))
         .unwrap_or(RELEASES_URL)
         .to_string();
-    Ok((tag, html_url))
+    let notes = val
+        .get("body")
+        .and_then(serde_json::Value::as_str)
+        .map(|b| {
+            let trimmed = b.trim();
+            if trimmed.chars().count() > 800 {
+                let mut s: String = trimmed.chars().take(799).collect();
+                s.push('…');
+                s
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .filter(|s| !s.is_empty());
+    Ok((tag, html_url, notes))
 }

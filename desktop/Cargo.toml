@@ -8,7 +8,7 @@ description = "Lightweight native desktop music player by MuaraAI"
 [dependencies]
 iced = { version = "0.14", features = ["tokio", "image", "svg"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "gzip", "brotli"] }
 futures-util = "0.3"
 rodio = { version = "0.23", features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3", "symphonia-flac", "symphonia-vorbis", "symphonia-wav"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -30,6 +30,7 @@ regex = "1"
 urlencoding = "2"
 
 [profile.release]
-lto = "thin"
+lto = true
+panic = "abort"
 strip = true
 codegen-units = 1

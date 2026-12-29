@@ -17,6 +17,7 @@ pub struct AudioSnapshot {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub ended_seq: u64,
+    pub error_seq: u64,
     pub error: Option<String>,
 }
 
@@ -57,6 +58,7 @@ impl AudioEngine {
                 if stream_handle.is_none() {
                     if let Ok(mut s) = snap_bg.lock() {
                         s.error = Some("No audio output device found".to_string());
+                        s.error_seq = s.error_seq.wrapping_add(1);
                     }
                 }
                 let mut player: Option<Player> = stream_handle
@@ -70,7 +72,13 @@ impl AudioEngine {
                 let mut paused = false;
 
                 loop {
-                    match rx.recv_timeout(Duration::from_millis(120)) {
+                    let cmd = if has_active_track && !paused {
+                        rx.recv_timeout(Duration::from_millis(120))
+                    } else {
+                        rx.recv()
+                            .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                    };
+                    match cmd {
                         Ok(AudioCmd::PlayFile { path, start_ms, speed }) => {
                             let speed = speed.clamp(0.5, 2.5);
                             if stream_handle.is_none() {
@@ -82,8 +90,14 @@ impl AudioEngine {
                                     });
                             }
                             let Some(handle) = stream_handle.as_ref() else {
+                                has_active_track = false;
+                                paused = false;
+                                if let Some(old) = player.take() {
+                                    old.stop();
+                                }
                                 if let Ok(mut s) = snap_bg.lock() {
                                     s.error = Some("No audio output device available".to_string());
+                                    s.error_seq = s.error_seq.wrapping_add(1);
                                     s.is_playing = false;
                                 }
                                 continue;
@@ -116,9 +130,16 @@ impl AudioEngine {
                                     }
                                 }
                                 None => {
+                                    has_active_track = false;
+                                    paused = false;
+                                    if let Some(old) = player.take() {
+                                        old.stop();
+                                    }
                                     if let Ok(mut s) = snap_bg.lock() {
                                         s.is_playing = false;
+                                        s.position_ms = 0;
                                         s.error = Some("Unsupported or unreadable audio file".to_string());
+                                        s.error_seq = s.error_seq.wrapping_add(1);
                                     }
                                 }
                             }

@@ -4,6 +4,22 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::{Rgba, RgbaImage};
 use qrcode::{Color as QrColor, QrCode};
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+fn bold_font() -> &'static FontRef<'static> {
+    static F: OnceLock<FontRef<'static>> = OnceLock::new();
+    F.get_or_init(|| FontRef::try_from_slice(FONT_DISPLAY_BOLD).expect("bold font"))
+}
+
+fn body_font() -> &'static FontRef<'static> {
+    static F: OnceLock<FontRef<'static>> = OnceLock::new();
+    F.get_or_init(|| FontRef::try_from_slice(FONT_BODY).expect("body font"))
+}
+
+fn mono_font() -> &'static FontRef<'static> {
+    static F: OnceLock<FontRef<'static>> = OnceLock::new();
+    F.get_or_init(|| FontRef::try_from_slice(FONT_MONO).expect("mono font"))
+}
 
 const BG: [u8; 4] = [0x0F, 0x11, 0x15, 0xFF];
 const SURFACE: [u8; 4] = [0x17, 0x1A, 0x20, 0xFF];
@@ -108,27 +124,27 @@ pub fn render_wrapped_png(
     let mut img = RgbaImage::from_pixel(w, h, Rgba(BG));
     draw_backdrop(&mut img, opts.backdrop);
 
-    let bold = FontRef::try_from_slice(FONT_DISPLAY_BOLD).expect("bold font");
-    let body = FontRef::try_from_slice(FONT_BODY).expect("body font");
-    let mono = FontRef::try_from_slice(FONT_MONO).expect("mono font");
+    let bold = bold_font();
+    let body = body_font();
+    let mono = mono_font();
 
     let pad = 76i32;
     draw_sonora_mark(&mut img, pad as u32, pad as u32, 68);
-    draw_text(&mut img, &bold, 44.0, "sonora", pad + 88, pad + 50, TEXT);
+    draw_text(&mut img, bold, 44.0, "sonora", pad + 88, pad + 50, TEXT);
     let period_line = if opts.date_range.is_empty() {
         period_label.to_ascii_uppercase()
     } else {
         format!("{} · {}", period_label.to_ascii_uppercase(), opts.date_range)
     };
-    draw_text(&mut img, &mono, 22.0, &period_line, pad, pad + 128, ACCENT);
+    draw_text(&mut img, mono, 22.0, &period_line, pad, pad + 128, ACCENT);
 
     let hero = format_duration_human(total_ms);
-    draw_text(&mut img, &mono, 96.0, &hero, pad, pad + 230, TEXT);
+    draw_text(&mut img, mono, 96.0, &hero, pad, pad + 230, TEXT);
     let subtitle = match opts.show_data_usage_mb {
         Some(mb) => format!("Active listening · {streak_days}-day streak · {mb:.1} MB"),
         None => format!("Active listening · {streak_days}-day streak"),
     };
-    draw_text(&mut img, &body, 26.0, &subtitle, pad, pad + 278, MUTED);
+    draw_text(&mut img, body, 26.0, &subtitle, pad, pad + 278, MUTED);
 
     // YouTube vs Local split bar
     let bar_y = (pad + 306) as u32;
@@ -145,7 +161,7 @@ pub fn render_wrapped_png(
         format_duration_human(opts.yt_ms),
         format_duration_human(opts.local_ms)
     );
-    draw_text(&mut img, &mono, 20.0, &split_legend, pad, bar_y as i32 + 40, MUTED);
+    draw_text(&mut img, mono, 20.0, &split_legend, pad, bar_y as i32 + 40, MUTED);
 
     let list_top = pad + 382;
     let row_h = if h >= 1900 {
@@ -169,7 +185,7 @@ pub fn render_wrapped_png(
         );
         draw_text(
             &mut img,
-            &mono,
+            mono,
             28.0,
             &format!("{:02}", idx + 1),
             pad + 26,
@@ -177,11 +193,11 @@ pub fn render_wrapped_png(
             ACCENT,
         );
         let right_label = format!("{}x · {}", item.play_count, format_duration_ms(item.total_ms));
-        let right_w = measure_text(&mono, 22.0, &right_label);
+        let right_w = measure_text(mono, 22.0, &right_label);
         let right_x = w as i32 - pad - 26 - right_w.ceil() as i32;
         draw_text(
             &mut img,
-            &mono,
+            mono,
             22.0,
             &right_label,
             right_x,
@@ -191,7 +207,7 @@ pub fn render_wrapped_png(
         let max_title = if right_x - (pad + 96) < 420 { 20 } else { 28 };
         draw_text(
             &mut img,
-            &bold,
+            bold,
             28.0,
             &clip(&item.title, max_title),
             pad + 92,
@@ -200,7 +216,7 @@ pub fn render_wrapped_png(
         );
         draw_text(
             &mut img,
-            &body,
+            body,
             21.0,
             &clip(&item.artist, max_title + 4),
             pad + 92,
@@ -210,7 +226,7 @@ pub fn render_wrapped_png(
     }
 
     let foot_user = if opts.show_user_id { user_id } else { "" };
-    draw_footer(&mut img, &mono, w, h, pad, foot_user, &opts.timezone_label);
+    draw_footer(&mut img, mono, w, h, pad, foot_user, &opts.timezone_label);
     img
 }
 
@@ -219,20 +235,20 @@ pub fn render_lyric_png(quote: &str, title: &str, artist: &str, user_id: &str) -
     let mut img = RgbaImage::from_pixel(w, h, Rgba(BG));
     draw_acoustic_rings(&mut img);
 
-    let bold = FontRef::try_from_slice(FONT_DISPLAY_BOLD).expect("bold font");
-    let body = FontRef::try_from_slice(FONT_BODY).expect("body font");
-    let mono = FontRef::try_from_slice(FONT_MONO).expect("mono font");
+    let bold = bold_font();
+    let body = body_font();
+    let mono = mono_font();
 
     let pad = 80i32;
     draw_sonora_mark(&mut img, pad as u32, pad as u32, 64);
-    draw_text(&mut img, &bold, 40.0, "sonora", pad + 82, pad + 46, TEXT);
+    draw_text(&mut img, bold, 40.0, "sonora", pad + 82, pad + 46, TEXT);
 
-    draw_text(&mut img, &bold, 120.0, "“", pad - 6, 360, ACCENT);
+    draw_text(&mut img, bold, 120.0, "“", pad - 6, 360, ACCENT);
     let wrapped = wrap_text(quote.trim(), 22);
     for (i, line) in wrapped.iter().take(7).enumerate() {
         draw_text(
             &mut img,
-            &bold,
+            bold,
             54.0,
             line,
             pad,
@@ -242,10 +258,10 @@ pub fn render_lyric_png(quote: &str, title: &str, artist: &str, user_id: &str) -
     }
 
     draw_rounded_rect(&mut img, pad as u32, 960, (w as i32 - pad * 2) as u32, 2, 1, ACCENT);
-    draw_text(&mut img, &bold, 34.0, &clip(title, 32), pad, 1020, TEXT);
-    draw_text(&mut img, &body, 28.0, &clip(artist, 36), pad, 1066, MUTED);
+    draw_text(&mut img, bold, 34.0, &clip(title, 32), pad, 1020, TEXT);
+    draw_text(&mut img, body, 28.0, &clip(artist, 36), pad, 1066, MUTED);
 
-    draw_footer(&mut img, &mono, w, h, pad, user_id, "Local");
+    draw_footer(&mut img, mono, w, h, pad, user_id, "Local");
     img
 }
 
@@ -266,7 +282,7 @@ pub fn save_card_png(img: &RgbaImage, prefix: &str) -> Result<PathBuf, String> {
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(std::env::temp_dir))
         .join("Sonora");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Dir error: {e}"))?;
-    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S_%3f");
     let dest = dir.join(format!("sonora_{prefix}_{ts}.png"));
     img.save(&dest).map_err(|e| format!("Save PNG error: {e}"))?;
     Ok(dest)
@@ -344,13 +360,19 @@ fn draw_acoustic_rings(img: &mut RgbaImage) {
     let (w, h) = img.dimensions();
     let cx = (w as f32) * 0.85;
     let cy = (h as f32) * 0.14;
-    for r in [160.0f32, 260.0, 360.0, 480.0, 620.0] {
-        for y in 0..h {
-            for x in 0..w {
-                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
-                if (d - r).abs() < 1.2 {
-                    blend_pixel(img, x, y, [0x2D, 0xC4, 0x9A, 22]);
-                }
+    // Compare squared distance bands per ring without sqrt() or double-blending pixels.
+    let bands: Vec<(f32, f32)> = [160.0f32, 260.0, 360.0, 480.0, 620.0]
+        .into_iter()
+        .map(|r| ((r - 1.1).powi(2), (r + 1.1).powi(2)))
+        .collect();
+    for y in 0..h {
+        let dy = y as f32 - cy;
+        let dy2 = dy * dy;
+        for x in 0..w {
+            let dx = x as f32 - cx;
+            let d2 = dx * dx + dy2;
+            if bands.iter().any(|&(lo, hi)| d2 >= lo && d2 <= hi) {
+                blend_pixel(img, x, y, [0x2D, 0xC4, 0x9A, 22]);
             }
         }
     }
@@ -415,14 +437,14 @@ fn draw_rounded_rect(img: &mut RgbaImage, x0: u32, y0: u32, w: u32, h: u32, r: u
                 let cx = if x < x0 + r {
                     Some(x0 + r)
                 } else if x >= x0 + w.saturating_sub(r) {
-                    Some(x0 + w.saturating_sub(r) - 1)
+                    Some((x0 + w.saturating_sub(r)).saturating_sub(1))
                 } else {
                     None
                 };
                 let cy = if y < y0 + r {
                     Some(y0 + r)
                 } else if y >= y0 + h.saturating_sub(r) {
-                    Some(y0 + h.saturating_sub(r) - 1)
+                    Some((y0 + h.saturating_sub(r)).saturating_sub(1))
                 } else {
                     None
                 };

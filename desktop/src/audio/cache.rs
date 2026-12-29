@@ -6,9 +6,21 @@ use tokio::io::AsyncWriteExt;
 
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARTWORKS_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ARTWORK_DIM: u32 = 320;
+const MAX_DECODE_DIM: u32 = 4096;
 const MAX_PLAYLIST_BYTES: usize = 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES: u64 = 120 * 1024 * 1024;
+
+static IMAGE_EVICT_COUNTER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+static PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn unique_part_path(dir: &Path, key: &str, suffix: &str) -> PathBuf {
+    let seq = PART_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    dir.join(format!("{key}.{}.{seq}.{suffix}", std::process::id()))
+}
 
 pub fn cache_root() -> PathBuf {
     dirs::cache_dir()
@@ -57,6 +69,16 @@ pub fn image_cache_dir() -> PathBuf {
     cache_root().join("image_cache")
 }
 
+pub fn artworks_cache_dir() -> PathBuf {
+    cache_root().join("artworks")
+}
+
+pub fn touch_mtime(path: &Path) {
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
 pub fn is_managed_artwork_file(url: &str) -> bool {
     let Some(raw_path) = url.strip_prefix("file://") else {
         return false;
@@ -64,7 +86,7 @@ pub fn is_managed_artwork_file(url: &str) -> bool {
     let Ok(canon) = Path::new(raw_path).canonicalize() else {
         return false;
     };
-    let artworks_dir = cache_root().join("artworks").canonicalize().ok();
+    let artworks_dir = artworks_cache_dir().canonicalize().ok();
     let images_dir = dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("sonora")
@@ -105,11 +127,22 @@ pub fn cleanup_stale_part_files() {
 pub fn clear_stream_cache() {
     let _ = std::fs::remove_dir_all(stream_cache_dir());
     let _ = std::fs::remove_dir_all(image_cache_dir());
+    let _ = std::fs::remove_dir_all(artworks_cache_dir());
+}
+
+pub fn enforce_artworks_cache_cap() {
+    evict_lru_if_needed(&artworks_cache_dir(), MAX_ARTWORKS_CACHE_BYTES);
 }
 
 fn cache_key(raw: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = Sha256::digest(raw.as_bytes());
-    digest.iter().take(12).map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(24);
+    for &b in digest.iter().take(12) {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
 }
 
 pub async fn download_stream_cached(
@@ -132,19 +165,21 @@ pub async fn download_stream_cached(
     if final_path.exists() {
         let len = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
         if len > 16 * 1024 {
+            touch_mtime(&final_path);
             return Ok(final_path);
         }
     }
 
-    let part_path = dir.join(format!("{}.part", cache_key(cache_id)));
+    let key = cache_key(cache_id);
+    let part_path = unique_part_path(&dir, &key, "part");
     let _ = tokio::fs::remove_file(&part_path).await;
     let mut file = tokio::fs::File::create(&part_path)
         .await
         .map_err(|e| format!("Write error: {e}"))?;
 
-    // Download in 512 KiB HTTP byte-range chunks (matches ExoPlayer/browser behavior
-    // and avoids single-GET timeouts or mid-body drops).
-    const CHUNK_BYTES: u64 = 512 * 1024;
+    // Download in 1 MiB HTTP byte-range chunks (matches ExoPlayer/browser behavior
+    // with half the serial RTT overhead of 512 KiB chunks).
+    const CHUNK_BYTES: u64 = 1024 * 1024;
     let mut offset: u64 = 0;
     let mut total_expected: Option<u64> = None;
 
@@ -196,6 +231,11 @@ pub async fn download_stream_cached(
         };
 
         let status = resp.status().as_u16();
+        if offset > 0 && status == 200 {
+            drop(file);
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err("Server ignored HTTP Range header".to_string());
+        }
         if total_expected.is_none() {
             if let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok()) {
                 if let Some((_, tot_str)) = cr.rsplit_once('/') {
@@ -334,6 +374,7 @@ pub async fn download_hls_cached(
     if final_path.exists() {
         let len = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
         if len > 16 * 1024 {
+            touch_mtime(&final_path);
             return Ok(final_path);
         }
     }
@@ -347,6 +388,9 @@ pub async fn download_hls_cached(
         .send()
         .await
         .map_err(|e| format!("HLS network error: {e}"))?;
+    if !master_resp.status().is_success() {
+        return Err(format!("HLS manifest HTTP {}", master_resp.status().as_u16()));
+    }
     let master = read_text_capped(master_resp, MAX_PLAYLIST_BYTES).await?;
 
     let media_text = if let Some(media_url) = pick_m3u8_media_playlist(&master) {
@@ -356,6 +400,9 @@ pub async fn download_hls_cached(
             .send()
             .await
             .map_err(|e| format!("HLS playlist error: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("HLS playlist HTTP {}", resp.status().as_u16()));
+        }
         read_text_capped(resp, MAX_PLAYLIST_BYTES).await?
     } else {
         master
@@ -366,7 +413,7 @@ pub async fn download_hls_cached(
         return Err("Empty HLS playlist".to_string());
     }
 
-    let part_path = dir.join(format!("{}.hls.part", cache_key(cache_id)));
+    let part_path = unique_part_path(&dir, &cache_key(cache_id), "hls.part");
     let _ = tokio::fs::remove_file(&part_path).await;
     let mut file = tokio::fs::File::create(&part_path)
         .await
@@ -465,66 +512,117 @@ async fn read_text_capped(resp: reqwest::Response, max_bytes: usize) -> Result<S
     String::from_utf8(buf).map_err(|_| "Invalid UTF-8 playlist".to_string())
 }
 
+fn decode_and_downscale_artwork(
+    bytes: &[u8],
+    crop_letterbox: bool,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIM);
+    limits.max_image_height = Some(MAX_DECODE_DIM);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    reader.limits(limits);
+    let decoded = reader.decode().ok()?;
+    let mut rgba = decoded.to_rgba8();
+    if crop_letterbox {
+        rgba = crop_letterbox_4x3_rgba(rgba);
+    }
+    let (w, h) = rgba.dimensions();
+    if w > MAX_ARTWORK_DIM || h > MAX_ARTWORK_DIM {
+        let scale = (MAX_ARTWORK_DIM as f32 / w.max(h) as f32).min(1.0);
+        let nw = (w as f32 * scale).round().max(1.0) as u32;
+        let nh = (h as f32 * scale).round().max(1.0) as u32;
+        rgba = image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::Triangle);
+    }
+    let (out_w, out_h) = rgba.dimensions();
+    Some((out_w, out_h, rgba.into_raw()))
+}
+
 /// Fetches a cover image (restricted strictly to Sonora managed `file://` dirs
 /// or allowlisted HTTPS YouTube/Google image hosts), crops 4:3 YouTube letterbox
-/// bars to 16:9, and returns RGBA pixels.
+/// bars to 16:9, downscales to `MAX_ARTWORK_DIM`, and returns RGBA pixels.
 pub async fn fetch_artwork_rgba(
     client: &reqwest::Client,
     url: &str,
 ) -> Option<(u32, u32, Vec<u8>)> {
     if let Some(raw_path) = url.strip_prefix("file://") {
-        if !is_managed_artwork_file(url) {
-            return None;
-        }
-        let p = Path::new(raw_path);
-        let meta = std::fs::metadata(p).ok()?;
-        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
-            return None;
-        }
-        let bytes = std::fs::read(p).ok()?;
-        let decoded = image::load_from_memory(&bytes).ok()?;
-        let rgba = decoded.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        return Some((w, h, rgba.into_raw()));
+        let url_owned = url.to_string();
+        let path_owned = raw_path.to_string();
+        return tokio::task::spawn_blocking(move || {
+            if !is_managed_artwork_file(&url_owned) {
+                return None;
+            }
+            let p = Path::new(&path_owned);
+            let meta = std::fs::metadata(p).ok()?;
+            if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
+                return None;
+            }
+            let bytes = std::fs::read(p).ok()?;
+            decode_and_downscale_artwork(&bytes, false)
+        })
+        .await
+        .ok()
+        .flatten();
     }
     if !crate::remote::youtube::is_allowed_artwork_url(url) {
         return None;
     }
-    let dir = image_cache_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let cached = dir.join(format!("{}.img", cache_key(url)));
-    let bytes = if let Ok(meta) = std::fs::metadata(&cached) {
-        if meta.is_file() && meta.len() <= MAX_IMAGE_BYTES as u64 {
-            std::fs::read(&cached).ok()?
-        } else {
+    let cached = image_cache_dir().join(format!("{}.img", cache_key(url)));
+    let url_for_read = url.to_string();
+    let cached_for_read = cached.clone();
+    let cached_pixels = tokio::task::spawn_blocking(move || {
+        let meta = std::fs::metadata(&cached_for_read).ok()?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
             return None;
         }
-    } else {
-        let resp = client.get(url).send().await.ok()?;
-        if !resp.status().is_success() {
-            return None;
-        }
-        let mut body = Vec::new();
-        let mut stream = resp.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let data = chunk.ok()?;
-            if body.len() + data.len() > MAX_IMAGE_BYTES {
-                return None;
-            }
-            body.extend_from_slice(&data);
-        }
-        let _ = std::fs::write(&cached, &body);
-        evict_lru_if_needed(&dir, MAX_IMAGE_CACHE_BYTES);
-        body
-    };
-
-    let decoded = image::load_from_memory(&bytes).ok()?;
-    let mut rgba = decoded.to_rgba8();
-    if is_letterbox_candidate_ytimg_url(url) {
-        rgba = crop_letterbox_4x3_rgba(rgba);
+        touch_mtime(&cached_for_read);
+        let bytes = std::fs::read(&cached_for_read).ok()?;
+        decode_and_downscale_artwork(&bytes, is_letterbox_candidate_ytimg_url(&url_for_read))
+    })
+    .await
+    .ok()
+    .flatten();
+    if cached_pixels.is_some() {
+        return cached_pixels;
     }
-    let (w, h) = rgba.dimensions();
-    Some((w, h, rgba.into_raw()))
+
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let mut body = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let data = chunk.ok()?;
+        if body.len() + data.len() > MAX_IMAGE_BYTES {
+            return None;
+        }
+        body.extend_from_slice(&data);
+    }
+
+    let url_owned = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        let dir = image_cache_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let tmp = unique_part_path(&dir, &cache_key(&url_owned), "img.part");
+        if std::fs::write(&tmp, &body).is_ok() {
+            let _ = std::fs::rename(&tmp, &cached);
+        }
+        if IMAGE_EVICT_COUNTER
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            % 8
+            == 0
+        {
+            evict_lru_if_needed(&dir, MAX_IMAGE_CACHE_BYTES);
+        }
+        decode_and_downscale_artwork(&body, is_letterbox_candidate_ytimg_url(&url_owned))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[cfg(test)]
@@ -547,5 +645,15 @@ mod tests {
                 "https://rr1.googlevideo.com/seg1"
             ]
         );
+    }
+
+    #[test]
+    fn downscales_oversized_artwork_to_max_dim() {
+        let img = image::RgbaImage::from_pixel(800, 600, image::Rgba([20, 120, 200, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let (w, h, rgba) = decode_and_downscale_artwork(png.get_ref(), false).unwrap();
+        assert_eq!((w, h), (320, 240));
+        assert_eq!(rgba.len(), 320 * 240 * 4);
     }
 }

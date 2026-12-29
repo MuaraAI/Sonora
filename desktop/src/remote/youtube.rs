@@ -81,14 +81,40 @@ pub struct ExtractedStream {
 }
 
 static VISITOR_CACHE: OnceLock<Mutex<Option<(String, Instant)>>> = OnceLock::new();
+static VISITOR_FETCH_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 pub fn build_http_client() -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 3 {
+            return attempt.error("too many redirects");
+        }
+        let url_str = attempt.url().as_str();
+        if is_allowed_stream_url(url_str) || is_allowed_artwork_url(url_str) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(12))
         .read_timeout(Duration::from_secs(25))
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(policy)
         .build()
         .expect("build reqwest client with strict redirect policy")
+}
+
+pub async fn read_text_capped(resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    use futures_util::StreamExt;
+    let mut buf = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let data = chunk.map_err(|e| format!("Read error: {e}"))?;
+        if buf.len() + data.len() > max_bytes {
+            return Err("Response exceeds size limit".to_string());
+        }
+        buf.extend_from_slice(&data);
+    }
+    String::from_utf8(buf).map_err(|_| "Invalid UTF-8 response".to_string())
 }
 
 pub fn is_allowed_artwork_url(raw: &str) -> bool {
@@ -293,6 +319,7 @@ fn parse_related_json(response_text: &str, seed_id: &str, limit: usize) -> Vec<T
         if results.len() >= limit {
             break;
         }
+        let block = &block[..floor_utf8(block, 4000)];
         let Some(vid_cap) = id_re.captures(block) else {
             continue;
         };
@@ -306,9 +333,9 @@ fn parse_related_json(response_text: &str, seed_id: &str, limit: usize) -> Vec<T
         let author = author_re
             .captures(block)
             .map(|c| {
-                unescape_basic(&c[1])
-                    .strip_suffix(" - Topic")
-                    .unwrap_or(&unescape_basic(&c[1]))
+                let raw = unescape_basic(&c[1]);
+                raw.strip_suffix(" - Topic")
+                    .unwrap_or(&raw)
                     .trim()
                     .to_string()
             })
@@ -409,7 +436,7 @@ pub async fn extract_audio_excluding(
             .send()
             .await
         {
-            if let Ok(html) = resp.text().await {
+            if let Ok(html) = read_text_capped(resp, 4 * 1024 * 1024).await {
                 capture_visitor_data(&html);
                 if let Some(player_json) = extract_watch_player_json(&html) {
                     if let Ok(stream) =
@@ -429,19 +456,49 @@ async fn ensure_visitor_data(client: &reqwest::Client) -> String {
     let cache = VISITOR_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((vd, at)) = guard.as_ref() {
-            if at.elapsed() < Duration::from_secs(600) {
+            let ttl = if vd.is_empty() { 60 } else { 600 };
+            if at.elapsed() < Duration::from_secs(ttl) {
                 return vd.clone();
             }
         }
     }
+    let _flight = VISITOR_FETCH_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    if let Ok(guard) = cache.lock() {
+        if let Some((vd, at)) = guard.as_ref() {
+            let ttl = if vd.is_empty() { 60 } else { 600 };
+            if at.elapsed() < Duration::from_secs(ttl) {
+                return vd.clone();
+            }
+        }
+    }
+    let mut captured = false;
     if let Ok(resp) = client
         .get("https://www.youtube.com/results?search_query=music")
         .header("User-Agent", WEB_USER_AGENT)
         .send()
         .await
     {
-        if let Ok(html) = resp.text().await {
+        if let Ok(html) = read_text_capped(resp, 4 * 1024 * 1024).await {
+            let before = cache
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|(v, _)| v.clone()))
+                .unwrap_or_default();
             capture_visitor_data(&html);
+            let after = cache
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|(v, _)| v.clone()))
+                .unwrap_or_default();
+            captured = !after.is_empty() && after != before || !after.is_empty();
+        }
+    }
+    if !captured {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((String::new(), Instant::now()));
         }
     }
     cache
@@ -485,7 +542,7 @@ pub(crate) async fn post_web_remix(
     if !resp.status().is_success() {
         return Err(format!("WEB_REMIX HTTP {}", resp.status().as_u16()));
     }
-    resp.text().await.map_err(|e| format!("Read error: {e}"))
+    read_text_capped(resp, 4 * 1024 * 1024).await
 }
 
 async fn fetch_innertube_stream(
@@ -546,7 +603,7 @@ async fn fetch_innertube_stream(
     if !resp.status().is_success() {
         return Err(format!("InnerTube HTTP {}", resp.status().as_u16()));
     }
-    let text = resp.text().await.map_err(|e| format!("Read error: {e}"))?;
+    let text = read_text_capped(resp, 4 * 1024 * 1024).await?;
     parse_player_json(&text, quality, spec.user_agent, spec.name)
 }
 
@@ -725,6 +782,7 @@ fn parse_search_html(html: &str, limit: usize) -> Vec<Track> {
         if results.len() >= limit || block.len() < 11 {
             break;
         }
+        let block = &block[..floor_utf8(block, 4000)];
         let Some(vid) = block.get(..11) else {
             continue;
         };

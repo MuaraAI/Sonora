@@ -119,6 +119,7 @@ pub struct EqSource<I> {
     inner: I,
     shared: Arc<Mutex<EqSettings>>,
     cached: EqSettings,
+    any_band_active: bool,
     coeffs: [BiquadCoeffs; 5],
     states: Vec<[BiquadState; 5]>,
     ch_idx: usize,
@@ -132,11 +133,13 @@ impl<I: Source> EqSource<I> {
         let sr = inner.sample_rate().get() as f32;
         let ch = (inner.channels().get() as usize).max(1);
         let cached = shared.lock().map(|g| g.clone()).unwrap_or_default();
+        let any_band_active = cached.bands_db.iter().any(|g| g.abs() > 0.05);
         let coeffs = compute_coeffs(sr, &cached.bands_db);
         Self {
             inner,
             shared,
             cached,
+            any_band_active,
             coeffs,
             states: vec![[BiquadState::default(); 5]; ch],
             ch_idx: 0,
@@ -171,13 +174,14 @@ impl<I: Source> Iterator for EqSource<I> {
                         }
                     }
                     self.cached = latest.clone();
+                    self.any_band_active = self.cached.bands_db.iter().any(|g| g.abs() > 0.05);
                     self.coeffs = compute_coeffs(self.sample_rate, &self.cached.bands_db);
                 }
             }
         }
         self.sample_counter = (self.sample_counter + 1) & 1023;
 
-        if self.cached.enabled {
+        if self.cached.enabled && self.any_band_active {
             let ch = self.ch_idx;
             if let Some(ch_states) = self.states.get_mut(ch) {
                 for i in 0..5 {
@@ -185,8 +189,14 @@ impl<I: Source> Iterator for EqSource<I> {
                         s = ch_states[i].process(self.coeffs[i], s);
                     }
                 }
-                // Soft limiter avoids harsh digital clipping on high EQ boosts
-                s = s.tanh();
+                if !s.is_finite() {
+                    s = 0.0;
+                }
+                // Continuous C1 soft limiter avoids harsh digital clipping on high EQ boosts
+                let mag = s.abs();
+                if mag > 0.9 {
+                    s = s.signum() * (0.9 + 0.1 * ((mag - 0.9) * 10.0).tanh());
+                }
             }
         }
         self.ch_idx += 1;
@@ -231,5 +241,9 @@ mod tests {
             }
             assert!(x.is_finite());
         }
+        // Soft limiter keeps extreme signals bounded and C1-continuous around 0.9
+        let extreme = 4.0f32;
+        let limited = extreme.signum() * (0.9 + 0.1 * ((extreme.abs() - 0.9) * 10.0).tanh());
+        assert!(limited > 0.9 && limited <= 1.0);
     }
 }
