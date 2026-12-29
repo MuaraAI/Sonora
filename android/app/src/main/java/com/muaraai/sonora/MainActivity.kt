@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -43,11 +42,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -79,6 +83,7 @@ import com.muaraai.sonora.playback.EqSettings
 import com.muaraai.sonora.ui.components.LocalActiveDownloads
 import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
+import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraTab
 import com.muaraai.sonora.ui.components.TrackActionSheet
 import com.muaraai.sonora.ui.home.ArtistDetailScreen
@@ -169,6 +174,8 @@ private fun SonoraRoot(
     var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var lastUpdateCheckAtMs by remember { mutableLongStateOf(0L) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var pendingBackupPassphrase by remember { mutableStateOf("") }
     var pendingGallerySave by remember { mutableStateOf<Pair<Bitmap, ShareCardFormat>?>(null) }
@@ -442,11 +449,49 @@ private fun SonoraRoot(
         }
         popularTracks = SmartDiscovery.filterSingleTracks(discovered).take(12)
         isLoadingPopular = false
-        UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
-            if (update != null && update.versionTag != loadedPrefs.dismissedUpdateTag) {
-                availableUpdate = update
+    }
+
+    // Check for app updates independently so slow local scans or discovery calls never block it.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val triggerAutoUpdateCheck: () -> Unit = {
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastUpdateCheckAtMs
+        if (!isCheckingUpdate &&
+            !isDownloadingUpdate &&
+            availableUpdate == null &&
+            !prefs.offlineMode &&
+            (lastUpdateCheckAtMs == 0L || elapsed >= 15L * 60L * 1000L)
+        ) {
+            isCheckingUpdate = true
+            lastUpdateCheckAtMs = now
+            scope.launch {
+                try {
+                    val latestPrefs = container.userPreferences.prefsFlow.first()
+                    if (!latestPrefs.offlineMode) {
+                        UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME).onSuccess { update ->
+                            if (update != null && update.versionTag != latestPrefs.dismissedUpdateTag) {
+                                availableUpdate = update
+                            }
+                        }
+                    }
+                } finally {
+                    isCheckingUpdate = false
+                }
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        delay(350L)
+        triggerAutoUpdateCheck()
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                triggerAutoUpdateCheck()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(playbackState.errorMessage) {
@@ -904,8 +949,10 @@ private fun SonoraRoot(
                                             snackbarHostState.showSnackbar("You are on the latest version (${BuildConfig.VERSION_NAME})")
                                         }
                                     }
-                                    .onFailure {
-                                        snackbarHostState.showSnackbar("Could not check for updates")
+                                    .onFailure { err ->
+                                        val msg = err.message?.takeIf { it.isNotBlank() }
+                                            ?: "Could not check for updates"
+                                        snackbarHostState.showSnackbar(msg)
                                     }
                             }
                         },
@@ -1433,23 +1480,11 @@ private fun SonoraRoot(
 
     val pendingUpdate = availableUpdate
     if (showWhatsNewDialog && pendingUpdate == null) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.whatsNewTitle(BuildConfig.VERSION_NAME),
             onDismissRequest = {
                 showWhatsNewDialog = false
                 scope.launch { container.userPreferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
-            },
-            containerColor = palette.surface,
-            title = {
-                Text(
-                    text = strings.whatsNewTitle(BuildConfig.VERSION_NAME),
-                    color = palette.text
-                )
-            },
-            text = {
-                Text(
-                    text = strings.whatsNewNotes,
-                    color = palette.muted
-                )
             },
             confirmButton = {
                 TextButton(
@@ -1485,39 +1520,18 @@ private fun SonoraRoot(
                     Text("Changelog", color = palette.muted)
                 }
             }
-        )
+        ) {
+            Text(
+                text = strings.whatsNewNotes,
+                color = palette.muted
+            )
+        }
     }
 
     if (pendingUpdate != null) {
-        AlertDialog(
+        SonoraDialog(
+            title = strings.updateAvailable(pendingUpdate.versionTag),
             onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
-            containerColor = palette.surface,
-            title = {
-                Text(
-                    text = strings.updateAvailable(pendingUpdate.versionTag),
-                    color = palette.text
-                )
-            },
-            text = {
-                if (isDownloadingUpdate) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Downloading update APK from GitHub Releases...",
-                            color = palette.muted
-                        )
-                        LinearProgressIndicator(
-                            color = palette.accent,
-                            trackColor = palette.surfaceAlt,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                } else {
-                    Text(
-                        text = pendingUpdate.releaseNotes.take(400),
-                        color = palette.muted
-                    )
-                }
-            },
             confirmButton = {
                 TextButton(
                     enabled = !isDownloadingUpdate,
@@ -1525,14 +1539,18 @@ private fun SonoraRoot(
                         isDownloadingUpdate = true
                         scope.launch {
                             UpdateChecker.downloadAndLaunchInstaller(context, pendingUpdate)
-                                .onFailure { snackbarHostState.showSnackbar("Update download failed") }
+                                .onFailure { err ->
+                                    val msg = err.message?.takeIf { it.isNotBlank() }
+                                        ?: "Update download failed"
+                                    snackbarHostState.showSnackbar(msg)
+                                }
                             isDownloadingUpdate = false
                             availableUpdate = null
                         }
                     }
                 ) {
                     Text(
-                        text = if (isDownloadingUpdate) "Downloading..." else strings.update,
+                        text = if (isDownloadingUpdate) strings.downloading + "..." else strings.update,
                         color = palette.accent
                     )
                 }
@@ -1548,7 +1566,26 @@ private fun SonoraRoot(
                     Text(strings.later, color = palette.muted)
                 }
             }
-        )
+        ) {
+            if (isDownloadingUpdate) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Downloading update APK from GitHub Releases...",
+                        color = palette.muted
+                    )
+                    LinearProgressIndicator(
+                        color = palette.accent,
+                        trackColor = palette.surfaceAlt,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Text(
+                    text = pendingUpdate.releaseNotes.take(400),
+                    color = palette.muted
+                )
+            }
+        }
     }
     }
 }
