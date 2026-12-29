@@ -2,6 +2,8 @@ package com.muaraai.sonora.domain.repository
 
 import com.muaraai.sonora.data.db.CachedLyricsEntity
 import com.muaraai.sonora.data.db.LyricsDao
+import com.muaraai.sonora.data.db.TrackSource
+import com.muaraai.sonora.data.remote.YouTubeClient
 import com.muaraai.sonora.domain.LrcParser
 import com.muaraai.sonora.domain.LyricLine
 import com.muaraai.sonora.domain.model.Track
@@ -83,7 +85,22 @@ class LyricsRepository(
             coroutineContext.ensureActive()
             val exact = fetchExact(cleanTitle, cleanArtist, track.durationMs)
             coroutineContext.ensureActive()
-            val result = exact ?: fetchSearchFallback("$cleanTitle $cleanArtist".trim())
+            val fromLrclib = exact ?: fetchSearchFallback("$cleanTitle $cleanArtist".trim())
+            coroutineContext.ensureActive()
+            val result = fromLrclib ?: if (track.source == TrackSource.YOUTUBE) {
+                YouTubeClient.fetchOfficialLyrics(track.id.removePrefix("yt:"))
+                    ?.let { LrcParser.parse(it) }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let {
+                        LyricsResult(
+                            source = "YouTube Music · Plain",
+                            lines = it,
+                            isSynced = false
+                        )
+                    }
+            } else {
+                null
+            }
             if (result != null) {
                 cache[track.id] = result
                 lyricsDao?.let { dao ->

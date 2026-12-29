@@ -309,6 +309,61 @@ object YouTubeClient {
         }.getOrDefault(emptyList())
     }
 
+    suspend fun fetchOfficialLyrics(videoIdOrUrl: String): String? = withContext(Dispatchers.IO) {
+        val videoId = extractVideoId(videoIdOrUrl) ?: return@withContext null
+        coroutineContext.ensureActive()
+        runCatching {
+            val nextBody = buildJsonObject {
+                put("videoId", videoId)
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", YTM_CLIENT_VERSION)
+                        put("hl", currentLocaleHl())
+                        put("gl", currentLocaleGl())
+                    }
+                }
+            }.toString()
+            val nextResp = postWebRemix("https://music.youtube.com/youtubei/v1/next?prettyPrint=false", nextBody)
+            val browseId = parseOfficialLyricsBrowseId(nextResp) ?: return@runCatching null
+            coroutineContext.ensureActive()
+            val browseBody = buildJsonObject {
+                put("browseId", browseId)
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", YTM_CLIENT_VERSION)
+                        put("hl", currentLocaleHl())
+                        put("gl", currentLocaleGl())
+                    }
+                }
+            }.toString()
+            val browseResp = postWebRemix("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", browseBody)
+            parseOfficialLyricsJson(browseResp)
+        }.getOrNull()
+    }
+
+    internal fun parseOfficialLyricsBrowseId(nextBody: String): String? {
+        val match = Regex("\"browseId\"\\s*:\\s*\"(MPLYt_[A-Za-z0-9_-]+)\"").find(nextBody)
+        return match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    internal fun parseOfficialLyricsJson(browseBody: String): String? {
+        if (!browseBody.contains("\"musicDescriptionShelfRenderer\":")) return null
+        return runCatching {
+            val shelf = browseBody.substringAfter("\"musicDescriptionShelfRenderer\":")
+            val match = Regex("\"description\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])+)\"")
+                .find(shelf.take(64_000))
+                ?: return@runCatching null
+            unescapeJsonBasic(match.groupValues[1]).replace("\\n", "\n").trim().takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    internal fun extractWatchPlayerResponseJson(html: String): String? {
+        val regex = Regex("ytInitialPlayerResponse\\s*=\\s*(\\{.+?\\});\\s*(?:var|let|const|</script>)", RegexOption.DOT_MATCHES_ALL)
+        return regex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.startsWith("{") }
+    }
+
     private fun searchMusicWebRemix(query: String, limit: Int): List<YouTubeSearchItem> {
         val body = buildJsonObject {
             put("query", query)
@@ -552,6 +607,30 @@ object YouTubeClient {
                     lastError = err
                 }
             }
+            // Tier 5 fallback: parse ytInitialPlayerResponse from the watch HTML page.
+            if (!hitRateLimitOrBlock) {
+                coroutineContext.ensureActive()
+                runCatching {
+                    val html = fetchSearchHtml("https://www.youtube.com/watch?v=$videoId")
+                    captureVisitorData(html)
+                    val playerJson = extractWatchPlayerResponseJson(html)
+                        ?: error("Missing ytInitialPlayerResponse")
+                    val audio = parsePlayerResponseToAudio(
+                        responseText = playerJson,
+                        videoId = videoId,
+                        quality = quality,
+                        userAgent = WEB_USER_AGENT,
+                        clientLabel = "WATCH_HTML"
+                    )
+                    if (lastClientByVideoId.size > 64) lastClientByVideoId.clear()
+                    lastClientByVideoId[videoId] = "WATCH_HTML"
+                    return@withContext Result.success(audio)
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    runCatching { Log.w(TAG, "WATCH_HTML fallback failed for $videoId: ${err.message}") }
+                    lastError = lastError ?: err
+                }
+            }
             if (hitRateLimitOrBlock) {
                 val nextCount = (extractionCooldownCount + 1).coerceAtMost(2)
                 extractionCooldownCount = nextCount
@@ -686,6 +765,22 @@ object YouTubeClient {
             conn.disconnect()
         }
 
+        return parsePlayerResponseToAudio(
+            responseText = responseText,
+            videoId = videoId,
+            quality = quality,
+            userAgent = spec.userAgent,
+            clientLabel = spec.name
+        )
+    }
+
+    private fun parsePlayerResponseToAudio(
+        responseText: String,
+        videoId: String,
+        quality: AudioQuality,
+        userAgent: String,
+        clientLabel: String
+    ): ExtractedAudio {
         val root = json.parseToJsonElement(responseText).jsonObject
         val playability = root["playabilityStatus"]?.jsonObject
         val status = playability?.get("status")?.jsonPrimitive?.content.orEmpty()
@@ -755,7 +850,7 @@ object YouTubeClient {
         val bitrate = chosen["averageBitrate"]?.jsonPrimitive?.longOrNull
             ?: chosen["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L
         val formatId = chosen["itag"]?.jsonPrimitive?.content.orEmpty()
-        runCatching { Log.i(TAG, "Stream OK via ${spec.name} for $videoId (itag=$formatId)") }
+        runCatching { Log.i(TAG, "Stream OK via $clientLabel for $videoId (itag=$formatId)") }
 
         return ExtractedAudio(
             ok = true,
@@ -769,7 +864,7 @@ object YouTubeClient {
             mimeType = cleanMime,
             ext = ext,
             bitrate = bitrate,
-            headers = mapOf("User-Agent" to spec.userAgent)
+            headers = mapOf("User-Agent" to userAgent)
         )
     }
 
