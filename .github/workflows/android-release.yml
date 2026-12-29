@@ -19,12 +19,12 @@ jobs:
     name: Mediora Bridge Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: sonora
 
       - name: Checkout Mediora
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: MuaraAI/mediora
           path: temp/yt-dlp-mora/mediora
@@ -50,12 +50,12 @@ jobs:
     needs: bridge-tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: sonora
 
       - name: Checkout Mediora
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: MuaraAI/mediora
           path: temp/yt-dlp-mora/mediora
