@@ -1,6 +1,7 @@
 use rodio::Source;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -118,6 +119,8 @@ impl BiquadState {
 pub struct EqSource<I> {
     inner: I,
     shared: Arc<Mutex<EqSettings>>,
+    level_out: Arc<AtomicU32>,
+    rms_accum: f32,
     cached: EqSettings,
     any_band_active: bool,
     coeffs: [BiquadCoeffs; 5],
@@ -129,7 +132,7 @@ pub struct EqSource<I> {
 }
 
 impl<I: Source> EqSource<I> {
-    pub fn new(inner: I, shared: Arc<Mutex<EqSettings>>) -> Self {
+    pub fn new(inner: I, shared: Arc<Mutex<EqSettings>>, level_out: Arc<AtomicU32>) -> Self {
         let sr = inner.sample_rate().get() as f32;
         let ch = (inner.channels().get() as usize).max(1);
         let cached = shared.lock().map(|g| g.clone()).unwrap_or_default();
@@ -138,6 +141,8 @@ impl<I: Source> EqSource<I> {
         Self {
             inner,
             shared,
+            level_out,
+            rms_accum: 0.0,
             cached,
             any_band_active,
             coeffs,
@@ -166,6 +171,9 @@ impl<I: Source> Iterator for EqSource<I> {
     fn next(&mut self) -> Option<Self::Item> {
         let mut s = self.inner.next()?;
         if self.sample_counter == 0 {
+            let rms = (self.rms_accum / 1024.0).sqrt().clamp(0.0, 1.0);
+            self.level_out.store(rms.to_bits(), Ordering::Relaxed);
+            self.rms_accum = 0.0;
             if let Ok(latest) = self.shared.try_lock() {
                 if latest.enabled != self.cached.enabled || latest.bands_db != self.cached.bands_db {
                     if latest.enabled != self.cached.enabled {
@@ -198,6 +206,9 @@ impl<I: Source> Iterator for EqSource<I> {
                     s = s.signum() * (0.9 + 0.1 * ((mag - 0.9) * 10.0).tanh());
                 }
             }
+        }
+        if s.is_finite() {
+            self.rms_accum += s * s;
         }
         self.ch_idx += 1;
         if self.ch_idx >= self.channels {
