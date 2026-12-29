@@ -102,23 +102,6 @@ object YouTubeClient {
 
     private val PLAYER_CLIENTS = listOf(
         InnerTubeClientSpec(
-            name = "VISIONOS",
-            clientNumber = "101",
-            version = "0.1",
-            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
-        ),
-        InnerTubeClientSpec(
-            name = "ANDROID_VR",
-            clientNumber = "28",
-            version = "1.65.10",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip",
-            androidSdkVersion = 32,
-            deviceMake = "Oculus",
-            deviceModel = "Quest 3",
-            osName = "Android",
-            osVersion = "12L"
-        ),
-        InnerTubeClientSpec(
             name = "IOS",
             clientNumber = "5",
             version = "20.10.4",
@@ -136,6 +119,23 @@ object YouTubeClient {
             androidSdkVersion = 34,
             osName = "Android",
             osVersion = "14"
+        ),
+        InnerTubeClientSpec(
+            name = "ANDROID_VR",
+            clientNumber = "28",
+            version = "1.65.10",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip",
+            androidSdkVersion = 32,
+            deviceMake = "Oculus",
+            deviceModel = "Quest 3",
+            osName = "Android",
+            osVersion = "12L"
+        ),
+        InnerTubeClientSpec(
+            name = "VISIONOS",
+            clientNumber = "101",
+            version = "0.1",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
         )
     )
 
@@ -159,7 +159,16 @@ object YouTubeClient {
 
     private val clientFailUntilMs = ConcurrentHashMap<String, Long>()
     private val clientFailCounts = ConcurrentHashMap<String, Int>()
+    private val lastClientByVideoId = ConcurrentHashMap<String, String>()
     private const val CLIENT_COOLDOWN_MS = 5 * 60 * 1000L
+
+    fun reportStreamUrlFailed(videoIdOrUrl: String): String? {
+        val videoId = extractVideoId(videoIdOrUrl) ?: return null
+        val clientName = lastClientByVideoId.remove(videoId) ?: return null
+        clientFailUntilMs[clientName] = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
+        runCatching { Log.w(TAG, "Stream URL rejected for $videoId; cooling down $clientName") }
+        return clientName
+    }
 
     private val visitorLock = Any()
     private val visitorRegex = Regex("\"visitorData\":\"([^\"]+)\"")
@@ -429,7 +438,8 @@ object YouTubeClient {
 
     suspend fun extractAudio(
         videoIdOrUrl: String,
-        quality: AudioQuality = AudioQuality.MEDIUM
+        quality: AudioQuality = AudioQuality.MEDIUM,
+        excludeClients: Set<String> = emptySet()
     ): Result<ExtractedAudio> =
         withContext(Dispatchers.IO) {
             val videoId = extractVideoId(videoIdOrUrl)
@@ -445,7 +455,9 @@ object YouTubeClient {
             }
 
             val visitorData = ensureVisitorData()
-            val orderedClients = PLAYER_CLIENTS.sortedBy { spec ->
+            val candidates = PLAYER_CLIENTS.filterNot { it.name in excludeClients }
+                .ifEmpty { PLAYER_CLIENTS }
+            val orderedClients = candidates.sortedBy { spec ->
                 val failUntil = clientFailUntilMs[spec.name] ?: 0L
                 if (failUntil > now) 1 else 0
             }
@@ -457,6 +469,8 @@ object YouTubeClient {
                     val audio = fetchInnerTubeAudio(videoId, spec, visitorData, quality)
                     clientFailCounts.remove(spec.name)
                     clientFailUntilMs.remove(spec.name)
+                    if (lastClientByVideoId.size > 64) lastClientByVideoId.clear()
+                    lastClientByVideoId[videoId] = spec.name
                     extractionCooldownCount = 0
                     extractionCooldownUntilMs = 0L
                     return@withContext Result.success(audio)
@@ -469,9 +483,14 @@ object YouTubeClient {
                     if (isRateOrBlock) {
                         hitRateLimitOrBlock = true
                     }
-                    if (msg.contains("HTTP 403") || msg.contains("HTTP 5")) {
+                    val shouldCooldown = msg.contains("HTTP 400") ||
+                        msg.contains("HTTP 403") ||
+                        msg.contains("HTTP 5") ||
+                        msg.contains("Playability UNPLAYABLE") ||
+                        msg.contains("Playability LOGIN_REQUIRED")
+                    if (shouldCooldown) {
                         val count = clientFailCounts.compute(spec.name) { _, v -> (v ?: 0) + 1 } ?: 1
-                        if (count >= 2) {
+                        if (count >= 2 || msg.contains("HTTP 400")) {
                             clientFailUntilMs[spec.name] = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
                         }
                     }

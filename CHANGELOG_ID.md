@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.19] - 2026-12-29
+
+### Diperbaiki
+- **Loading putar lagu YouTube lama & loop HTTP 403 (`YouTubeClient.kt`, `PlaybackController.kt`)**: mengurutkan ulang `PLAYER_CLIENTS` menjadi `IOS → ANDROID → ANDROID_VR → VISIONOS` (menghindari `VISIONOS` HTTP 400 & URL `ANDROID_VR` yang diblokir 403), menambahkan cooldown untuk HTTP 400 / `UNPLAYABLE` / `LOGIN_REQUIRED`, menambahkan `reportStreamUrlFailed()` + `excludeClients` agar error 403 di ExoPlayer langsung pindah ke client sehat berikutnya tanpa muter berulang, serta melewati cache prefetch saat recovery. Download offline ikut menjadi jauh lebih cepat.
+
 ## [0.0.18] - 2026-12-29
 
 ### Diperbaiki

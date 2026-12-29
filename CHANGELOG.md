@@ -2,6 +2,11 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.19] - 2026-12-29
+
+### Fixed
+- **Slow YouTube playback startup & HTTP 403 retry loops (`YouTubeClient.kt`, `PlaybackController.kt`)**: reordered `PLAYER_CLIENTS` to `IOS → ANDROID → ANDROID_VR → VISIONOS` (avoiding `VISIONOS` HTTP 400 and `ANDROID_VR` 403-blocked URLs), added client cooldown for HTTP 400 / `UNPLAYABLE` / `LOGIN_REQUIRED`, added `reportStreamUrlFailed()` + `excludeClients` so ExoPlayer 403 errors immediately fail over to the next healthy client instead of looping, and bypassed cached prefetch URLs during recovery. Offline downloads also benefit from the faster client order.
+
 ## [0.0.18] - 2026-12-29
 
 ### Fixed
