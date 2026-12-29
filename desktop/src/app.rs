@@ -513,6 +513,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::SetLibraryFilter(f) => {
+                self.tab = NavTab::Library;
                 self.library_filter = f;
                 self.refresh_library();
                 self.queue_visible_artworks()
@@ -1015,6 +1016,9 @@ impl SonoraApp {
                 Task::none()
             }
             Message::OpenPlaylist(id) => {
+                if id.is_some() {
+                    self.tab = NavTab::Playlists;
+                }
                 self.active_playlist_id = id;
                 self.playlist_rename_input = id
                     .and_then(|pid| self.playlists.iter().find(|p| p.id == pid))

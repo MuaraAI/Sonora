@@ -8,9 +8,10 @@ use crate::theme::{Palette, Strings, BODY_FONT, DISPLAY_FONT, MONO_FONT};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
     button, column, container, image as iced_image, responsive, row, scrollable, slider, space,
-    text, text_input,
+    text, text_input, tooltip,
 };
 use iced::{Background, Border, Color, Element, Length, Padding, Theme};
+use std::time::Duration;
 
 pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
     responsive(move |size| {
@@ -47,54 +48,30 @@ fn render_sidebar<'a>(
     s: &Strings,
     compact: bool,
 ) -> Element<'a, Message> {
-    let brand: Element<'a, Message> = if compact {
-        container(icons::logo_mark(34.0))
-            .width(Length::Fill)
-            .center_x(Length::Fill)
-            .into()
-    } else {
-        row![
-            icons::logo_mark(34.0),
-            text("sonora")
-                .font(DISPLAY_FONT)
-                .size(22)
-                .color(p.text),
+    if compact {
+        let nav_items: [(NavTab, &'static [u8], &'static str); 6] = [
+            (NavTab::Home, icons::HOME_SVG, s.home),
+            (NavTab::Search, icons::SEARCH_SVG, s.search),
+            (NavTab::Library, icons::LIBRARY_SVG, s.library),
+            (NavTab::Playlists, icons::PLAYLIST_SVG, s.playlists),
+            (NavTab::Stats, icons::STATS_SVG, s.stats),
+            (NavTab::Settings, icons::SETTINGS_SVG, s.settings),
+        ];
+        let mut nav_col = column![
+            container(icons::logo_mark(34.0))
+                .width(Length::Fill)
+                .center_x(Length::Fill),
+            space().height(8),
         ]
-        .spacing(10)
-        .align_y(Vertical::Center)
-        .into()
-    };
-
-    let nav_items: [(NavTab, &'static [u8], &'static str); 6] = [
-        (NavTab::Home, icons::HOME_SVG, s.home),
-        (NavTab::Search, icons::SEARCH_SVG, s.search),
-        (NavTab::Library, icons::LIBRARY_SVG, s.library),
-        (NavTab::Playlists, icons::PLAYLIST_SVG, s.playlists),
-        (NavTab::Stats, icons::STATS_SVG, s.stats),
-        (NavTab::Settings, icons::SETTINGS_SVG, s.settings),
-    ];
-
-    let mut nav_col = column![brand, space().height(8)].spacing(6);
-    for (tab, icon_bytes, label) in nav_items {
-        let active = app.tab == tab || (app.tab == NavTab::NowPlaying && app.prev_tab == tab);
-        let fg = if active { p.accent_ink } else { p.muted };
-        let inner: Element<'a, Message> = if compact {
-            container(icons::tinted(icon_bytes, 19.0, fg))
-                .center_x(Length::Fill)
-                .into()
-        } else {
-            row![
-                icons::tinted(icon_bytes, 18.0, fg),
-                text(label).font(BODY_FONT).size(14).color(fg),
-            ]
-            .spacing(12)
-            .align_y(Vertical::Center)
-            .into()
-        };
-
-        let btn = button(inner)
+        .spacing(6);
+        for (tab, icon_bytes, label) in nav_items {
+            let active = app.tab == tab || (app.tab == NavTab::NowPlaying && app.prev_tab == tab);
+            let fg = if active { p.accent_ink } else { p.muted };
+            let btn = button(
+                container(icons::tinted(icon_bytes, 19.0, fg)).center_x(Length::Fill),
+            )
             .width(Length::Fill)
-            .padding(if compact { [11, 0] } else { [10, 14] })
+            .padding([11, 0])
             .style(move |_theme: &Theme, status| button::Style {
                 background: Some(Background::Color(if active {
                     p.accent
@@ -111,53 +88,248 @@ fn render_sidebar<'a>(
                 ..Default::default()
             })
             .on_press(Message::Navigate(tab));
-        nav_col = nav_col.push(btn);
-    }
-
-    let footer: Element<'a, Message> = if compact {
-        button(text("0.22").font(MONO_FONT).size(10).color(p.muted))
+            nav_col = nav_col.push(tip(btn, label, p, tooltip::Position::Right));
+        }
+        let footer = button(text("0.22").font(MONO_FONT).size(10).color(p.muted))
             .padding([2, 4])
             .style(move |_t, st| ghost_style(p, st))
-            .on_press(Message::OpenUrl(crate::app::RELEASES_URL))
-            .into()
-    } else {
-        row![
-            button(text("v0.0.22").font(MONO_FONT).size(11).color(p.muted))
-                .padding([2, 4])
-                .style(move |_t, st| ghost_style(p, st))
-                .on_press(Message::OpenUrl(crate::app::RELEASES_URL)),
-            text("·").font(MONO_FONT).size(11).color(p.muted),
-            button(text("Apache-2.0").font(MONO_FONT).size(11).color(p.muted))
-                .padding([2, 4])
-                .style(move |_t, st| ghost_style(p, st))
-                .on_press(Message::OpenUrl(crate::app::LICENSE_URL)),
-        ]
-        .spacing(2)
-        .align_y(Vertical::Center)
-        .into()
+            .on_press(Message::OpenUrl(crate::app::RELEASES_URL));
+        return container(
+            column![nav_col, space().height(Length::Fill), footer]
+                .align_x(Horizontal::Center)
+                .padding(Padding {
+                    top: 18.0,
+                    right: 8.0,
+                    bottom: 14.0,
+                    left: 8.0,
+                })
+                .height(Length::Fill),
+        )
+        .width(64)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.surface)),
+            ..Default::default()
+        })
+        .into();
+    }
+
+    // Full Spotify-style left sidebar: Top nav card + Your Library panel + clickable footer
+    let top_nav_item = |tab: NavTab, icon_bytes: &'static [u8], label: &'static str| {
+        let active = app.tab == tab || (app.tab == NavTab::NowPlaying && app.prev_tab == tab);
+        let fg = if active { p.accent_ink } else { p.text };
+        button(
+            row![
+                icons::tinted(icon_bytes, 18.0, fg),
+                text(label).font(BODY_FONT).size(14).color(fg),
+            ]
+            .spacing(12)
+            .align_y(Vertical::Center),
+        )
+        .width(Length::Fill)
+        .padding([10, 12])
+        .style(move |_t: &Theme, st| button::Style {
+            background: Some(Background::Color(if active {
+                p.accent
+            } else if matches!(st, button::Status::Hovered) {
+                p.surface_alt
+            } else {
+                Color::TRANSPARENT
+            })),
+            text_color: fg,
+            border: Border {
+                radius: 10.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .on_press(Message::Navigate(tab))
     };
 
+    let brand = row![
+        icons::logo_mark(30.0),
+        text("sonora").font(DISPLAY_FONT).size(20).color(p.text),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center);
+
+    let top_card = container(
+        column![
+            brand,
+            space().height(4),
+            top_nav_item(NavTab::Home, icons::HOME_SVG, s.home),
+            top_nav_item(NavTab::Search, icons::SEARCH_SVG, s.search),
+        ]
+        .spacing(4),
+    )
+    .padding(12)
+    .width(Length::Fill)
+    .style(move |_| card_style(p));
+
+    let lib_header = row![
+        button(
+            row![
+                icons::tinted(
+                    icons::LIBRARY_SVG,
+                    17.0,
+                    if app.tab == NavTab::Library {
+                        p.accent
+                    } else {
+                        p.muted
+                    }
+                ),
+                text(s.library)
+                    .font(DISPLAY_FONT)
+                    .size(14)
+                    .color(if app.tab == NavTab::Library {
+                        p.text
+                    } else {
+                        p.muted
+                    }),
+            ]
+            .spacing(8)
+            .align_y(Vertical::Center),
+        )
+        .style(transparent_btn)
+        .on_press(Message::Navigate(NavTab::Library)),
+        space().width(Length::Fill),
+        tip(
+            icon_btn(
+                icons::PLUS_SVG,
+                16.0,
+                p.muted,
+                p,
+                Message::Navigate(NavTab::Playlists),
+            ),
+            s.playlists,
+            p,
+            tooltip::Position::Top,
+        ),
+    ]
+    .align_y(Vertical::Center);
+
+    let quick_pills = row![
+        chip_btn(
+            s.liked,
+            app.tab == NavTab::Library && app.library_filter == LibraryFilter::Liked,
+            p,
+            Message::SetLibraryFilter(LibraryFilter::Liked)
+        ),
+        chip_btn(
+            s.local,
+            app.tab == NavTab::Library && app.library_filter == LibraryFilter::Local,
+            p,
+            Message::SetLibraryFilter(LibraryFilter::Local)
+        ),
+    ]
+    .spacing(6);
+
+    let mut pl_col = column![].spacing(4);
+    if app.playlists.is_empty() {
+        pl_col = pl_col.push(
+            button(
+                text(s.new_playlist)
+                    .font(BODY_FONT)
+                    .size(12)
+                    .color(p.muted),
+            )
+            .padding([8, 6])
+            .width(Length::Fill)
+            .style(move |_t, st| ghost_style(p, st))
+            .on_press(Message::Navigate(NavTab::Playlists)),
+        );
+    } else {
+        for pl in &app.playlists {
+            let active = app.tab == NavTab::Playlists && app.active_playlist_id == Some(pl.id);
+            let pinned = app.pinned_playlist_ids.contains(&pl.id);
+            pl_col = pl_col.push(
+                button(
+                    row![
+                        render_playlist_cover(app, &pl.artworks, 36.0, 6.0, p),
+                        column![
+                            text(truncate_chars(
+                                &if pinned {
+                                    format!("★ {}", pl.name)
+                                } else {
+                                    pl.name.clone()
+                                },
+                                18
+                            ))
+                            .font(BODY_FONT)
+                            .size(13)
+                            .color(if active { p.accent } else { p.text }),
+                            text(format!("{} tracks", pl.track_count))
+                                .font(MONO_FONT)
+                                .size(10)
+                                .color(p.muted),
+                        ]
+                        .spacing(1),
+                    ]
+                    .spacing(10)
+                    .align_y(Vertical::Center),
+                )
+                .width(Length::Fill)
+                .padding([5, 6])
+                .style(move |_t, st| button::Style {
+                    background: Some(Background::Color(if active {
+                        p.surface_alt
+                    } else if matches!(st, button::Status::Hovered) {
+                        p.surface_alt
+                    } else {
+                        Color::TRANSPARENT
+                    })),
+                    text_color: p.text,
+                    border: Border {
+                        radius: 8.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .on_press(Message::OpenPlaylist(Some(pl.id))),
+            );
+        }
+    }
+
+    let lib_card = container(
+        column![
+            lib_header,
+            quick_pills,
+            styled_scroll(pl_col, p).height(Length::Fill),
+        ]
+        .spacing(10),
+    )
+    .padding(12)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(move |_| card_style(p));
+
+    let footer = row![
+        button(text("v0.0.22").font(MONO_FONT).size(11).color(p.muted))
+            .padding([2, 4])
+            .style(move |_t, st| ghost_style(p, st))
+            .on_press(Message::OpenUrl(crate::app::RELEASES_URL)),
+        text("·").font(MONO_FONT).size(11).color(p.muted),
+        button(text("Apache-2.0").font(MONO_FONT).size(11).color(p.muted))
+            .padding([2, 4])
+            .style(move |_t, st| ghost_style(p, st))
+            .on_press(Message::OpenUrl(crate::app::LICENSE_URL)),
+    ]
+    .spacing(2)
+    .align_y(Vertical::Center);
+
     container(
-        column![nav_col, space().height(Length::Fill), footer]
-            .align_x(if compact {
-                Horizontal::Center
-            } else {
-                Horizontal::Left
-            })
+        column![top_card, lib_card, footer]
+            .spacing(8)
             .padding(Padding {
-                top: 20.0,
-                right: if compact { 8.0 } else { 14.0 },
-                bottom: 16.0,
-                left: if compact { 8.0 } else { 14.0 },
+                top: 8.0,
+                right: 0.0,
+                bottom: 8.0,
+                left: 8.0,
             })
             .height(Length::Fill),
     )
-    .width(if compact { 64 } else { 212 })
+    .width(244)
     .height(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(p.surface)),
-        ..Default::default()
-    })
     .into()
 }
 
@@ -167,7 +339,54 @@ fn render_main<'a>(
     s: &Strings,
     win_width: f32,
 ) -> Element<'a, Message> {
-    let mut header = column![].spacing(8);
+    // Spotify-style top bar: Stats & Profile/Settings pills right at the top-right
+    let profile_label = if app.profile_name.trim().is_empty() {
+        s.settings
+    } else {
+        app.profile_name.trim()
+    };
+    let top_bar = row![
+        space().width(Length::Fill),
+        chip_btn(
+            s.stats,
+            app.tab == NavTab::Stats,
+            p,
+            Message::Navigate(NavTab::Stats)
+        ),
+        button(
+            row![
+                render_artwork(app, app.profile_avatar_uri.as_deref(), 22.0, 11.0, p),
+                text(truncate_chars(profile_label, 14))
+                    .font(BODY_FONT)
+                    .size(12)
+                    .color(p.text),
+            ]
+            .spacing(6)
+            .align_y(Vertical::Center),
+        )
+        .padding([4, 10])
+        .style(move |_t, st| button::Style {
+            background: Some(Background::Color(if app.tab == NavTab::Settings {
+                p.surface_alt
+            } else if matches!(st, button::Status::Hovered) {
+                p.surface_alt
+            } else {
+                p.surface
+            })),
+            text_color: p.text,
+            border: Border {
+                radius: 16.0.into(),
+                color: p.border,
+                width: 1.0,
+            },
+            ..Default::default()
+        })
+        .on_press(Message::Navigate(NavTab::Settings)),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    let mut header = column![top_bar].spacing(8);
     if let Some(status) = app.status_message.as_deref() {
         header = header.push(
             container(
@@ -204,13 +423,13 @@ fn render_main<'a>(
     };
 
     container(
-        column![header, scrollable(body).height(Length::Fill)]
-            .spacing(12)
+        column![header, styled_scroll(body, p).height(Length::Fill)]
+            .spacing(10)
             .padding(Padding {
-                top: 20.0,
-                right: 22.0,
-                bottom: 14.0,
-                left: 22.0,
+                top: 12.0,
+                right: 20.0,
+                bottom: 12.0,
+                left: 20.0,
             }),
     )
     .width(Length::Fill)
@@ -1586,11 +1805,30 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
 }
 
 fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
-    let header_title = if app.right_panel == RightPanel::Lyrics {
-        s.lyrics
-    } else {
-        s.queue
-    };
+    let tabs = row![
+        chip_btn(
+            s.queue,
+            app.right_panel == RightPanel::Queue,
+            p,
+            Message::TogglePanel(RightPanel::Queue)
+        ),
+        chip_btn(
+            s.lyrics,
+            app.right_panel == RightPanel::Lyrics,
+            p,
+            Message::TogglePanel(RightPanel::Lyrics)
+        ),
+        space().width(Length::Fill),
+        icon_btn(
+            icons::CLOSE_SVG,
+            14.0,
+            p.muted,
+            p,
+            Message::TogglePanel(RightPanel::None)
+        ),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
 
     let mut content = column![].spacing(8);
     if app.right_panel == RightPanel::Queue {
@@ -1689,23 +1927,9 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
     }
 
     container(
-        column![
-            row![
-                text(header_title).font(DISPLAY_FONT).size(16).color(p.text),
-                space().width(Length::Fill),
-                icon_btn(
-                    icons::CLOSE_SVG,
-                    14.0,
-                    p.muted,
-                    p,
-                    Message::TogglePanel(RightPanel::None)
-                ),
-            ]
-            .align_y(Vertical::Center),
-            scrollable(content).height(Length::Fill),
-        ]
-        .spacing(12)
-        .padding(16),
+        column![tabs, styled_scroll(content, p).height(Length::Fill)]
+            .spacing(12)
+            .padding(14),
     )
     .width(292)
     .height(Length::Fill)
@@ -1736,21 +1960,40 @@ fn render_player_bar<'a>(
         )
     };
 
-    let left = button(
-        row![
-            render_artwork(app, cur.and_then(|t| t.artwork_uri.as_deref()), 44.0, 6.0, p),
-            column![
-                text(title).font(BODY_FONT).size(13).color(p.text),
-                text(artist).font(BODY_FONT).size(11).color(p.muted),
+    let mut left_row = row![
+        button(
+            row![
+                render_artwork(app, cur.and_then(|t| t.artwork_uri.as_deref()), 48.0, 6.0, p),
+                column![
+                    text(title).font(BODY_FONT).size(13).color(p.text),
+                    text(artist).font(BODY_FONT).size(11).color(p.muted),
+                ]
+                .spacing(2),
             ]
-            .spacing(2),
-        ]
-        .spacing(10)
-        .align_y(Vertical::Center),
-    )
-    .style(transparent_btn)
-    .width(Length::Fixed(if compact { 170.0 } else { 230.0 }))
-    .on_press(Message::OpenNowPlaying);
+            .spacing(10)
+            .align_y(Vertical::Center),
+        )
+        .style(transparent_btn)
+        .on_press(Message::OpenNowPlaying),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
+    if !compact {
+        if let Some(track) = cur {
+            left_row = left_row.push(icon_btn(
+                if track.is_liked {
+                    icons::HEART_FILLED_SVG
+                } else {
+                    icons::HEART_SVG
+                },
+                16.0,
+                if track.is_liked { p.accent } else { p.muted },
+                p,
+                Message::ToggleLike(track.clone()),
+            ));
+        }
+    }
+    let left = container(left_row).width(Length::Fixed(if compact { 170.0 } else { 248.0 }));
 
     let play_circle = button(
         container(icons::tinted(
@@ -1820,7 +2063,9 @@ fn render_player_bar<'a>(
             .font(MONO_FONT)
             .size(11)
             .color(p.muted),
-        slider(0.0..=max_ms, cur_ms, Message::Seek).width(Length::Fill),
+        slider(0.0..=max_ms, cur_ms, Message::Seek)
+            .width(Length::Fill)
+            .style(move |_t, st| thin_slider_style(p, st)),
         text(format_duration_ms(app.duration_ms))
             .font(MONO_FONT)
             .size(11)
@@ -1868,8 +2113,24 @@ fn render_player_bar<'a>(
 
     if !compact {
         right = right
+            .push(tip(
+                icon_btn(
+                    icons::EQ_SVG,
+                    16.0,
+                    if app.eq.enabled { p.accent } else { p.muted },
+                    p,
+                    Message::Navigate(NavTab::Settings),
+                ),
+                "Equalizer",
+                p,
+                tooltip::Position::Top,
+            ))
             .push(icons::tinted(icons::VOLUME_SVG, 16.0, p.muted))
-            .push(slider(0.0..=1.0, app.volume, Message::VolumeChanged).width(74));
+            .push(
+                slider(0.0..=1.0, app.volume, Message::VolumeChanged)
+                    .width(78)
+                    .style(move |_t, st| thin_slider_style(p, st)),
+            );
     }
 
     container(
@@ -2308,6 +2569,92 @@ fn transparent_btn(_theme: &Theme, _status: button::Status) -> button::Style {
         background: None,
         ..Default::default()
     }
+}
+
+fn styled_scroll<'a>(content: impl Into<Element<'a, Message>>, p: Palette) -> scrollable::Scrollable<'a, Message> {
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(6).scroller_width(6),
+        ))
+        .spacing(4)
+        .style(move |_t, st| {
+            let hover = matches!(
+                st,
+                scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. }
+            );
+            scrollable::Style {
+                container: container::Style::default(),
+                vertical_rail: scrollable::Rail {
+                    background: None,
+                    border: Border::default(),
+                    scroller: scrollable::Scroller {
+                        background: Background::Color(if hover { p.muted } else { p.border }),
+                        border: Border {
+                            radius: 3.0.into(),
+                            ..Default::default()
+                        },
+                    },
+                },
+                horizontal_rail: scrollable::Rail {
+                    background: None,
+                    border: Border::default(),
+                    scroller: scrollable::Scroller {
+                        background: Background::Color(p.border),
+                        border: Border::default(),
+                    },
+                },
+                gap: None,
+                auto_scroll: scrollable::AutoScroll {
+                    background: Background::Color(p.surface_alt),
+                    border: Border::default(),
+                    shadow: iced::Shadow::default(),
+                    icon: p.text,
+                },
+            }
+        })
+}
+
+fn thin_slider_style(p: Palette, status: slider::Status) -> slider::Style {
+    let active = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
+    slider::Style {
+        rail: slider::Rail {
+            backgrounds: (
+                Background::Color(p.accent),
+                Background::Color(p.surface_alt),
+            ),
+            width: 4.0,
+            border: Border {
+                radius: 2.0.into(),
+                ..Default::default()
+            },
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle {
+                radius: if active { 6.0 } else { 4.5 },
+            },
+            background: Background::Color(if active { p.text } else { p.accent }),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        },
+    }
+}
+
+fn tip<'a>(
+    content: impl Into<Element<'a, Message>>,
+    label: &'static str,
+    p: Palette,
+    position: tooltip::Position,
+) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(text(label).font(BODY_FONT).size(11).color(p.text))
+            .padding([4, 8])
+            .style(move |_| card_style_alt(p)),
+        position,
+    )
+    .gap(6.0)
+    .delay(Duration::from_millis(250))
+    .into()
 }
 
 fn icon_btn(
