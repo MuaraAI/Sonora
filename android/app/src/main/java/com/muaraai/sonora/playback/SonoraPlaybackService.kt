@@ -21,6 +21,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.muaraai.sonora.MainActivity
 import com.muaraai.sonora.R
+import com.muaraai.sonora.data.native.MedioraBridge
 import java.io.File
 
 object StreamHeaderStore {
@@ -30,6 +31,8 @@ object StreamHeaderStore {
             return size > MAX_ENTRIES
         }
     }
+    @Volatile
+    private var activeStreamHeaders: Map<String, String> = emptyMap()
 
     @Synchronized
     fun put(uri: String, headers: Map<String, String>) {
@@ -40,12 +43,20 @@ object StreamHeaderStore {
         }
     }
 
+    fun setActiveStreamHeaders(headers: Map<String, String>) {
+        activeStreamHeaders = headers
+    }
+
     @Synchronized
-    fun get(uri: String): Map<String, String> = headersByUri[uri].orEmpty()
+    fun get(uri: String): Map<String, String> {
+        headersByUri[uri]?.let { return it }
+        return if (MedioraBridge.isAllowedStreamUrl(uri)) activeStreamHeaders else emptyMap()
+    }
 
     @Synchronized
     fun clear() {
         headersByUri.clear()
+        activeStreamHeaders = emptyMap()
     }
 }
 

@@ -37,7 +37,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: MuaraAI/mediora
-          path: temp/yt-dlp-mora/mediora
+          ref: v0.6.4
+          path: vendor/mediora
 
       - name: Install Mora
         run: |
@@ -68,7 +69,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: MuaraAI/mediora
-          path: temp/yt-dlp-mora/mediora
+          ref: v0.6.4
+          path: vendor/mediora
 
       - name: Install Mora
         run: |

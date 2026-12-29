@@ -7,9 +7,9 @@
 
 // Import only YouTube extraction primitives (keeps libmediora.so tiny and
 // avoids pulling unused social/downloader/postprocessor modules).
-import "../../../temp/yt-dlp-mora/mediora/src/types.mr"
-import "../../../temp/yt-dlp-mora/mediora/src/http_client.mr"
-import "../../../temp/yt-dlp-mora/mediora/src/extractors/youtube.mr"
+import "../../../vendor/mediora/src/types.mr"
+import "../../../vendor/mediora/src/http_client.mr"
+import "../../../vendor/mediora/src/extractors/youtube.mr"
 
 fn json_escape(s: str) -> str {
     var out = str.replace(s, "\0", "")
@@ -221,7 +221,7 @@ fn extract_yt_search_results_json(html: str, limit: i64) -> str {
 }
 
 fn sonora_version_json() -> str {
-    return "{\"ok\":true,\"bridge\":\"sonora-mediora-bridge\",\"mediora_version\":\"0.6.2\"}"
+    return "{\"ok\":true,\"bridge\":\"sonora-mediora-bridge\",\"mediora_version\":\"0.6.4\"}"
 }
 
 fn sonora_search_youtube_json(query: str, limit: i64) -> str {
