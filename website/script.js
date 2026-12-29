@@ -5,14 +5,15 @@
       navDownload: "Download",
       navSecurity: "Security",
       heroTitle: "Music without the bloat.",
-      heroSubtitle: "Lightweight native Android music player by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local MP3 folders in one calm interface.",
-      ctaDownload: "Download APK",
+      heroSubtitle: "Lightweight native music player for Android and Desktop (Windows, Linux, macOS) by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local folders in one calm interface.",
+      ctaDownload: "Download Sonora",
       starGithub: "Star on GitHub",
-      metaNoBloat: "No Python · No WebView · No FFmpeg",
+      metaDesktop: "~31 MB Rust + iced Desktop",
+      metaNoBloat: "No Electron · No Python · No FFmpeg",
       featuresTitle: "Built for everyday listening",
-      featuresSub: "Fast on low-end phones, respectful of your storage and data plan.",
+      featuresSub: "Fast on low-end phones and everyday laptops, respectful of your storage and RAM.",
       f1Title: "Unified Library",
-      f1Body: "Combine YouTube streams, offline downloads, MediaStore, and custom SAF local folders with smart duration and file-size filters.",
+      f1Body: "Combine YouTube streams, offline downloads, MediaStore / SAF on Android, and local folders on Desktop with smart duration and file-size filters.",
       f2Title: "Native Offline Downloads",
       f2Body: "Save native .m4a or .opus streams directly to app storage with live progress, atomic swap, and resume support. Zero FFmpeg bundled.",
       f3Title: "256 MB Stream Cache",
@@ -21,24 +22,32 @@
       f4Body: "Fetch synced or plain lyrics from LRCLIB, tap any line to seek, and export shareable 4:5 Lyric Quote Cards offline.",
       f5Title: "Wrapped Stats & Timezones",
       f5Body: "Track listening time, streaks, and play counts in your exact timezone (WIB, WITA, WIT, MYT, SGT, JST, US, UTC) with 9:16, 4:5, and 1:1 PNG cards.",
-      f6Title: "Playlists & Customization",
-      f6Body: "Auto-mosaic 2x2 playlist covers, long-press multi-select, custom 1:1 track covers, Light/Dark themes, and EN/ID language switching.",
+      f6Title: "Playlists & Desktop Parity",
+      f6Body: "Auto-mosaic 2x2 playlist covers, 5-band EQ, Light/Dark themes, EN/ID switching, and optional Discord Rich Presence IPC on Desktop.",
       shotsTitle: "Inside Sonora",
-      shotsSub: "Captured on a real Android device running v0.0.10 (3.58 MB APK, ~79 MB RAM).",
+      shotsSub: "Desktop captured on Linux (v0.0.22); mobile captured on a real Android device (v0.0.10).",
+      shotDesktopCap: "Sonora Desktop · Home (Linux, Rust + iced)",
       benchTitle: "Measured footprint",
-      benchSub: "Tested directly on a budget Realme RMX2195 running Sonora v0.0.15.",
-      benchApk: "arm64-v8a APK size",
-      benchRam: "RAM usage (TOTAL PSS)",
-      benchStartup: "Cold startup (steady-state)",
-      downloadTitle: "Download Sonora for Android",
-      downloadSub: "Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.",
+      benchSub: "Measured on a budget Realme RMX2195 (Android v0.0.15) and Linux x86_64 (Desktop v0.0.22 dev).",
+      benchApk: "Android arm64 APK size",
+      benchRam: "Android RAM (TOTAL PSS)",
+      benchDeskBin: "Desktop binary (Rust + iced)",
+      benchDeskRam: "Desktop RAM (PSS, ~35 MB heap)",
+      downloadTitle: "Download Sonora",
+      downloadSub: "Native builds for Android and Desktop with SHA-256 checksums on every GitHub release.",
+      dlAndroidSub: "Requires Android 8.0+ (API 26). Choose the APK matching your device architecture.",
       dlArm64: "Download arm64-v8a",
+      dlDesktopSub: "Pure Rust + iced native binaries — zero Electron, WebView, Python, or FFmpeg.",
+      dlDesktopPending: "Desktop packages ship starting with v0.0.22 — links currently open GitHub Releases.",
+      installUnix: "One-line installer · Linux / macOS",
+      installWin: "One-line installer · Windows (PowerShell)",
       releaseNotes: "View release notes & SHA256SUMS.txt on GitHub",
-      totalDownloads: "total APK downloads",
+      totalDownloads: "total downloads",
       verifyTitle: "Security & Verification",
       sec1: "Encrypted .sonora backups (PBKDF2 210k + AES-256-GCM AAD).",
-      sec2: "In-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.",
-      sec3: "No trackers, no ads, and zero cloud accounts required.",
+      sec2: "Android in-app updates verify HTTPS host, versionCode, and SHA-256 signing certificate pin.",
+      sec3: "Desktop installers verify SHA-256 checksums (DESKTOP_SHA256SUMS.txt / MACOS_SHA256SUMS.txt).",
+      sec4: "No trackers, no ads, and zero cloud accounts required.",
       copy: "Copy",
       copied: "Copied"
     },
@@ -47,14 +56,15 @@
       navDownload: "Unduh",
       navSecurity: "Keamanan",
       heroTitle: "Musik tanpa aplikasi berat.",
-      heroSubtitle: "Pemutar musik Android native yang ringan dari MuaraAI. Streaming YouTube, simpan audio offline tanpa FFmpeg, dan putar folder MP3 lokal di satu tampilan rapi.",
-      ctaDownload: "Unduh APK",
+      heroSubtitle: "Pemutar musik native ringan untuk Android dan Desktop (Windows, Linux, macOS) dari MuaraAI. Streaming YouTube, simpan audio offline tanpa FFmpeg, dan putar folder lokal di satu tampilan rapi.",
+      ctaDownload: "Unduh Sonora",
       starGithub: "Star di GitHub",
-      metaNoBloat: "Tanpa Python · Tanpa WebView · Tanpa FFmpeg",
+      metaDesktop: "~31 MB Desktop Rust + iced",
+      metaNoBloat: "Tanpa Electron · Tanpa Python · Tanpa FFmpeg",
       featuresTitle: "Dirancang buat dengar setiap hari",
-      featuresSub: "Ringan di HP spek rendah, hemat penyimpanan dan kuota data.",
+      featuresSub: "Ringan di HP spek rendah dan laptop harian, hemat penyimpanan dan RAM.",
       f1Title: "Library Terpadu",
-      f1Body: "Gabungkan stream YouTube, unduhan offline, MediaStore, dan folder lokal SAF dengan filter durasi dan ukuran file.",
+      f1Body: "Gabungkan stream YouTube, unduhan offline, MediaStore / SAF di Android, dan folder lokal di Desktop dengan filter durasi dan ukuran file.",
       f2Title: "Download Offline Asli",
       f2Body: "Simpan stream asli .m4a atau .opus langsung ke penyimpanan aplikasi lengkap dengan progress bar, swap atomik, dan resume. Tanpa FFmpeg.",
       f3Title: "Cache Streaming 256 MB",
@@ -63,39 +73,57 @@
       f4Body: "Ambil lirik sinkron atau biasa dari LRCLIB, ketuk baris untuk lompat waktu, dan ekspor Lyric Quote Card 4:5 offline.",
       f5Title: "Statistik & Zona Waktu",
       f5Body: "Catat durasi dengar, streak, dan jumlah putar sesuai zona waktu pilihan (WIB, WITA, WIT, MYT, SGT, JST, US, UTC) dengan kartu PNG 9:16, 4:5, dan 1:1.",
-      f6Title: "Playlist & Kustomisasi",
-      f6Body: "Cover playlist auto-mosaic 2x2, multi-select tahan lama, custom cover lagu 1:1, tema Terang/Gelap, dan bahasa EN/ID.",
+      f6Title: "Playlist & Parity Desktop",
+      f6Body: "Cover playlist auto-mosaic 2x2, EQ 5-band, tema Terang/Gelap, bahasa EN/ID, dan Discord Rich Presence IPC opsional di Desktop.",
       shotsTitle: "Tampilan Sonora",
-      shotsSub: "Diambil langsung dari HP Android menjalankan v0.0.10 (APK 3.58 MB, RAM ~79 MB).",
+      shotsSub: "Desktop diambil di Linux (v0.0.22); mobile diambil langsung dari HP Android (v0.0.10).",
+      shotDesktopCap: "Sonora Desktop · Beranda (Linux, Rust + iced)",
       benchTitle: "Performa & ukuran asli",
-      benchSub: "Diukur langsung di HP entry-level Realme RMX2195 menjalankan Sonora v0.0.15.",
-      benchApk: "Ukuran APK arm64-v8a",
-      benchRam: "Penggunaan RAM (TOTAL PSS)",
-      benchStartup: "Cold startup (steady-state)",
-      downloadTitle: "Unduh Sonora untuk Android",
-      downloadSub: "Minimal Android 8.0+ (API 26). Pilih APK sesuai arsitektur perangkatmu.",
+      benchSub: "Diukur di HP entry-level Realme RMX2195 (Android v0.0.15) dan Linux x86_64 (Desktop v0.0.22 dev).",
+      benchApk: "Ukuran APK arm64 Android",
+      benchRam: "RAM Android (TOTAL PSS)",
+      benchDeskBin: "Binary Desktop (Rust + iced)",
+      benchDeskRam: "RAM Desktop (PSS, ~35 MB heap)",
+      downloadTitle: "Unduh Sonora",
+      downloadSub: "Build native untuk Android dan Desktop lengkap dengan checksum SHA-256 di setiap rilis GitHub.",
+      dlAndroidSub: "Minimal Android 8.0+ (API 26). Pilih APK sesuai arsitektur perangkatmu.",
       dlArm64: "Unduh arm64-v8a",
+      dlDesktopSub: "Binary native murni Rust + iced — tanpa Electron, WebView, Python, atau FFmpeg.",
+      dlDesktopPending: "Paket Desktop mulai hadir di v0.0.22 — link sementara membuka halaman GitHub Releases.",
+      installUnix: "Installer satu baris · Linux / macOS",
+      installWin: "Installer satu baris · Windows (PowerShell)",
       releaseNotes: "Lihat catatan rilis & SHA256SUMS.txt di GitHub",
-      totalDownloads: "total unduhan APK",
+      totalDownloads: "total unduhan",
       verifyTitle: "Keamanan & Verifikasi",
       sec1: "Backup .sonora terenkripsi (PBKDF2 210k + AES-256-GCM AAD).",
-      sec2: "Update in-app memverifikasi host HTTPS, versionCode, dan sertifikat signing SHA-256.",
-      sec3: "Tanpa tracker, tanpa iklan, dan tanpa wajib bikin akun.",
+      sec2: "Update in-app Android memverifikasi host HTTPS, versionCode, dan sertifikat signing SHA-256.",
+      sec3: "Installer Desktop memverifikasi checksum SHA-256 (DESKTOP_SHA256SUMS.txt / MACOS_SHA256SUMS.txt).",
+      sec4: "Tanpa tracker, tanpa iklan, dan tanpa wajib bikin akun.",
       copy: "Salin",
       copied: "Disalin"
     }
   };
 
   let lang = localStorage.getItem("sonora_lang") === "id" ? "id" : "en";
-  let totalApkDownloads = null;
+  let totalDownloadsCount = null;
+  let desktopAssetsLive = false;
+  let releaseTag = "";
   const toggleBtn = document.getElementById("langToggle");
 
   function renderDownloadCount() {
     const el = document.getElementById("releaseDownloads");
-    if (!el || typeof totalApkDownloads !== "number") return;
-    const formatted = totalApkDownloads.toLocaleString(lang === "id" ? "id-ID" : "en-US");
+    if (!el || typeof totalDownloadsCount !== "number") return;
+    const formatted = totalDownloadsCount.toLocaleString(lang === "id" ? "id-ID" : "en-US");
     el.textContent = ` · ${formatted} ${I18N[lang].totalDownloads}`;
     el.hidden = false;
+  }
+
+  function renderDesktopNote() {
+    const note = document.getElementById("desktopReleaseNote");
+    if (!note) return;
+    note.textContent = desktopAssetsLive
+      ? I18N[lang].dlDesktopSub
+      : I18N[lang].dlDesktopPending;
   }
 
   function applyLang(next) {
@@ -108,6 +136,11 @@
       if (dict[key]) el.textContent = dict[key];
     });
     renderDownloadCount();
+    renderDesktopNote();
+    if (releaseTag) {
+      const badge = document.getElementById("versionBadge");
+      if (badge) badge.textContent = `Android · Desktop · ${releaseTag} · Apache-2.0`;
+    }
     if (toggleBtn) toggleBtn.textContent = lang === "en" ? "ID" : "EN";
   }
 
@@ -117,29 +150,50 @@
     });
   }
 
-  const copyBtn = document.getElementById("copyCmd");
-  const verifyCmd = document.getElementById("verifyCmd");
-  if (copyBtn && verifyCmd) {
-    copyBtn.addEventListener("click", async () => {
+  document.querySelectorAll(".copy-btn[data-copy-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.getAttribute("data-copy-target");
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (!target) return;
       try {
-        await navigator.clipboard.writeText(verifyCmd.textContent || "");
-        copyBtn.textContent = I18N[lang].copied;
+        await navigator.clipboard.writeText(target.textContent || "");
+        btn.textContent = I18N[lang].copied;
         setTimeout(() => {
-          copyBtn.textContent = I18N[lang].copy;
+          btn.textContent = I18N[lang].copy;
         }, 1600);
       } catch (_) {
-        copyBtn.textContent = I18N[lang].copy;
+        btn.textContent = I18N[lang].copy;
       }
     });
-  }
+  });
 
   function isTrustedReleaseUrl(url) {
     try {
       const parsed = new URL(url);
-      return parsed.protocol === "https:" && parsed.hostname === "github.com" && parsed.pathname.startsWith("/MuaraAI/Sonora/releases/");
+      return (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "github.com" &&
+        parsed.pathname.startsWith("/MuaraAI/Sonora/releases/")
+      );
     } catch (_) {
       return false;
     }
+  }
+
+  function formatMb(bytes) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function bindAsset(assets, assetName, linkId, labelId, baseLabel) {
+    const found = assets.find((a) => a && a.name === assetName);
+    if (!found || !isTrustedReleaseUrl(found.browser_download_url)) return false;
+    const link = document.getElementById(linkId);
+    const label = document.getElementById(labelId);
+    if (link) link.href = found.browser_download_url;
+    if (label && typeof found.size === "number" && found.size > 0) {
+      label.textContent = `${baseLabel} (${formatMb(found.size)})`;
+    }
+    return true;
   }
 
   async function hydrateLatestRelease() {
@@ -151,36 +205,27 @@
       const data = await res.json();
       const tag = typeof data.tag_name === "string" ? data.tag_name : "";
       if (tag) {
+        releaseTag = tag;
         const badge = document.getElementById("versionBadge");
-        if (badge) badge.textContent = `Android · ${tag} · Apache-2.0`;
+        if (badge) badge.textContent = `Android · Desktop · ${tag} · Apache-2.0`;
       }
       if (typeof data.html_url === "string" && isTrustedReleaseUrl(data.html_url)) {
         const notes = document.getElementById("releaseNotesLink");
         if (notes) notes.href = data.html_url;
       }
       const assets = Array.isArray(data.assets) ? data.assets : [];
-      const arm = assets.find((a) => a.name === "app-arm64-v8a-release.apk");
-      const x86 = assets.find((a) => a.name === "app-x86_64-release.apk");
-      if (arm && isTrustedReleaseUrl(arm.browser_download_url)) {
-        const armBtn = document.getElementById("apkArm64");
-        const heroBtn = document.getElementById("heroDownloadBtn");
-        const armLabel = document.getElementById("arm64Label");
-        if (armBtn) armBtn.href = arm.browser_download_url;
-        if (heroBtn) heroBtn.href = arm.browser_download_url;
-        if (armLabel && typeof arm.size === "number" && arm.size > 0) {
-          const mb = (arm.size / (1024 * 1024)).toFixed(1);
-          armLabel.textContent = `${I18N[lang].dlArm64} (${mb} MB)`;
-        }
-      }
-      if (x86 && isTrustedReleaseUrl(x86.browser_download_url)) {
-        const x86Btn = document.getElementById("apkX86");
-        const x86Label = document.getElementById("x86Label");
-        if (x86Btn) x86Btn.href = x86.browser_download_url;
-        if (x86Label && typeof x86.size === "number" && x86.size > 0) {
-          const mb = (x86.size / (1024 * 1024)).toFixed(1);
-          x86Label.textContent = `x86_64 (${mb} MB)`;
-        }
-      }
+
+      bindAsset(assets, "app-arm64-v8a-release.apk", "apkArm64", "arm64Label", I18N[lang].dlArm64);
+      bindAsset(assets, "app-x86_64-release.apk", "apkX86", "x86Label", "x86_64");
+
+      const hasWinExe = bindAsset(assets, "sonora-desktop-windows-x86_64.exe", "deskWinExe", "winExeLabel", "Windows .exe");
+      const hasWinZip = bindAsset(assets, "sonora-desktop-windows-x86_64.zip", "deskWinZip", "winZipLabel", "Windows .zip");
+      const hasLinuxDeb = bindAsset(assets, "sonora-desktop-linux-x86_64.deb", "deskLinuxDeb", "linuxDebLabel", "Linux .deb");
+      const hasLinuxTar = bindAsset(assets, "sonora-desktop-linux-x86_64.tar.gz", "deskLinuxTar", "linuxTarLabel", "Linux .tar.gz");
+      const hasMacTar = bindAsset(assets, "sonora-desktop-macos-arm64.tar.gz", "deskMacTar", "macTarLabel", "macOS arm64");
+
+      desktopAssetsLive = hasWinExe || hasWinZip || hasLinuxDeb || hasLinuxTar || hasMacTar;
+      renderDesktopNote();
     } catch (_) {
       // Keep static fallback links pointing to GitHub Releases.
     }
@@ -205,6 +250,8 @@
     }
   }
 
+  const COUNTED_EXTS = [".apk", ".exe", ".deb", ".tar.gz", ".zip"];
+
   async function hydrateTotalDownloads() {
     try {
       const res = await fetch("https://api.github.com/repos/MuaraAI/Sonora/releases?per_page=100", {
@@ -220,7 +267,7 @@
           if (
             asset &&
             typeof asset.name === "string" &&
-            asset.name.endsWith(".apk") &&
+            COUNTED_EXTS.some((ext) => asset.name.endsWith(ext)) &&
             typeof asset.download_count === "number" &&
             asset.download_count > 0
           ) {
@@ -228,7 +275,7 @@
           }
         }
       }
-      totalApkDownloads = total;
+      totalDownloadsCount = total;
       renderDownloadCount();
     } catch (_) {
       // Hide total download count gracefully when offline or rate-limited.
