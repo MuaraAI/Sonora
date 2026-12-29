@@ -356,7 +356,7 @@ fn render_sidebar<'a>(
             p.muted,
             p,
             s.create,
-            Message::Navigate(NavTab::Playlists),
+            Message::OpenNewPlaylist,
         ),
     ]
     .align_y(Vertical::Center);
@@ -396,7 +396,7 @@ fn render_sidebar<'a>(
             .padding([8, 8])
             .width(Length::Fill)
             .style(move |_t, st| ghost_style(p, st))
-            .on_press(Message::Navigate(NavTab::Playlists)),
+            .on_press(Message::OpenNewPlaylist),
         );
     } else {
         for pl in &app.playlists {
@@ -1695,7 +1695,8 @@ fn render_playlists<'a>(
             p,
             Message::PlaylistNameInput,
             Message::CreatePlaylist
-        ),
+        )
+        .id(iced::widget::Id::new("sonora-playlist-name-input")),
         accent_btn(s.create, p, Message::CreatePlaylist),
     ]
     .spacing(10);
@@ -3940,10 +3941,12 @@ fn render_playlist_picker_modal<'a>(
                 Message::AddTrackToPlaylist(pl.id, target.clone()),
             ));
         }
-        col = col.push(chips.wrap());
+        col = col.push(
+            styled_scroll(chips.wrap(), p).height(Length::Shrink),
+        );
     }
 
-    container(styled_scroll(col, p).height(Length::Shrink))
+    container(col)
         .width(420)
         .max_height(520.0)
         .padding(20)

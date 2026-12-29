@@ -222,6 +222,7 @@ pub enum Message {
     SeekToMs(u64),
     PlaylistNameInput(String),
     PlaylistRenameInput(String),
+    OpenNewPlaylist,
     CreatePlaylist,
     RenameActivePlaylist,
     OpenPlaylist(Option<i64>),
@@ -1753,16 +1754,36 @@ impl SonoraApp {
                 self.playlist_rename_input = v.chars().take(50).collect();
                 Task::none()
             }
+            Message::OpenNewPlaylist => {
+                if self.tab != NavTab::Playlists {
+                    self.prev_tab = self.tab;
+                    self.push_nav_back(self.tab);
+                    self.nav_forward.clear();
+                }
+                self.leave_tab_cleanup(NavTab::Playlists);
+                self.tab = NavTab::Playlists;
+                self.active_playlist_id = None;
+                self.refresh_playlists();
+                iced::widget::operation::focus(iced::widget::Id::new(
+                    "sonora-playlist-name-input",
+                ))
+            }
             Message::CreatePlaylist => {
                 let name = self.playlist_name_input.trim().to_string();
-                if !name.is_empty() {
-                    let pending_track = self.picker_track.take();
-                    let created_id = self
-                        .db
-                        .lock()
-                        .ok()
-                        .and_then(|db| db.create_playlist(&name).ok());
-                    if let Some(id) = created_id {
+                if name.is_empty() {
+                    self.status_message = Some("Enter a playlist name first".to_string());
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        "sonora-playlist-name-input",
+                    ));
+                }
+                let pending_track = self.picker_track.take();
+                let res = self
+                    .db
+                    .lock()
+                    .map_err(|_| "Database busy".to_string())
+                    .and_then(|db| db.create_playlist(&name).map_err(|e| e.to_string()));
+                match res {
+                    Ok(id) => {
                         self.playlist_name_input.clear();
                         if let Some(t) = pending_track {
                             if let Ok(db) = self.db.lock() {
@@ -1771,11 +1792,16 @@ impl SonoraApp {
                             self.status_message = Some(format!("Added to \"{name}\""));
                         } else {
                             self.active_playlist_id = Some(id);
-                            self.playlist_rename_input = name;
+                            self.playlist_rename_input = name.clone();
+                            self.status_message = Some(format!("Created playlist \"{name}\""));
                         }
+                        self.refresh_playlists();
+                        self.refresh_active_playlist();
                     }
-                    self.refresh_playlists();
-                    self.refresh_active_playlist();
+                    Err(e) => {
+                        self.picker_track = pending_track;
+                        self.status_message = Some(format!("Could not create playlist: {e}"));
+                    }
                 }
                 Task::none()
             }
