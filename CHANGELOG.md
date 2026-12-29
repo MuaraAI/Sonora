@@ -2,6 +2,17 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.17] - 2026-12-29
+
+### Added
+- **5-band Audio Equalizer (`AudioEqualizerController.kt`, `EqualizerSheet.kt`)**: native Android `android.media.audiofx.Equalizer` attached to ExoPlayer's `audioSessionId` in `SonoraPlaybackService` with `Flat`, `Bass`, `Vocal`, `Pop`, `Rock`, and `Custom` presets persisted in DataStore (accessible from Settings and Now Playing).
+- **Offline Mode & Wi-Fi only downloads**: Settings toggles to restrict playback/search/autoplay to local & downloaded tracks and constrain WorkManager downloads to `NetworkType.UNMETERED`.
+- **Live search suggestions**: debounced `WEB_REMIX` `music/get_search_suggestions` results shown beneath the Search pill bar (`YouTubeClient.fetchSearchSuggestions()`), with unit tests for EQ math and suggestion JSON parsing.
+- **Dependabot automation**: added `.github/dependabot.yml` (Gradle `/android` and GitHub Actions weekly schedule) and enabled vulnerability alerts + automated security updates.
+
+### Improved
+- **UI/UX Polish Phase 2**: introduced shared `SonoraDialog` and `SonoraTextField` helpers replacing bare Material 3 `AlertDialog` and form `OutlinedTextField` instances across `LibraryScreen`, `PlaylistDetailScreen`, `TrackActionSheet`, `NowPlayingSheet`, `QueueSheet`, and `SettingsScreen`; moved playlist trailing actions into `TrackRow`'s swipeable container; split Settings `General` card into `General` and `Appearance & playback` with clearer storage rows and separated destructive `Clear downloads`; decluttered the `StatsScreen` preview dialog; clamped `NowPlayingSheet` artwork, fixed download slot width, and overlaid `controlHint`; completed EN/ID i18n strings.
+
 ## [0.0.16] - 2026-12-28
 
 ### Improved
