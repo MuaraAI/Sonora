@@ -2,6 +2,16 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.20] - 2026-12-29
+
+### Fixed
+- **Full-song playback & Mediora `v0.6.4` (`YouTubeClient.kt`, `SonoraPlaybackService.kt`, `PlaybackController.kt`)**: pinned `vendor/mediora` to **`v0.6.4`**, promoted `VISIONOS 1.02` (`RealityDevice17,1`, `visionOS 26.5.23O471`, Safari 26.0 UA, `visitorData`) as the primary client (`VISIONOS → IOS → ANDROID → ANDROID_VR → WATCH_HTML`), propagated the matching `User-Agent` through `StreamHeaderStore` (including `*.googlevideo.com` HLS segments), and added automatic `hlsManifestUrl` (`hls_url`) fallback via `androidx.media3:media3-exoplayer-hls` when direct streams receive HTTP 403.
+- **HD cover artwork (`Models.kt`, `YouTubeClient.kt`, `NowPlayingSheet.kt`, `SonoraApp.kt`)**: stopped downgrading `hqdefault` to `mqdefault`, upgraded YouTube thumbnails to `sddefault.jpg` (`640×480`), `=w800-h800-l90-rj`, and `maxresdefault.jpg` on `NowPlayingSheet` (with fallback), added `pickBestThumbnail()`, and increased Coil disk cache from `32 MB` to `64 MB`.
+- **Clean playback errors (`YouTubeClient.kt`, `PlaybackController.kt`)**: replaced raw HTTP 400 JSON and restricted-stream responses with concise user-friendly messages via `friendlyPlaybackError()`.
+
+### Added
+- **Official YouTube Music lyrics fallback (`YouTubeClient.kt`, `LyricsRepository.kt`)**: added `MPLYt_` lyrics lookup fallback when LRCLIB exact and search queries return no match, plus unit tests covering lyric browse ID parsing, JSON unescaping, `ytInitialPlayerResponse`, and `hlsManifestUrl` allowlist validation.
+
 ## [0.0.19] - 2026-12-29
 
 ### Fixed
