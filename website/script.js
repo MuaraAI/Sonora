@@ -7,6 +7,12 @@
       heroTitle: "Music without the bloat.",
       heroSubtitle: "Lightweight native music player for Android and Desktop (Windows, Linux, macOS) by MuaraAI. Stream YouTube, save offline audio without FFmpeg, and play local folders in one calm interface.",
       ctaDownload: "Download Sonora",
+      ctaApk: "Download APK",
+      ctaDesktop: "Download Desktop",
+      ctaWindows: "Download for Windows (.exe)",
+      ctaLinux: "Download for Linux (.deb)",
+      ctaMac: "Download for macOS",
+      yourDevice: "Your device",
       starGithub: "Star on GitHub",
       metaDesktop: "~31 MB Rust + iced Desktop",
       metaNoBloat: "No Electron · No Python · No FFmpeg",
@@ -58,6 +64,12 @@
       heroTitle: "Musik tanpa aplikasi berat.",
       heroSubtitle: "Pemutar musik native ringan untuk Android dan Desktop (Windows, Linux, macOS) dari MuaraAI. Streaming YouTube, simpan audio offline tanpa FFmpeg, dan putar folder lokal di satu tampilan rapi.",
       ctaDownload: "Unduh Sonora",
+      ctaApk: "Unduh APK",
+      ctaDesktop: "Unduh Desktop",
+      ctaWindows: "Unduh untuk Windows (.exe)",
+      ctaLinux: "Unduh untuk Linux (.deb)",
+      ctaMac: "Unduh untuk macOS",
+      yourDevice: "Perangkatmu",
       starGithub: "Star di GitHub",
       metaDesktop: "~31 MB Desktop Rust + iced",
       metaNoBloat: "Tanpa Electron · Tanpa Python · Tanpa FFmpeg",
@@ -108,7 +120,104 @@
   let totalDownloadsCount = null;
   let desktopAssetsLive = false;
   let releaseTag = "";
+  const resolvedUrls = {};
   const toggleBtn = document.getElementById("langToggle");
+
+  function detectPlatform() {
+    const ua = (navigator.userAgent || "").toLowerCase();
+    const platform = (
+      (navigator.userAgentData && navigator.userAgentData.platform) ||
+      navigator.platform ||
+      ""
+    ).toLowerCase();
+    const hay = `${platform} ${ua}`;
+    if (hay.includes("android")) return "android";
+    if (hay.includes("win")) return "windows";
+    if (hay.includes("mac") && !hay.includes("iphone") && !hay.includes("ipad")) return "macos";
+    if (hay.includes("linux") || hay.includes("x11") || hay.includes("cros")) return "linux";
+    return "other";
+  }
+
+  const detectedOs = detectPlatform();
+
+  function setBtnVariant(id, isPrimary) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle("btn-primary", isPrimary);
+    el.classList.toggle("btn-secondary", !isPrimary);
+  }
+
+  function renderDetectedOs() {
+    const dict = I18N[lang];
+    const heroBtn = document.getElementById("heroDownloadBtn");
+    const heroAlt = document.getElementById("heroAltDownloadBtn");
+    const installWrap = document.getElementById("heroInstallWrap");
+    const installLbl = document.getElementById("heroInstallLbl");
+    const installCmd = document.getElementById("heroInstallCmd");
+    const androidBadge = document.getElementById("androidDetectedBadge");
+    const desktopBadge = document.getElementById("desktopDetectedBadge");
+    const androidCard = document.getElementById("androidDlCard");
+    const desktopCard = document.getElementById("desktopDlCard");
+
+    const isDesktop = detectedOs === "windows" || detectedOs === "linux" || detectedOs === "macos";
+    if (androidBadge) androidBadge.hidden = detectedOs !== "android";
+    if (desktopBadge) desktopBadge.hidden = !isDesktop;
+    if (androidCard) androidCard.classList.toggle("dl-card-detected", detectedOs === "android");
+    if (desktopCard) desktopCard.classList.toggle("dl-card-detected", isDesktop);
+
+    if (isDesktop) {
+      setBtnVariant("deskWinExe", detectedOs === "windows");
+      setBtnVariant("deskLinuxDeb", detectedOs === "linux");
+      setBtnVariant("deskMacTar", detectedOs === "macos");
+    }
+
+    if (heroBtn) {
+      if (detectedOs === "android") {
+        heroBtn.textContent = dict.ctaApk;
+        heroBtn.href = resolvedUrls.apkArm64 || "#download";
+      } else if (detectedOs === "windows") {
+        heroBtn.textContent = dict.ctaWindows;
+        heroBtn.href = resolvedUrls.deskWinExe || "#download";
+      } else if (detectedOs === "linux") {
+        heroBtn.textContent = dict.ctaLinux;
+        heroBtn.href = resolvedUrls.deskLinuxDeb || "#download";
+      } else if (detectedOs === "macos") {
+        heroBtn.textContent = dict.ctaMac;
+        heroBtn.href = resolvedUrls.deskMacTar || "#download";
+      } else {
+        heroBtn.textContent = dict.ctaDownload;
+        heroBtn.href = "#download";
+      }
+    }
+
+    if (heroAlt) {
+      if (isDesktop) {
+        heroAlt.textContent = dict.ctaApk;
+        heroAlt.href = resolvedUrls.apkArm64 || "#download";
+        heroAlt.hidden = false;
+      } else if (detectedOs === "android") {
+        heroAlt.textContent = dict.ctaDesktop;
+        heroAlt.href = "#download";
+        heroAlt.hidden = false;
+      } else {
+        heroAlt.hidden = true;
+      }
+    }
+
+    if (installWrap && installLbl && installCmd) {
+      if (detectedOs === "windows") {
+        installLbl.textContent = dict.installWin;
+        installCmd.textContent = "irm https://sonora.muaraai.com/install.ps1 | iex";
+        installWrap.hidden = false;
+      } else if (detectedOs === "linux" || detectedOs === "macos") {
+        installLbl.textContent = dict.installUnix;
+        installCmd.textContent = "curl -fsSL https://sonora.muaraai.com/install.sh | sh";
+        installWrap.hidden = false;
+      } else {
+        installWrap.hidden = true;
+      }
+    }
+  }
 
   function renderDownloadCount() {
     const el = document.getElementById("releaseDownloads");
@@ -137,6 +246,7 @@
     });
     renderDownloadCount();
     renderDesktopNote();
+    renderDetectedOs();
     if (releaseTag) {
       const badge = document.getElementById("versionBadge");
       if (badge) badge.textContent = `Android · Desktop · ${releaseTag} · Apache-2.0`;
@@ -190,6 +300,7 @@
     const link = document.getElementById(linkId);
     const label = document.getElementById(labelId);
     if (link) link.href = found.browser_download_url;
+    resolvedUrls[linkId] = found.browser_download_url;
     if (label && typeof found.size === "number" && found.size > 0) {
       label.textContent = `${baseLabel} (${formatMb(found.size)})`;
     }
@@ -226,6 +337,7 @@
 
       desktopAssetsLive = hasWinExe || hasWinZip || hasLinuxDeb || hasLinuxTar || hasMacTar;
       renderDesktopNote();
+      renderDetectedOs();
     } catch (_) {
       // Keep static fallback links pointing to GitHub Releases.
     }
