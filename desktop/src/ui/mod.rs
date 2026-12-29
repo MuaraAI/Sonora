@@ -154,6 +154,9 @@ fn render_active_modal<'a>(
     if app.show_whats_new {
         return Some(render_whats_new_modal(app, p, s));
     }
+    if app.show_update_modal {
+        return Some(render_update_modal(app, p, s));
+    }
     if let Some(track) = app.menu_track.clone() {
         return Some(render_track_menu_modal(app, track, p, s));
     }
@@ -3998,6 +4001,60 @@ fn render_whats_new_modal<'a>(
         .align_y(Vertical::Center),
     ]
     .spacing(14);
+    container(col)
+        .width(440)
+        .max_height(460.0)
+        .padding(22)
+        .style(move |_| modal_style(p))
+        .into()
+}
+
+fn render_update_modal<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
+    let tag_label = app
+        .update_tag
+        .as_deref()
+        .map(|t| format!("{} {t}", s.update_available))
+        .unwrap_or_else(|| s.update_available.to_string());
+    let notes = app
+        .latest_release_notes
+        .as_deref()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or(s.update_fallback_notes);
+    let col = column![
+        row![
+            text(tag_label)
+                .font(DISPLAY_FONT)
+                .size(18)
+                .color(p.text),
+            space().width(Length::Fill),
+            icon_btn_tip(
+                icons::CLOSE_SVG,
+                14.0,
+                p.muted,
+                p,
+                s.close,
+                Message::DismissUpdateModal,
+            ),
+        ]
+        .align_y(Vertical::Center),
+        text(format!("v{APP_VERSION} → {}", app.update_tag.as_deref().unwrap_or("")))
+            .font(BODY_FONT)
+            .size(12)
+            .color(p.muted),
+        styled_scroll(
+            text(notes).font(BODY_FONT).size(13).color(p.text),
+            p,
+        )
+        .height(Length::Shrink),
+        row![
+            ghost_btn(s.later, p, Message::DismissUpdateModal),
+            space().width(Length::Fill),
+            accent_btn(s.download_update, p, Message::OpenLatestRelease),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(12);
     container(col)
         .width(440)
         .max_height(460.0)
