@@ -2,7 +2,7 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
-## [0.0.22] - Unreleased
+## [0.0.22] - 2026-12-30
 
 ### Platform Baru — Desktop (Windows · Linux · macOS)
 - **Sonora Desktop resmi hadir (`desktop/`, Rust + `iced 0.14`)**: pemutar musik desktop native ringan tanpa Electron, WebView, Python, maupun FFmpeg dengan seluruh dependensi kompatibel Apache-2.0/MIT (`649` crate, 0 GPLv3/AGPL).
