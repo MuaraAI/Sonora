@@ -1,4 +1,4 @@
-# Panduan Fitur (0.0.19)
+# Panduan Fitur (0.0.20)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
@@ -15,17 +15,17 @@
 ## Pemutaran, Cache, dan Lirik
 
 - **Media3 ExoPlayer `MediaSessionService`** dengan pemutaran latar belakang, ikon notifikasi Sonora monokrom (`ic_stat_sonora`), audio focus, becoming-noisy handling, seek bar tipis `4dp` dengan thumb bulat `12dp`, status hint pill EN/ID di `NowPlayingSheet` (Shuffle/Repeat/Speed/Sleep), dan sleep timer (15m / 30m / 60m / Akhir lagu).
-- **Streaming YouTube**: Pencarian lagu YouTube Music `WEB_REMIX` (cover kotak HD `=w544-h544`, filter `LIVE`, pembersihan `" - Topic"` / `" and X more"`, fallback HTML) dan related tracks Up-Next untuk autoplay; stream diambil langsung lewat `YouTubeClient.kt` (BoringSSL, rantai fallback InnerTube `VISIONOS` -> `ANDROID_VR` -> `IOS` -> `ANDROID`) dengan `ExtractionCooldown` (429/403) dan per-client health tracking.
+- **Streaming YouTube**: Pencarian lagu YouTube Music `WEB_REMIX` (cover HD `=w800-h800` / `sddefault` / `maxresdefault` dengan fallback otomatis, filter `LIVE`, pembersihan `" - Topic"` / `" and X more"`, fallback HTML) dan related tracks Up-Next untuk autoplay; stream diambil langsung lewat `YouTubeClient.kt` (BoringSSL, rantai fallback `VISIONOS 1.02` -> `IOS` -> `ANDROID` -> `ANDROID_VR` -> `WATCH_HTML` dengan `User-Agent` cocok dan fallback `hlsManifestUrl` via `media3-exoplayer-hls`), `ExtractionCooldown` (429/403), dan per-client health tracking.
 - **Saran pencarian live**: Saran YouTube Music `WEB_REMIX` (`music/get_search_suggestions`) dengan debounce di bawah search bar pill.
 - **Equalizer audio 5-band**: `android.media.audiofx.Equalizer` native Android yang terpasang ke sesi audio ExoPlayer dengan preset `Flat`, `Bass`, `Vocal`, `Pop`, `Rock`, dan `Custom` tersimpan di DataStore (Settings & Now Playing).
 - **Mode Offline & unduh hanya via Wi-Fi**: Toggle di Settings untuk membatasi pemutaran/pencarian/autoplay ke lagu lokal & unduhan serta menahan unduhan WorkManager ke `NetworkType.UNMETERED`.
 - **Pilihan kualitas audio**: Pilih `64 kbps` (`LOW`), `128 kbps` (`MEDIUM`), atau `Best` (`HIGH`) di Settings.
-- **Cache streaming LRU 256 MB**: `SimpleCache` + `CacheDataSource` di `cacheDir/stream_cache` dengan garis progres buffer di `NowPlayingSheet` dan fallback aman jika gagal inisialisasi. Cache artwork Coil 3 dibatasi `12%` RAM / `32 MB` disk.
+- **Cache streaming LRU 256 MB**: `SimpleCache` + `CacheDataSource` di `cacheDir/stream_cache` dengan garis progres buffer di `NowPlayingSheet` dan fallback aman jika gagal inisialisasi. Cache artwork Coil 3 dibatasi `12%` RAM / `64 MB` disk.
 - **Prefetch lagu berikutnya**: Menyiapkan stream lagu YouTube berikutnya di background saat progres mencapai 70%.
 - **Autoplay radio**: Toggle opsional di Settings untuk otomatis menambahkan lagu YouTube serupa saat antrean habis.
 - **Riwayat putar**: Lagu baru masuk `History` setelah minimal 1 detik benar-benar diputar.
 - **Panel Queue**: Ubah urutan, ketuk untuk lompat, hapus dengan Undo, atau kosongkan antrean; geser kanan di baris lagu untuk Play next.
-- **Lirik & Lyric Quote Card**: Lirik sinkron atau teks biasa dari LRCLIB (dengan fallback `/api/search`, pembersihan tag noise, dan **cache offline di Room `cached_lyrics`**). Auto-scroll pintar berhenti saat di-drag manual dengan pill **"Jump to current"**; ketuk baris sinkron untuk lompat ke waktu tersebut; tahan baris lirik atau ketuk Share untuk ekspor Lyric Quote Card `1080×1350` lengkap dengan badge QR offline yang lebih besar & mudah di-scan.
+- **Lirik & Lyric Quote Card**: Lirik sinkron atau teks biasa dari LRCLIB (dengan fallback `/api/search`, pembersihan tag noise, **cache offline di Room `cached_lyrics`**, dan **fallback lirik resmi YouTube Music `MPLYt_`**). Auto-scroll pintar berhenti saat di-drag manual dengan pill **"Jump to current"**; ketuk baris sinkron untuk lompat ke waktu tersebut; tahan baris lirik atau ketuk Share untuk ekspor Lyric Quote Card `1080×1350` lengkap dengan badge QR offline yang lebih besar & mudah di-scan.
 
 ## Audio Lokal dan Download Offline
 
@@ -48,7 +48,7 @@
 - **Auto-Update & What's New**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`. Pengguna yang upgrade akan melihat dialog **What's New** satu kali (`last_seen_version_code` di DataStore, dilewati pada instalasi baru) lengkap dengan tombol **Changelog** menuju `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Menampilkan versi Sonora, versi bridge Mediora (lazy-loaded), link Website/GitHub, serta link Saweria dan SociaBuzz.
 
-## Batasan yang Diketahui (`0.0.19`)
+## Batasan yang Diketahui (`0.0.20`)
 
 - Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi, kebijakan URL/header, dan v2 Desktop.
 - YouTube publik tidak menyediakan audio 320 kbps (paling tinggi biasanya Opus ~160 kbps `itag 251` atau AAC ~128 kbps `itag 140`).

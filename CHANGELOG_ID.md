@@ -2,6 +2,16 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.20] - 2026-12-29
+
+### Diperbaiki
+- **Pemutaran penuh & Mediora `v0.6.4` (`YouTubeClient.kt`, `SonoraPlaybackService.kt`, `PlaybackController.kt`)**: mem-pin `vendor/mediora` ke **`v0.6.4`**, menaikkan `VISIONOS 1.02` (`RealityDevice17,1`, `visionOS 26.5.23O471`, Safari 26.0 UA, `visitorData`) sebagai client utama (`VISIONOS → IOS → ANDROID → ANDROID_VR → WATCH_HTML`), meneruskan `User-Agent` yang cocok lewat `StreamHeaderStore` (termasuk segmen HLS `*.googlevideo.com`), serta menambahkan fallback otomatis ke `hlsManifestUrl` (`hls_url`) menggunakan `androidx.media3:media3-exoplayer-hls` saat stream langsung kena HTTP 403.
+- **Cover lagu HD (`Models.kt`, `YouTubeClient.kt`, `NowPlayingSheet.kt`, `SonoraApp.kt`)**: menghentikan downgrade `hqdefault` ke `mqdefault`, meng-upgrade thumbnail YouTube ke `sddefault.jpg` (`640×480`), `=w800-h800-l90-rj`, dan `maxresdefault.jpg` di `NowPlayingSheet` (dengan fallback), menambahkan `pickBestThumbnail()`, serta menaikkan cache disk Coil dari `32 MB` ke `64 MB`.
+- **Pesan error pemutaran rapi (`YouTubeClient.kt`, `PlaybackController.kt`)**: mengganti JSON HTTP 400 mentah dengan pesan singkat yang ramah pengguna melalui `friendlyPlaybackError()`.
+
+### Ditambahkan
+- **Fallback lirik resmi YouTube Music (`YouTubeClient.kt`, `LyricsRepository.kt`)**: menambahkan pencarian lirik `MPLYt_` saat hasil exact & search LRCLIB kosong, lengkap dengan unit test untuk parser browse ID, unescape JSON, `ytInitialPlayerResponse`, dan allowlist `hlsManifestUrl`.
+
 ## [0.0.19] - 2026-12-29
 
 ### Diperbaiki
