@@ -4,20 +4,37 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 
 ## [0.0.22] - Unreleased
 
-### Desktop (Windows · Linux · macOS)
-- **Rilis perdana Sonora Desktop (`desktop/`, Rust + `iced 0.14`)**: pemutar musik native ringan tanpa Electron, WebView, Python, maupun FFmpeg dengan seluruh dependensi kompatibel Apache-2.0/MIT (`649` crate, 0 GPLv3/AGPL).
+### Platform Baru — Desktop (Windows · Linux · macOS)
+- **Sonora Desktop resmi hadir (`desktop/`, Rust + `iced 0.14`)**: pemutar musik desktop native ringan tanpa Electron, WebView, Python, maupun FFmpeg dengan seluruh dependensi kompatibel Apache-2.0/MIT (`649` crate, 0 GPLv3/AGPL).
+- **Ukuran & memori terukur (Linux x86_64 release)**: binary tunggal `~31 MB`, RAM `~86.5 MB` PSS / `~95.8 MB` RSS (`~35 MB` heap aplikasi; sisanya driver GPU/Vulkan bersama & halaman binary).
+- **Distribusi & installer satu baris**:
+  - **Windows:** `.exe` standalone + `.zip` portabel, serta installer PowerShell (`irm https://sonora.muaraai.com/install.ps1 | iex`) dengan verifikasi SHA-256, user `PATH`, dan shortcut Start Menu; menyembunyikan jendela console pada build release (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` untuk picker native, dan Named Pipe Discord IPC.
+  - **Linux:** `.deb` + `.tar.gz`, serta installer shell (`curl -fsSL https://sonora.muaraai.com/install.sh | sh`) dengan verifikasi SHA-256 dan launcher `.desktop`/ikon; dukungan Wayland serta path socket Discord Flatpak/Snap.
+  - **macOS (`arm64`):** `.tar.gz` + installer `install.sh`, dibangun terpisah lewat `.github/workflows/desktop-macos.yml` agar rilis Linux/Windows tidak pernah terhambat runner macOS (aset macOS otomatis terunggah ke halaman rilis).
+
+### Desktop — Ditambahkan & Diperbaiki
 - **Parity fitur penuh Android**: UX 3-panel ala Spotify dengan tampilan sejalan Android (Home shortcuts, 9 chip genre, Quick Picks, Artists, Discover; Search browse grid, dedup lokal + YouTube, saran pencarian; Library filter, grid/list, bulk select, edit metadata/cover; Playlists mosaic cover, pin hingga 4, repeat per lagu, Undo, download offline batch; Queue shuffle history & autoplay; Now Playing sticky dengan lirik sinkron LRCLIB + fallback `MPLYt_`; EQ 5-band dengan soft limiter; Stats dengan timezone, ISO week, split bar YT/Lokal, Top Artists & Share/Lyric Card ber-QR; Backup/restore terenkripsi v2; Scanner folder lokal; tema Dark/AMOLED/Light & bahasa EN/ID).
-- **Hardening pemutaran & keamanan**: client utama `VISIONOS` dengan fallback `hls_url` `#EXT-X-MAP`, allowlist ketat HTTPS/video ID, pembatasan artwork `file://` ke folder terkelola, batas ukuran streaming, dan validasi URL eksternal.
 - **Discord Rich Presence (default On)**: IPC lokal pure-Rust tanpa dependensi tambahan (status `Listening`, toggle di Pengaturan → Umum, tidak pernah membocorkan path `file://` lokal).
-- **Optimasi memori & performa**: hapus `O(N²)` clone queue per frame (`QueueSource`), matikan `Tick` 250ms saat idle & guard Discord RPC, downscale artwork (`320×320`, LRU asli, `spawn_blocking`, `image::Limits`), cache `SvgHandle` ikon, tambah 5 index SQLite + PRAGMA WAL + transaksi batch, aktifkan `gzip`/`brotli` di `reqwest` + single-flight `visitorData`, render preview `share_card` async dengan `OnceLock<FontRef>` & ring polar cepat, bypass EQ saat Flat, `lto = true` + `panic = "abort"`, dan scan disk boot async.
-- **Catatan update**: menampilkan ringkasan `body` dari GitHub Releases saat cek update (tanpa request API tambahan).
-- **Windows:** menyembunyikan jendela console pada build release (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` untuk picker native, Named Pipe Discord IPC.
-- **Linux:** dukungan socket Discord Flatpak/Snap dan Wayland.
-- **macOS:** build & packaging native melalui CI matrix.
+- **Artwork HD kotak dual-tier & resampling `CatmullRom`**: menghapus query/fragment sebelum cek suffix `i.ytimg.com`, mencoba `maxresdefault.jpg` → `sddefault.jpg` → `hqdefault.jpg`, menambah `center_crop_square_rgba()`, dan memisahkan thumbnail list `256×256` dari artwork hero Now Playing `720×720` (skip placeholder kecil).
+- **Visualizer RMS audio asli & animasi 20 FPS mulus**: metering RMS lock-free `AtomicU32` di jalur EQ menggerakkan logo `sin()`, `eq_bars`, dan visualizer 18-bar Now Playing **hanya saat lagu diputar** (0% CPU saat idle).
+- **Polesan UX Now Playing**: kartu **UP NEXT** yang bisa diklik (3 lagu berikutnya) di bawah visualizer untuk layar lebar dan header horizontal ringkas (`cover 96px`) untuk jendela sempit (`<680px`).
+- **Auto-update check & modal**: cek otomatis 1× tanpa ganggu saat startup ketika tidak offline mode, menampilkan modal **Pembaruan tersedia** (EN/ID) lengkap dengan catatan rilis, `Nanti`, dan `Unduh` (antre rapi di belakang `What's New` dan menyimpan status tutup per sesi).
+- **Perbaikan playlist & UI responsif**: tombol `+` di sidebar dan CTA `+ Buat playlist` mengarah ke `OpenNewPlaylist` dengan fokus otomatis ke `sonora-playlist-name-input`, toast eksplisit saat nama kosong/gagal/berhasil, header & input modal picker playlist terkunci di atas daftar chip yang bisa di-scroll, header **Kartu Bagikan** di Stats menumpuk rapi di bawah `460px`, dan `Wrapping::None` pada tombol agar label tidak turun baris.
+- **Hardening pemutaran & keamanan**: client utama `VISIONOS` dengan fallback `hls_url` `#EXT-X-MAP`, allowlist ketat HTTPS/video ID, pembatasan artwork `file://` ke folder terkelola, batas ukuran streaming, dan validasi URL eksternal.
+- **Optimasi memori & performa**: hapus `O(N²)` clone queue per frame (`QueueSource`), matikan `Tick` 250ms saat idle & guard Discord RPC, LRU artwork cache dengan `spawn_blocking` & `image::Limits`, cache `SvgHandle` ikon, 5 index SQLite + PRAGMA WAL + transaksi batch, `gzip`/`brotli` di `reqwest` + single-flight `visitorData`, render preview `share_card` async dengan `OnceLock<FontRef>` & ring polar cepat, bypass EQ saat Flat, `lto = true` + `panic = "abort"`, dan scan disk boot async.
 
 ### Android
 - **Perbaikan cover notifikasi & lockscreen (`SonoraApp.kt`, `SonoraPlaybackService.kt`)**: memasang `LetterboxCroppingBitmapLoader` pada `MediaSession` agar artwork notifikasi & lockscreen ikut memotong bar hitam `4:3 → 16:9` YouTube serta pillarbox hitam simetris pada cover Topic `1:1`.
 - **Perbaikan bug Search & Home (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoize Flow `searchLocal` dengan `remember(searchQuery)`, menjalankan `fetchSearchSuggestions` secara paralel agar saran lambat tidak menahan hasil YouTube, menambahkan `suppressSuggestions` agar klik saran/submit menutup dropdown dengan rapi, menahan `popularTracks` startup, backfill avatar artis & refresh saat `offlineMode` aktif, menjaga tombol refresh/retry `Populer di YouTube` tetap muncul di Beranda walau riwayat sudah terisi, serta menaikkan versi ke `v0.0.22` (`versionCode = 22`).
+
+### Website (`sonora.muaraai.com`)
+- **Landing page multi-OS Android + Desktop (EN/ID)**: memperbarui hero, metadata SEO/OG/Twitter, fitur, dan benchmark dengan angka Desktop terukur berdampingan dengan Android, lengkap dengan screenshot bersih Sonora Desktop Home (`desktop_01_home.png`).
+- **Deteksi OS pintar & installer cepat**: otomatis mendeteksi `Android`, `Windows`, `Linux`, `macOS`, dan `iPhone`/`iPadOS 13+` pada tombol utama hero (menampilkan kotak salin `install.sh`/`install.ps1` untuk Desktop, menyorot kartu unduhan OS terkait, dan memberi catatan tenang *"iOS belum tersedia"* untuk user iPhone/iPad).
+- **Unduhan multi-OS & counter total**: kartu terpisah Android (`.apk`) dan Desktop (`.exe`, `.zip`, `.deb`, `.tar.gz`, `macOS arm64`) dari GitHub Releases dengan validasi URL, fallback aman sebelum aset rilis terbit, dan penghitung total unduhan APK + Desktop.
+
+### CI & Pemeliharaan
+- **Hygiene Dependabot (`.github/dependabot.yml`)**: mengabaikan `version-update:semver-major` (termasuk upgrade breaking `0.x -> 0.y` RustCrypto) di `/desktop` dan menggabungkan update `minor`/`patch` yang aman ke dalam 1 PR mingguan `desktop-minor`.
+- **Checksum rilis**: mempublikasikan `DESKTOP_SHA256SUMS.txt` (`*.tar.gz *.deb *.zip *.exe`) dan `MACOS_SHA256SUMS.txt` mendampingi `SHA256SUMS.txt` Android.
 
 ## [0.0.21] - 2026-12-29
 
