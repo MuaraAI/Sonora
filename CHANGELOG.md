@@ -6,7 +6,7 @@ All notable changes to Sonora will be documented in this file.
 
 ### New Platform — Desktop (Windows · Linux · macOS)
 - **Sonora Desktop is here (`desktop/`, Rust + `iced 0.14`)**: a lightweight native desktop music player with zero Electron, WebView, Python, or FFmpeg and 100% Apache-2.0/MIT-compatible dependencies (`649` crates, zero GPLv3/AGPL).
-- **Measured footprint (Linux x86_64 release)**: `~31 MB` single binary, `~86.5 MB` PSS / `~95.8 MB` RSS (`~35 MB` app heap; the rest is shared GPU/Vulkan drivers & mapped binary pages).
+- **Measured footprint (official `v0.0.22` Linux x86_64 release)**: `9.90 MiB` `.deb` / `12.96 MiB` `.tar.gz` (`30.68 MiB` single binary), **`321 ms`** cold start to live window, `104.6 MiB` PSS / `114.6 MiB` RSS settled idle (`~47.6 MiB` app `[anon]`+`[heap]`; rest is mapped binary & shared GPU/Vulkan drivers), and `0.33%–0.67%` idle CPU (`23` threads, `79` FDs).
 - **Distribution & one-line installers**:
   - **Windows:** standalone `.exe` + portable `.zip`, plus PowerShell installer (`irm https://sonora.muaraai.com/install.ps1 | iex`) with SHA-256 verification, user `PATH`, and Start Menu shortcut; hides console window on release builds (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` for native pickers, and Named Pipe Discord IPC.
   - **Linux:** `.deb` + `.tar.gz`, plus shell installer (`curl -fsSL https://sonora.muaraai.com/install.sh | sh`) with SHA-256 verification and `.desktop` launcher/icon; Wayland support and Flatpak/Snap Discord IPC socket paths.

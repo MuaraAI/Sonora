@@ -6,7 +6,7 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 
 ### Platform Baru — Desktop (Windows · Linux · macOS)
 - **Sonora Desktop resmi hadir (`desktop/`, Rust + `iced 0.14`)**: pemutar musik desktop native ringan tanpa Electron, WebView, Python, maupun FFmpeg dengan seluruh dependensi kompatibel Apache-2.0/MIT (`649` crate, 0 GPLv3/AGPL).
-- **Ukuran & memori terukur (Linux x86_64 release)**: binary tunggal `~31 MB`, RAM `~86.5 MB` PSS / `~95.8 MB` RSS (`~35 MB` heap aplikasi; sisanya driver GPU/Vulkan bersama & halaman binary).
+- **Ukuran & memori terukur (rilis resmi `v0.0.22` Linux x86_64)**: `.deb` `9.90 MiB` / `.tar.gz` `12.96 MiB` (binary tunggal `30.68 MiB`), cold start **`321 ms`** sampai window muncul, RAM `104.6 MiB` PSS / `114.6 MiB` RSS saat settled idle (`~47.6 MiB` `[anon]`+`[heap]` app; sisanya mapped binary & driver GPU/Vulkan bersama), dan CPU idle `0.33%–0.67%` (`23` threads, `79` FDs).
 - **Distribusi & installer satu baris**:
   - **Windows:** `.exe` standalone + `.zip` portabel, serta installer PowerShell (`irm https://sonora.muaraai.com/install.ps1 | iex`) dengan verifikasi SHA-256, user `PATH`, dan shortcut Start Menu; menyembunyikan jendela console pada build release (`windows_subsystem = "windows"`), `CREATE_NO_WINDOW` untuk picker native, dan Named Pipe Discord IPC.
   - **Linux:** `.deb` + `.tar.gz`, serta installer shell (`curl -fsSL https://sonora.muaraai.com/install.sh | sh`) dengan verifikasi SHA-256 dan launcher `.desktop`/ikon; dukungan Wayland serta path socket Discord Flatpak/Snap.
