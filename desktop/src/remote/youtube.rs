@@ -83,7 +83,8 @@ static VISITOR_CACHE: OnceLock<Mutex<Option<(String, Instant)>>> = OnceLock::new
 
 pub fn build_http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(18))
+        .connect_timeout(Duration::from_secs(12))
+        .read_timeout(Duration::from_secs(25))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())

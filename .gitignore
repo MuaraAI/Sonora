@@ -30,6 +30,12 @@ android/app/src/main/jniLibs/
 
 # Rust / Desktop
 desktop/target/
+desktop/dist/
+*.db
+*.db-wal
+*.db-shm
+*.part
+*.sonora
 
 # Secrets & local runtime data
 .env

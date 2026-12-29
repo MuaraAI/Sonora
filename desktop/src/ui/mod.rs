@@ -1277,14 +1277,14 @@ fn render_player_bar<'a>(
     let cur = app.queue.current();
     let title = truncate_chars(
         cur.map(|t| t.title.as_str()).unwrap_or("Nothing playing"),
-        if compact { 16 } else { 26 },
+        if compact { 13 } else { 24 },
     );
     let artist = if app.is_loading_stream {
         "Loading...".to_string()
     } else {
         truncate_chars(
             cur.map(|t| t.artist.as_str()).unwrap_or("Sonora"),
-            if compact { 16 } else { 24 },
+            if compact { 13 } else { 22 },
         )
     };
 

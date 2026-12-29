@@ -66,32 +66,118 @@ pub async fn download_stream_cached(
     }
 
     let part_path = dir.join(format!("{}.part", cache_key(cache_id)));
-    let resp = client
-        .get(url)
-        .header("User-Agent", user_agent)
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
-    }
-
+    let _ = tokio::fs::remove_file(&part_path).await;
     let mut file = tokio::fs::File::create(&part_path)
         .await
         .map_err(|e| format!("Write error: {e}"))?;
-    let mut total: u64 = 0;
-    let mut stream = resp.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let data = chunk.map_err(|e| format!("Stream interrupted: {e}"))?;
-        total += data.len() as u64;
-        if total > MAX_SINGLE_FILE_BYTES {
+
+    // Download in 512 KiB HTTP byte-range chunks (matches ExoPlayer/browser behavior
+    // and avoids single-GET timeouts or mid-body drops).
+    const CHUNK_BYTES: u64 = 512 * 1024;
+    let mut offset: u64 = 0;
+    let mut total_expected: Option<u64> = None;
+
+    loop {
+        if offset >= MAX_SINGLE_FILE_BYTES {
+            drop(file);
             let _ = tokio::fs::remove_file(&part_path).await;
             return Err("Stream exceeds size limit".to_string());
         }
-        file.write_all(&data)
-            .await
-            .map_err(|e| format!("Write error: {e}"))?;
+        let end = match total_expected {
+            Some(tot) => (offset + CHUNK_BYTES - 1).min(tot.saturating_sub(1)),
+            None => offset + CHUNK_BYTES - 1,
+        };
+        let range_hdr = format!("bytes={offset}-{end}");
+        let mut resp_opt = None;
+        let mut last_err = String::new();
+        for attempt in 0..3u32 {
+            match client
+                .get(url)
+                .header("User-Agent", user_agent)
+                .header("Range", &range_hdr)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => {
+                    resp_opt = Some(r);
+                    break;
+                }
+                Ok(r) => {
+                    let code = r.status().as_u16();
+                    last_err = format!("HTTP {code}");
+                    if code == 403 || code == 404 || code == 410 {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    last_err = format!("Network error: {e}");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250 * (attempt + 1) as u64)).await;
+        }
+        let resp = match resp_opt {
+            Some(r) => r,
+            None => {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(last_err);
+            }
+        };
+
+        let status = resp.status().as_u16();
+        if total_expected.is_none() {
+            if let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok()) {
+                if let Some((_, tot_str)) = cr.rsplit_once('/') {
+                    if let Ok(tot) = tot_str.trim().parse::<u64>() {
+                        total_expected = Some(tot);
+                    }
+                }
+            } else if status == 200 {
+                total_expected = resp.content_length();
+            }
+        }
+
+        let mut chunk_bytes_read: u64 = 0;
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let data = match chunk {
+                Ok(d) => d,
+                Err(e) => {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    return Err(format!("Stream interrupted: {e}"));
+                }
+            };
+            chunk_bytes_read += data.len() as u64;
+            if offset + chunk_bytes_read > MAX_SINGLE_FILE_BYTES {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err("Stream exceeds size limit".to_string());
+            }
+            file.write_all(&data)
+                .await
+                .map_err(|e| format!("Write error: {e}"))?;
+        }
+
+        offset += chunk_bytes_read;
+        if status == 200 || chunk_bytes_read == 0 {
+            break;
+        }
+        if let Some(tot) = total_expected {
+            if offset >= tot {
+                break;
+            }
+        } else if chunk_bytes_read < CHUNK_BYTES {
+            break;
+        }
     }
+
+    if offset < 16 * 1024 {
+        drop(file);
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err("Empty audio stream".to_string());
+    }
+
     file.flush()
         .await
         .map_err(|e| format!("Flush error: {e}"))?;
