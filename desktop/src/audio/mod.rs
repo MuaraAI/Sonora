@@ -6,6 +6,7 @@ use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -36,6 +37,7 @@ pub struct AudioEngine {
     tx: Sender<AudioCmd>,
     snapshot: Arc<Mutex<AudioSnapshot>>,
     eq_state: Arc<Mutex<EqSettings>>,
+    level: Arc<AtomicU32>,
 }
 
 impl AudioEngine {
@@ -43,8 +45,10 @@ impl AudioEngine {
         let (tx, rx) = mpsc::channel::<AudioCmd>();
         let snapshot = Arc::new(Mutex::new(AudioSnapshot::default()));
         let eq_state = Arc::new(Mutex::new(initial_eq));
+        let level = Arc::new(AtomicU32::new(0.0f32.to_bits()));
         let snap_bg = Arc::clone(&snapshot);
         let eq_bg = Arc::clone(&eq_state);
+        let lvl_bg = Arc::clone(&level);
 
         thread::Builder::new()
             .name("sonora-audio".to_string())
@@ -113,7 +117,11 @@ impl AudioEngine {
                                     let new_player = Player::connect_new(handle.mixer());
                                     new_player.set_volume(volume);
                                     new_player.set_speed(speed);
-                                    new_player.append(EqSource::new(source, Arc::clone(&eq_bg)));
+                                    new_player.append(EqSource::new(
+                                        source,
+                                        Arc::clone(&eq_bg),
+                                        Arc::clone(&lvl_bg),
+                                    ));
                                     if start_ms > 0 {
                                         let _ = new_player.try_seek(Duration::from_millis(start_ms));
                                     }
@@ -146,6 +154,7 @@ impl AudioEngine {
                         }
                         Ok(AudioCmd::Pause) => {
                             paused = true;
+                            lvl_bg.store(0.0f32.to_bits(), Ordering::Relaxed);
                             if let Some(p) = player.as_ref() {
                                 p.pause();
                             }
@@ -165,6 +174,7 @@ impl AudioEngine {
                         Ok(AudioCmd::Stop) => {
                             has_active_track = false;
                             paused = false;
+                            lvl_bg.store(0.0f32.to_bits(), Ordering::Relaxed);
                             if let Some(p) = player.as_ref() {
                                 p.stop();
                             }
@@ -201,6 +211,7 @@ impl AudioEngine {
                             if p.empty() {
                                 has_active_track = false;
                                 paused = false;
+                                lvl_bg.store(0.0f32.to_bits(), Ordering::Relaxed);
                                 if let Ok(mut s) = snap_bg.lock() {
                                     s.is_playing = false;
                                     s.position_ms = s.duration_ms;
@@ -223,7 +234,12 @@ impl AudioEngine {
             tx,
             snapshot,
             eq_state,
+            level,
         }
+    }
+
+    pub fn audio_level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed)).clamp(0.0, 1.0)
     }
 
     pub fn update_eq(&self, settings: EqSettings) {
