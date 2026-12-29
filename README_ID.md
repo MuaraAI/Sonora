@@ -8,7 +8,7 @@
 
 Sonora adalah pemutar musik Android open-source buatan MuaraAI bersama [Mediora](https://github.com/MuaraAI/mediora). Lagu YouTube bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
 
-Versi saat ini adalah `0.0.20` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk `0.0.21`. Di Android, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk Desktop, info versi, dan kebijakan URL/header. Aplikasi tidak membawa runtime Python maupun WebView.
+Versi saat ini adalah `0.0.21` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk `0.0.22`. Di Android, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk Desktop, info versi, dan kebijakan URL/header. Aplikasi tidak membawa runtime Python maupun WebView.
 
 ## Tangkapan Layar (v0.0.10)
 
@@ -31,7 +31,7 @@ Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 | Cold startup (`am start -W`, steady-state) | **1.11 detik** (`1,108 ms`; launch pertama setelah install `1.84 detik` saat ART dexopt awal) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Fitur Utama (0.0.20)
+## Fitur Utama (0.0.21)
 
 - Pemutaran terpadu dari `MediaStore`, banyak folder SAF pilihan user (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube Music `WEB_REMIX` (pencarian lagu, cover kotak HD, dan autoplay Up-Next).
 - Cache streaming LRU 256 MB (`SimpleCache`), prefetch lagu berikutnya di progres 70%, pilihan kualitas audio (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, watchdog stall playback, `ExtractionCooldown` (429/403), dan pelacak estimasi kuota data.

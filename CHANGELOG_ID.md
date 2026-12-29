@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.21] - 2026-12-29
+
+### Diperbaiki
+- **Gap/bar hitam pada cover lagu YouTube (`SonoraApp.kt`, `Models.kt`)**: menambahkan `YouTubeLetterboxCropInterceptor` + `YouTubeLetterboxCropTransformation` global di Coil 3 yang mendeteksi bar hitam atas/bawah bawaan thumbnail `4:3` `i.ytimg.com` (`sddefault.jpg` / `hqdefault.jpg`) dan memotongnya ke `16:9` tajam (`640×360`). Menghilangkan gap hitam di `TrackRow`, `MiniPlayer`, `Home`, `Library`, `Queue`, `Stats`, dan fallback `NowPlayingSheet` tanpa menyentuh video asli `4:3`, `maxresdefault.jpg`, maupun cover `1:1`.
+
 ## [0.0.20] - 2026-12-29
 
 ### Diperbaiki

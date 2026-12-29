@@ -66,6 +66,21 @@ fun hdArtworkCandidates(uri: String?): List<String> {
     return listOf(normalized)
 }
 
+internal fun isLetterboxCandidateYtimgUrl(url: String?): Boolean {
+    val clean = url?.trim().orEmpty()
+    return clean.startsWith("https://i.ytimg.com/vi/") &&
+        (clean.endsWith("/sddefault.jpg") || clean.endsWith("/hqdefault.jpg"))
+}
+
+internal fun letterboxCropHeight4x3(width: Int, height: Int): Int? {
+    if (width <= 0 || height <= 0) return null
+    val ratio = width.toFloat() / height.toFloat()
+    if (kotlin.math.abs(ratio - (4f / 3f)) > 0.05f) return null
+    val targetH = (width * 9) / 16
+    if (targetH <= 0 || targetH >= height) return null
+    return targetH
+}
+
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
     source = source,

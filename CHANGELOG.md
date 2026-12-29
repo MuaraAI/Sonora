@@ -2,6 +2,11 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.21] - 2026-12-29
+
+### Fixed
+- **Black letterbox bars on YouTube cover artwork (`SonoraApp.kt`, `Models.kt`)**: added a global Coil 3 `YouTubeLetterboxCropInterceptor` + `YouTubeLetterboxCropTransformation` that detects baked-in dark top/bottom letterbox bars on `4:3` `i.ytimg.com` `sddefault.jpg` / `hqdefault.jpg` thumbnails and crops them to crisp `16:9` (`640×360`), eliminating black gaps across `TrackRow`, `MiniPlayer`, `Home`, `Library`, `Queue`, `Stats`, and `NowPlayingSheet` fallback covers while leaving true `4:3`, `16:9` `maxresdefault.jpg`, and `1:1` covers untouched.
+
 ## [0.0.20] - 2026-12-29
 
 ### Fixed
