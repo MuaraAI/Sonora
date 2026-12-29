@@ -16,6 +16,7 @@ All notable changes to Sonora will be documented in this file.
 - **macOS:** native build & packaging via CI matrix.
 
 ### Android
+- **Notification & lockscreen cover fix (`SonoraApp.kt`, `SonoraPlaybackService.kt`)**: wired a `LetterboxCroppingBitmapLoader` into `MediaSession` so media notifications & lockscreen artwork reuse YouTube `4:3 → 16:9` dark letterbox cropping plus symmetric pure-black pillarbox cropping for `1:1` Topic covers.
 - **Search & Home bugfixes (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoized `searchLocal` Flow with `remember(searchQuery)`, ran `fetchSearchSuggestions` in parallel so slow suggestions never block live YouTube results, added `suppressSuggestions` so clicking a suggestion or submitting search keeps the dropdown closed, guarded startup `popularTracks` & artist avatar backfill (plus refresh) with `offlineMode`, kept the Home `Popular on YouTube` refresh/retry button visible when history is non-empty, and bumped to `v0.0.22` (`versionCode = 22`).
 
 ## [0.0.21] - 2026-12-29

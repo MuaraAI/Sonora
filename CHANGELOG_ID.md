@@ -16,6 +16,7 @@ Semua perubahan penting pada Sonora dicatat di file ini.
 - **macOS:** build & packaging native melalui CI matrix.
 
 ### Android
+- **Perbaikan cover notifikasi & lockscreen (`SonoraApp.kt`, `SonoraPlaybackService.kt`)**: memasang `LetterboxCroppingBitmapLoader` pada `MediaSession` agar artwork notifikasi & lockscreen ikut memotong bar hitam `4:3 → 16:9` YouTube serta pillarbox hitam simetris pada cover Topic `1:1`.
 - **Perbaikan bug Search & Home (`MainActivity.kt`, `HomeScreen.kt`, `SonoraStrings.kt`)**: memoize Flow `searchLocal` dengan `remember(searchQuery)`, menjalankan `fetchSearchSuggestions` secara paralel agar saran lambat tidak menahan hasil YouTube, menambahkan `suppressSuggestions` agar klik saran/submit menutup dropdown dengan rapi, menahan `popularTracks` startup, backfill avatar artis & refresh saat `offlineMode` aktif, menjaga tombol refresh/retry `Populer di YouTube` tetap muncul di Beranda walau riwayat sudah terisi, serta menaikkan versi ke `v0.0.22` (`versionCode = 22`).
 
 ## [0.0.21] - 2026-12-29
