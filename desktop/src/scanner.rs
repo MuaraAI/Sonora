@@ -244,7 +244,7 @@ pub fn save_square_image(src_path: &str, name: &str) -> Result<String, String> {
     let cropped = decoded.crop_imm(x, y, side, side).resize_exact(
         512,
         512,
-        image::imageops::FilterType::Triangle,
+        image::imageops::FilterType::CatmullRom,
     );
     let dir = dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)

@@ -1,4 +1,7 @@
-use crate::domain::artwork::{crop_letterbox_4x3_rgba, is_letterbox_candidate_ytimg_url};
+use crate::domain::artwork::{
+    center_crop_square_rgba, crop_letterbox_4x3_rgba, hd_artwork_candidates,
+    is_letterbox_candidate_ytimg_url,
+};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -8,7 +11,8 @@ const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ARTWORKS_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_ARTWORK_DIM: u32 = 320;
+const LIST_ARTWORK_DIM: u32 = 256;
+const HERO_ARTWORK_DIM: u32 = 720;
 const MAX_DECODE_DIM: u32 = 4096;
 const MAX_PLAYLIST_BYTES: usize = 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES: u64 = 120 * 1024 * 1024;
@@ -515,6 +519,7 @@ async fn read_text_capped(resp: reqwest::Response, max_bytes: usize) -> Result<S
 fn decode_and_downscale_artwork(
     bytes: &[u8],
     crop_letterbox: bool,
+    max_dim: u32,
 ) -> Option<(u32, u32, Vec<u8>)> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DECODE_DIM);
@@ -530,23 +535,20 @@ fn decode_and_downscale_artwork(
     if crop_letterbox {
         rgba = crop_letterbox_4x3_rgba(rgba);
     }
+    rgba = center_crop_square_rgba(rgba);
     let (w, h) = rgba.dimensions();
-    if w > MAX_ARTWORK_DIM || h > MAX_ARTWORK_DIM {
-        let scale = (MAX_ARTWORK_DIM as f32 / w.max(h) as f32).min(1.0);
-        let nw = (w as f32 * scale).round().max(1.0) as u32;
-        let nh = (h as f32 * scale).round().max(1.0) as u32;
-        rgba = image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::Triangle);
+    if w > max_dim || h > max_dim {
+        let side = max_dim.max(1);
+        rgba = image::imageops::resize(&rgba, side, side, image::imageops::FilterType::CatmullRom);
     }
     let (out_w, out_h) = rgba.dimensions();
     Some((out_w, out_h, rgba.into_raw()))
 }
 
-/// Fetches a cover image (restricted strictly to Sonora managed `file://` dirs
-/// or allowlisted HTTPS YouTube/Google image hosts), crops 4:3 YouTube letterbox
-/// bars to 16:9, downscales to `MAX_ARTWORK_DIM`, and returns RGBA pixels.
-pub async fn fetch_artwork_rgba(
+async fn fetch_artwork_rgba_with_dim(
     client: &reqwest::Client,
     url: &str,
+    max_dim: u32,
 ) -> Option<(u32, u32, Vec<u8>)> {
     if let Some(raw_path) = url.strip_prefix("file://") {
         let url_owned = url.to_string();
@@ -561,7 +563,7 @@ pub async fn fetch_artwork_rgba(
                 return None;
             }
             let bytes = std::fs::read(p).ok()?;
-            decode_and_downscale_artwork(&bytes, false)
+            decode_and_downscale_artwork(&bytes, false, max_dim)
         })
         .await
         .ok()
@@ -580,7 +582,11 @@ pub async fn fetch_artwork_rgba(
         }
         touch_mtime(&cached_for_read);
         let bytes = std::fs::read(&cached_for_read).ok()?;
-        decode_and_downscale_artwork(&bytes, is_letterbox_candidate_ytimg_url(&url_for_read))
+        decode_and_downscale_artwork(
+            &bytes,
+            is_letterbox_candidate_ytimg_url(&url_for_read),
+            max_dim,
+        )
     })
     .await
     .ok()
@@ -618,11 +624,37 @@ pub async fn fetch_artwork_rgba(
         {
             evict_lru_if_needed(&dir, MAX_IMAGE_CACHE_BYTES);
         }
-        decode_and_downscale_artwork(&body, is_letterbox_candidate_ytimg_url(&url_owned))
+        decode_and_downscale_artwork(&body, is_letterbox_candidate_ytimg_url(&url_owned), max_dim)
     })
     .await
     .ok()
     .flatten()
+}
+
+/// Fetches a list/grid thumbnail (1:1 square, `LIST_ARTWORK_DIM`, CatmullRom).
+pub async fn fetch_artwork_rgba(
+    client: &reqwest::Client,
+    url: &str,
+) -> Option<(u32, u32, Vec<u8>)> {
+    fetch_artwork_rgba_with_dim(client, url, LIST_ARTWORK_DIM).await
+}
+
+/// Fetches a high-resolution Now Playing cover (tries `maxresdefault.jpg` →
+/// `sddefault.jpg` → `hqdefault.jpg`, skipping YouTube's tiny 120×90 placeholder).
+pub async fn fetch_hero_artwork_rgba(
+    client: &reqwest::Client,
+    url: &str,
+) -> Option<(u32, u32, Vec<u8>)> {
+    for candidate in hd_artwork_candidates(url) {
+        if let Some((w, h, rgba)) =
+            fetch_artwork_rgba_with_dim(client, &candidate, HERO_ARTWORK_DIM).await
+        {
+            if w >= 180 && h >= 180 {
+                return Some((w, h, rgba));
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -652,8 +684,9 @@ mod tests {
         let img = image::RgbaImage::from_pixel(800, 600, image::Rgba([20, 120, 200, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
         img.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let (w, h, rgba) = decode_and_downscale_artwork(png.get_ref(), false).unwrap();
-        assert_eq!((w, h), (320, 240));
-        assert_eq!(rgba.len(), 320 * 240 * 4);
+        let (w, h, rgba) =
+            decode_and_downscale_artwork(png.get_ref(), false, LIST_ARTWORK_DIM).unwrap();
+        assert_eq!((w, h), (256, 256));
+        assert_eq!(rgba.len(), 256 * 256 * 4);
     }
 }
