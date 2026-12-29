@@ -86,6 +86,17 @@ pub enum StatsSourceFilter {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(NavTab),
+    NavBack,
+    NavForward,
+    ToggleSidebar,
+    ToggleEqModal,
+    OpenTrackMenu(Option<Track>),
+    CloseModals,
+    Noop,
+    LibrarySearchInput(String),
+    ToggleMute,
+    CopyUserId,
+    UserIdCopied(bool),
     OpenNowPlaying,
     CloseNowPlaying,
     SetLibraryFilter(LibraryFilter),
@@ -93,7 +104,6 @@ pub enum Message {
     ToggleLibraryGrid,
     RefreshDiscovery,
     DiscoveryLoaded(Vec<Track>),
-    SearchArtist(String),
     OpenArtist(String, Option<String>),
     ArtistTracksLoaded(String, Vec<Track>),
     CloseArtist,
@@ -225,7 +235,6 @@ pub enum Message {
     OpenUrl(&'static str),
     CheckUpdates,
     UpdateCheckFinished(Result<(String, String), String>),
-    ExportWrappedCard(crate::share_card::CardFormat),
     ExportLyricCard,
     Tick,
     DismissStatus,
@@ -238,6 +247,14 @@ pub struct SonoraApp {
     pub queue: QueueManager,
     pub tab: NavTab,
     pub prev_tab: NavTab,
+    pub nav_back: Vec<NavTab>,
+    pub nav_forward: Vec<NavTab>,
+    pub sidebar_collapsed: Option<bool>,
+    pub eq_modal_open: bool,
+    pub menu_track: Option<Track>,
+    pub library_search: String,
+    pub muted: bool,
+    pub prev_volume: f32,
     pub library_filter: LibraryFilter,
     pub library_sort: LibrarySort,
     pub library_grid: bool,
@@ -354,6 +371,14 @@ impl SonoraApp {
             queue: QueueManager::default(),
             tab: NavTab::Home,
             prev_tab: NavTab::Home,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            sidebar_collapsed: None,
+            eq_modal_open: false,
+            menu_track: None,
+            library_search: String::new(),
+            muted: prefs.volume <= 0.001,
+            prev_volume: if prefs.volume > 0.001 { prefs.volume } else { 0.8 },
             library_filter: LibraryFilter::All,
             library_sort: LibrarySort::Recent,
             library_grid: false,
@@ -490,9 +515,14 @@ impl SonoraApp {
                 key, modifiers, ..
             }) = event
             {
+                if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) {
+                    return Some(Message::CloseModals);
+                }
                 if modifiers.control() {
                     return match key {
-                        iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("f") => {
+                        iced::keyboard::Key::Character(c)
+                            if c.eq_ignore_ascii_case("f") || c.eq_ignore_ascii_case("k") =>
+                        {
                             Some(Message::Navigate(NavTab::Search))
                         }
                         iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("l") => {
@@ -522,12 +552,18 @@ impl SonoraApp {
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         match msg {
             Message::Navigate(tab) => {
-                if self.tab != NavTab::NowPlaying && self.tab != NavTab::ArtistDetail {
-                    self.prev_tab = self.tab;
+                if self.tab != tab {
+                    if self.tab != NavTab::NowPlaying && self.tab != NavTab::ArtistDetail {
+                        self.prev_tab = self.tab;
+                    }
+                    self.nav_back.push(self.tab);
+                    if self.nav_back.len() > 24 {
+                        self.nav_back.remove(0);
+                    }
+                    self.nav_forward.clear();
                 }
                 self.tab = tab;
-                self.picker_track = None;
-                self.edit_track_id = None;
+                self.close_all_modals();
                 self.confirm_delete_track = None;
                 if tab != NavTab::Library {
                     self.select_mode = false;
@@ -541,6 +577,95 @@ impl SonoraApp {
                     self.refresh_playlists();
                 }
                 self.queue_visible_artworks()
+            }
+            Message::NavBack => {
+                if let Some(prev) = self.nav_back.pop() {
+                    self.nav_forward.push(self.tab);
+                    self.tab = prev;
+                    self.close_all_modals();
+                    if prev == NavTab::Stats {
+                        self.refresh_stats();
+                    } else if prev == NavTab::Library {
+                        self.refresh_library();
+                    } else if prev == NavTab::Playlists {
+                        self.refresh_playlists();
+                    }
+                    return self.queue_visible_artworks();
+                }
+                Task::none()
+            }
+            Message::NavForward => {
+                if let Some(next) = self.nav_forward.pop() {
+                    self.nav_back.push(self.tab);
+                    self.tab = next;
+                    self.close_all_modals();
+                    if next == NavTab::Stats {
+                        self.refresh_stats();
+                    } else if next == NavTab::Library {
+                        self.refresh_library();
+                    } else if next == NavTab::Playlists {
+                        self.refresh_playlists();
+                    }
+                    return self.queue_visible_artworks();
+                }
+                Task::none()
+            }
+            Message::ToggleSidebar => {
+                self.sidebar_collapsed = match self.sidebar_collapsed {
+                    None => Some(true),
+                    Some(true) => Some(false),
+                    Some(false) => Some(true),
+                };
+                Task::none()
+            }
+            Message::ToggleEqModal => {
+                let open = !self.eq_modal_open;
+                self.close_all_modals();
+                self.eq_modal_open = open;
+                Task::none()
+            }
+            Message::OpenTrackMenu(opt) => {
+                let had = opt.is_some();
+                self.close_all_modals();
+                if had {
+                    self.menu_track = opt;
+                }
+                Task::none()
+            }
+            Message::CloseModals => {
+                self.close_all_modals();
+                self.confirm_delete_track = None;
+                self.confirm_delete_playlist = None;
+                Task::none()
+            }
+            Message::Noop => Task::none(),
+            Message::LibrarySearchInput(q) => {
+                self.library_search = q;
+                Task::none()
+            }
+            Message::ToggleMute => {
+                if self.muted || self.volume <= 0.001 {
+                    let restored = self.prev_volume.clamp(0.1, 1.0);
+                    self.muted = false;
+                    self.volume = restored;
+                    self.audio.set_volume(restored);
+                } else {
+                    self.prev_volume = self.volume;
+                    self.muted = true;
+                    self.volume = 0.0;
+                    self.audio.set_volume(0.0);
+                }
+                Task::none()
+            }
+            Message::CopyUserId => iced::clipboard::write(self.user_hash_id.clone())
+                .chain(Task::done(Message::UserIdCopied(true))),
+            Message::UserIdCopied(ok) => {
+                self.status_message = Some(if ok {
+                    format!("Copied ID: {}", self.user_hash_id)
+                } else {
+                    "Could not access clipboard".to_string()
+                });
+                Task::none()
             }
             Message::OpenNowPlaying => {
                 if self.queue.current().is_some() {
@@ -586,15 +711,13 @@ impl SonoraApp {
                 self.discovery_tracks = items;
                 self.queue_visible_artworks()
             }
-            Message::SearchArtist(artist) => {
-                self.search_query = artist;
-                self.suggestions.clear();
-                self.run_search()
-            }
             Message::OpenArtist(name, avatar) => {
                 if self.tab != NavTab::ArtistDetail && self.tab != NavTab::NowPlaying {
                     self.prev_tab = self.tab;
                 }
+                self.nav_back.push(self.tab);
+                self.nav_forward.clear();
+                self.close_all_modals();
                 self.active_artist = name.clone();
                 self.active_artist_avatar = avatar;
                 self.tab = NavTab::ArtistDetail;
@@ -639,13 +762,12 @@ impl SonoraApp {
                 Task::none()
             }
             Message::OpenEditTrack(opt) => {
+                self.close_all_modals();
                 if let Some(t) = opt {
                     self.edit_track_id = Some(t.id);
                     self.edit_title = t.title;
                     self.edit_artist = t.artist;
                     self.edit_album = t.album.unwrap_or_default();
-                } else {
-                    self.edit_track_id = None;
                 }
                 Task::none()
             }
@@ -817,6 +939,10 @@ impl SonoraApp {
             Message::VolumeChanged(v) => {
                 let clamped = v.clamp(0.0, 1.0);
                 self.volume = clamped;
+                self.muted = clamped <= 0.001;
+                if !self.muted {
+                    self.prev_volume = clamped;
+                }
                 self.audio.set_volume(clamped);
                 if let Ok(db) = self.db.lock() {
                     let _ = db.set_pref("volume", &format!("{clamped:.2}"));
@@ -1087,8 +1213,12 @@ impl SonoraApp {
                 Task::none()
             }
             Message::OpenPlaylistPicker(track) => {
-                self.picker_track = track;
-                self.refresh_playlists();
+                let had = track.is_some();
+                self.close_all_modals();
+                if had {
+                    self.picker_track = track;
+                    self.refresh_playlists();
+                }
                 Task::none()
             }
             Message::ArtworkLoaded { url, pixels } => {
@@ -1777,24 +1907,6 @@ impl SonoraApp {
                 }
                 Task::none()
             }
-            Message::ExportWrappedCard(fmt) => {
-                let opts = self.wrapped_options(fmt);
-                let img = crate::share_card::render_wrapped_png(
-                    &opts,
-                    self.stats_period_label(),
-                    self.stats_total_ms,
-                    self.stats_streak_days,
-                    &self.user_hash_id,
-                    &self.stats_items,
-                );
-                match crate::share_card::save_card_png(&img, &format!("wrapped_{}", fmt.slug())) {
-                    Ok(p) => {
-                        self.status_message = Some(format!("Saved share card: {}", p.display()));
-                    }
-                    Err(e) => self.status_message = Some(e),
-                }
-                Task::none()
-            }
             Message::ExportLyricCard => {
                 let Some(track) = self.queue.current() else {
                     return Task::none();
@@ -1915,6 +2027,13 @@ impl SonoraApp {
 
     pub fn active_lyric_index(&self) -> Option<usize> {
         active_line_index(&self.lyrics_lines, self.position_ms)
+    }
+
+    pub fn close_all_modals(&mut self) {
+        self.picker_track = None;
+        self.edit_track_id = None;
+        self.menu_track = None;
+        self.eq_modal_open = false;
     }
 
     pub fn home_artists(&self) -> Vec<(String, Option<String>)> {
