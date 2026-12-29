@@ -273,6 +273,12 @@ h3 {
   min-width: 0;
 }
 
+.hero-ios-note {
+  margin: 12px 0 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
 /* Mockup Player Card */
 .hero-card {
   width: 100%;
