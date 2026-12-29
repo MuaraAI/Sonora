@@ -67,6 +67,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +96,7 @@ import coil3.toBitmap
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.domain.StatsAggregator
 import com.muaraai.sonora.domain.model.Track
+import com.muaraai.sonora.domain.model.hdArtworkCandidates
 import com.muaraai.sonora.playback.PlaybackUiState
 import com.muaraai.sonora.playback.RepeatMode
 import com.muaraai.sonora.ui.components.LocalActiveDownloads
@@ -280,11 +282,19 @@ fun NowPlayingSheet(
                     animationSpec = tween(220),
                     label = "artworkCrossfade"
                 ) { art ->
-                    if (!art.isNullOrBlank()) {
+                    val candidates = remember(art) { hdArtworkCandidates(art) }
+                    var candidateIdx by remember(art) { mutableIntStateOf(0) }
+                    val activeArt = candidates.getOrNull(candidateIdx)
+                    if (!activeArt.isNullOrBlank()) {
                         AsyncImage(
-                            model = art,
+                            model = activeArt,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            onError = {
+                                if (candidateIdx < candidates.lastIndex) {
+                                    candidateIdx += 1
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)

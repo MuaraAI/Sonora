@@ -711,15 +711,11 @@ class PlaybackController(
                     )
                     val got = result.getOrNull()
                     if (got == null) {
-                        val detail = result.exceptionOrNull()?.message?.take(60)
+                        val friendly = YouTubeClient.friendlyPlaybackError(result.exceptionOrNull()?.message)
                         _state.update {
                             it.copy(
                                 isBuffering = false,
-                                errorMessage = if (!detail.isNullOrBlank()) {
-                                    "Stream error: $detail"
-                                } else {
-                                    "Could not load audio stream"
-                                }
+                                errorMessage = friendly
                             )
                         }
                         return
