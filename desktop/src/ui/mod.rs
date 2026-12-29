@@ -906,7 +906,7 @@ fn render_quick_pick_tile<'a>(
             .spacing(1)
             .width(Length::Fill),
             if is_active && app.is_playing {
-                eq_bars(app.eq_anim_phase, p.accent)
+                eq_bars(app, p.accent)
             } else {
                 icons::tinted(icons::PLAY_SVG, 14.0, p.accent).into()
             },
@@ -1644,7 +1644,7 @@ fn render_playlists<'a>(
                     row![
                         render_artwork(app, entry.track.artwork_uri.as_deref(), 42.0, 6.0, p),
                         if is_active && app.is_playing {
-                            eq_bars(app.eq_anim_phase, p.accent)
+                            eq_bars(app, p.accent)
                         } else {
                             text(format!("{:02}", idx + 1))
                                 .font(MONO_FONT)
@@ -1860,133 +1860,259 @@ fn render_now_playing<'a>(
     };
 
     let side_by_side = main_width >= 680.0;
-    let art_size = if main_width >= 900.0 { 268.0 } else { 200.0 };
+    let art_size = if side_by_side {
+        if main_width >= 900.0 { 268.0 } else { 220.0 }
+    } else {
+        96.0
+    };
     let source_badge = match app.active_stream_client.as_deref() {
         Some("OFFLINE") => "Offline",
         Some("LOCAL") => "Local",
         _ => track.source.label(),
     };
 
-    let left_col = column![
-        render_artwork(app, track.artwork_uri.as_deref(), art_size, 14.0, p),
-        text(truncate_chars(&track.title, 42))
-            .font(DISPLAY_FONT)
-            .size(21)
-            .color(p.text),
-        row![
-            text(truncate_chars(&track.artist, 28))
-                .font(BODY_FONT)
-                .size(14)
-                .color(p.muted),
-            container(text(source_badge).font(MONO_FONT).size(10).color(p.accent))
+    let hero_art: Element<'a, Message> = if let Some(handle) = app
+        .now_playing_artwork
+        .as_ref()
+        .filter(|(k, _)| track.artwork_uri.as_deref() == Some(k.as_str()))
+        .map(|(_, h)| h.clone())
+    {
+        container(
+            iced_image::Image::new(handle)
+                .width(Length::Fixed(art_size))
+                .height(Length::Fixed(art_size))
+                .content_fit(iced::ContentFit::Cover)
+                .border_radius(if side_by_side { 14.0 } else { 10.0 }),
+        )
+        .width(art_size)
+        .height(art_size)
+        .into()
+    } else {
+        render_artwork(
+            app,
+            track.artwork_uri.as_deref(),
+            art_size,
+            if side_by_side { 14.0 } else { 10.0 },
+            p,
+        )
+    };
+
+    let meta_badges = row![
+        text(truncate_chars(&track.artist, if side_by_side { 28 } else { 20 }))
+            .font(BODY_FONT)
+            .size(13)
+            .color(p.muted),
+        container(text(source_badge).font(MONO_FONT).size(10).color(p.accent))
+            .padding([2, 8])
+            .style(move |_| card_style_alt(p)),
+        if app.queue.current_repeat_target() > 1 {
+            Element::from(
+                container(
+                    text(format!(
+                        "Repeat {}/{}",
+                        app.queue.current_iteration,
+                        app.queue.current_repeat_target()
+                    ))
+                    .font(MONO_FONT)
+                    .size(10)
+                    .color(p.accent),
+                )
                 .padding([2, 8])
                 .style(move |_| card_style_alt(p)),
-            if app.queue.current_repeat_target() > 1 {
-                Element::from(
-                    container(
-                        text(format!(
-                            "Repeat {}/{}",
-                            app.queue.current_iteration,
-                            app.queue.current_repeat_target()
-                        ))
-                        .font(MONO_FONT)
-                        .size(10)
-                        .color(p.accent),
-                    )
-                    .padding([2, 8])
-                    .style(move |_| card_style_alt(p)),
-                )
-            } else {
-                Element::from(space().width(0))
-            },
-        ]
-        .spacing(8)
-        .align_y(Vertical::Center),
-        row![
-            icon_btn_tip(
-                if track.is_liked {
-                    icons::HEART_FILLED_SVG
-                } else {
-                    icons::HEART_SVG
-                },
-                20.0,
-                if track.is_liked { p.accent } else { p.muted },
-                p,
-                s.liked,
-                Message::ToggleLike(track.clone()),
-            ),
-            icon_btn_tip(
-                icons::LIST_PLUS_SVG,
-                20.0,
-                p.muted,
-                p,
-                s.add_to_playlist,
-                Message::OpenPlaylistPicker(Some(track.clone())),
-            ),
-            if track.source == TrackSource::YouTube {
-                let is_saved = app.downloaded_ids.contains(&track.id);
-                let is_dl = app.downloading_ids.contains(&track.id);
-                icon_btn_tip(
-                    if is_saved {
-                        icons::CHECK_SVG
-                    } else {
-                        icons::DOWNLOAD_SVG
-                    },
-                    18.0,
-                    if is_saved || is_dl { p.accent } else { p.muted },
-                    p,
-                    if is_saved {
-                        "Saved offline"
-                    } else {
-                        s.download_offline
-                    },
-                    if is_saved {
-                        Message::Noop
-                    } else {
-                        Message::DownloadTrackOffline(track.clone())
-                    },
-                )
-            } else {
-                space().width(0).into()
-            },
-            ghost_btn(format_speed_label(app.speed), p, Message::CycleSpeed),
-            button(
-                row![
-                    icons::tinted(
-                        icons::SLEEP_SVG,
-                        14.0,
-                        if app.sleep_remaining_sec.is_some() || app.sleep_end_of_track {
-                            p.accent
-                        } else {
-                            p.muted
-                        }
-                    ),
-                    text(sleep_label(app.sleep_remaining_sec, app.sleep_end_of_track))
-                        .font(MONO_FONT)
-                        .size(11)
-                        .color(if app.sleep_remaining_sec.is_some() || app.sleep_end_of_track {
-                            p.accent
-                        } else {
-                            p.muted
-                        }),
-                ]
-                .spacing(4)
-                .align_y(Vertical::Center),
             )
-            .padding([6, 8])
-            .style(move |_t, st| ghost_style(p, st))
-            .on_press(Message::CycleSleepTimer),
-        ]
-        .spacing(8)
-        .align_y(Vertical::Center),
+        } else {
+            Element::from(space().width(0))
+        },
     ]
-    .spacing(12)
-    .align_x(Horizontal::Center)
-    .width(if side_by_side {
-        Length::Fixed(300.0)
+    .spacing(8)
+    .align_y(Vertical::Center)
+    .wrap();
+
+    let actions_row = row![
+        icon_btn_tip(
+            if track.is_liked {
+                icons::HEART_FILLED_SVG
+            } else {
+                icons::HEART_SVG
+            },
+            if side_by_side { 20.0 } else { 17.0 },
+            if track.is_liked { p.accent } else { p.muted },
+            p,
+            s.liked,
+            Message::ToggleLike(track.clone()),
+        ),
+        icon_btn_tip(
+            icons::LIST_PLUS_SVG,
+            if side_by_side { 20.0 } else { 17.0 },
+            p.muted,
+            p,
+            s.add_to_playlist,
+            Message::OpenPlaylistPicker(Some(track.clone())),
+        ),
+        if track.source == TrackSource::YouTube {
+            let is_saved = app.downloaded_ids.contains(&track.id);
+            let is_dl = app.downloading_ids.contains(&track.id);
+            icon_btn_tip(
+                if is_saved {
+                    icons::CHECK_SVG
+                } else {
+                    icons::DOWNLOAD_SVG
+                },
+                if side_by_side { 18.0 } else { 16.0 },
+                if is_saved || is_dl { p.accent } else { p.muted },
+                p,
+                if is_saved {
+                    "Saved offline"
+                } else {
+                    s.download_offline
+                },
+                if is_saved {
+                    Message::Noop
+                } else {
+                    Message::DownloadTrackOffline(track.clone())
+                },
+            )
+        } else {
+            space().width(0).into()
+        },
+        ghost_btn(format_speed_label(app.speed), p, Message::CycleSpeed),
+        button(
+            row![
+                icons::tinted(
+                    icons::SLEEP_SVG,
+                    14.0,
+                    if app.sleep_remaining_sec.is_some() || app.sleep_end_of_track {
+                        p.accent
+                    } else {
+                        p.muted
+                    }
+                ),
+                text(sleep_label(app.sleep_remaining_sec, app.sleep_end_of_track))
+                    .font(MONO_FONT)
+                    .size(11)
+                    .color(if app.sleep_remaining_sec.is_some() || app.sleep_end_of_track {
+                        p.accent
+                    } else {
+                        p.muted
+                    }),
+            ]
+            .spacing(4)
+            .align_y(Vertical::Center),
+        )
+        .padding([6, 8])
+        .style(move |_t, st| ghost_style(p, st))
+        .on_press(Message::CycleSleepTimer),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center)
+    .wrap();
+
+    let left_col: Element<'a, Message> = if side_by_side {
+        let mut up_next_items = column![].spacing(4);
+        if let Some(cur_idx) = app.queue.current_index {
+            for (offset, t) in app.queue.items.iter().skip(cur_idx + 1).take(3).enumerate() {
+                let q_idx = cur_idx + 1 + offset;
+                up_next_items = up_next_items.push(
+                    button(
+                        row![
+                            render_artwork(app, t.artwork_uri.as_deref(), 32.0, 5.0, p),
+                            column![
+                                text(truncate_chars(&t.title, 26))
+                                    .font(BODY_FONT)
+                                    .size(12)
+                                    .color(p.text),
+                                text(truncate_chars(&t.artist, 22))
+                                    .font(BODY_FONT)
+                                    .size(10)
+                                    .color(p.muted),
+                            ]
+                            .spacing(1)
+                            .width(Length::Fill),
+                        ]
+                        .spacing(8)
+                        .align_y(Vertical::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([4, 6])
+                    .style(move |_t, st| button::Style {
+                        background: Some(Background::Color(if matches!(st, button::Status::Hovered) {
+                            p.surface_hover
+                        } else {
+                            Color::TRANSPARENT
+                        })),
+                        border: Border {
+                            radius: 6.0.into(),
+                            ..Default::default()
+                        },
+                        text_color: p.text,
+                        ..Default::default()
+                    })
+                    .on_press(Message::JumpToQueueIndex(q_idx)),
+                );
+            }
+        }
+        let has_up_next = app
+            .queue
+            .current_index
+            .map(|i| i + 1 < app.queue.items.len())
+            .unwrap_or(false);
+
+        let mut stack_col = column![
+            hero_art,
+            text(truncate_chars(&track.title, 42))
+                .font(DISPLAY_FONT)
+                .size(21)
+                .color(p.text),
+            meta_badges,
+            actions_row,
+            space().height(2),
+            now_playing_visualizer(app, p),
+        ]
+        .spacing(10)
+        .align_x(Horizontal::Center);
+
+        if has_up_next {
+            stack_col = stack_col.push(
+                container(
+                    column![
+                        text("UP NEXT")
+                            .font(MONO_FONT)
+                            .size(10)
+                            .color(p.muted),
+                        up_next_items,
+                    ]
+                    .spacing(6),
+                )
+                .padding([10, 10])
+                .width(Length::Fill)
+                .style(move |_| card_style_alt(p)),
+            );
+        }
+
+        styled_scroll(stack_col, p)
+            .width(Length::Fixed(300.0))
+            .height(Length::Fill)
+            .into()
     } else {
-        Length::Fill
-    });
+        // Horizontal compact header gives Lyrics ~200px more height on narrow screens
+        row![
+            hero_art,
+            column![
+                text(truncate_chars(&track.title, 32))
+                    .font(DISPLAY_SEMIBOLD)
+                    .size(16)
+                    .color(p.text),
+                meta_badges,
+                actions_row,
+            ]
+            .spacing(5)
+            .width(Length::Fill),
+        ]
+        .spacing(12)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
+    };
 
     let mut lyrics_list = column![].spacing(6);
     if app.lyrics_loading {
@@ -3531,7 +3657,7 @@ fn render_track_row<'a>(
         .center_x(26)
         .into()
     } else if is_active && app.is_playing {
-        container(eq_bars(app.eq_anim_phase, p.accent))
+        container(eq_bars(app, p.accent))
             .width(26)
             .center_x(26)
             .into()
@@ -4540,26 +4666,26 @@ fn animated_logo<'a>(app: &'a SonoraApp, size: f32, p: Palette) -> Element<'a, M
     if !app.is_playing {
         return icons::logo_mark(size).into();
     }
-    let frames: [[f32; 5]; 4] = [
-        [0.34, 0.56, 0.78, 0.44, 0.30],
-        [0.48, 0.38, 0.62, 0.74, 0.42],
-        [0.28, 0.72, 0.50, 0.40, 0.56],
-        [0.54, 0.46, 0.72, 0.60, 0.34],
-    ];
-    let bars = frames[(app.eq_anim_phase as usize) % 4];
+    let phase = app.anim_phase;
+    let boost = 0.68 + 0.32 * app.audio_level;
+    let freqs = [1.4f32, 1.9, 1.2, 2.1, 1.6];
+    let offsets = [0.0f32, 1.2, 2.4, 3.6, 4.9];
+    let bases = [0.36f32, 0.50, 0.62, 0.48, 0.34];
     let bw = (size * 0.11).max(2.5);
     let gap = (size * 0.055).max(1.5);
     let max_h = size * 0.72;
     let colors = [
-        Color { a: 0.72, ..p.accent },
+        Color { a: 0.74, ..p.accent },
         p.accent,
         p.text,
         p.accent,
-        Color { a: 0.72, ..p.accent },
+        Color { a: 0.74, ..p.accent },
     ];
     let mut r = row![].spacing(gap).align_y(Vertical::Center);
-    for (i, ratio) in bars.into_iter().enumerate() {
-        let h = (max_h * ratio).max(4.0);
+    for i in 0..5 {
+        let wave = 0.5 + 0.5 * (phase * freqs[i] + offsets[i]).sin();
+        let ratio = (bases[i] * 0.45 + wave * 0.55) * boost;
+        let h = (max_h * ratio).clamp(4.0, max_h);
         let c = colors[i];
         r = r.push(
             container(space().width(bw).height(h)).style(move |_| container::Style {
@@ -4585,6 +4711,44 @@ fn animated_logo<'a>(app: &'a SonoraApp, size: f32, p: Palette) -> Element<'a, M
             },
             ..Default::default()
         })
+        .into()
+}
+
+fn now_playing_visualizer<'a>(app: &'a SonoraApp, p: Palette) -> Element<'a, Message> {
+    let count = 18usize;
+    let phase = app.anim_phase;
+    let energy = if app.is_playing {
+        (0.28 + app.audio_level * 0.72).clamp(0.2, 1.0)
+    } else {
+        0.12
+    };
+    let max_h = 30.0f32;
+    let mut r = row![].spacing(4).align_y(Vertical::Center).height(max_h + 4.0);
+    for i in 0..count {
+        let t = i as f32;
+        let env = (std::f32::consts::PI * (t + 0.5) / count as f32).sin();
+        let wave = 0.5
+            + 0.5
+                * (phase * (1.2 + (i % 3) as f32 * 0.35) + t * 0.62)
+                    .sin();
+        let h = (4.0 + max_h * env * energy * (0.35 + 0.65 * wave)).clamp(3.0, max_h);
+        let alpha = (0.35 + 0.55 * env * energy).clamp(0.2, 0.9);
+        let c = Color { a: alpha, ..p.accent };
+        r = r.push(
+            container(space().width(4.0).height(h)).style(move |_| container::Style {
+                background: Some(Background::Color(c)),
+                border: Border {
+                    radius: 2.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+        );
+    }
+    container(r)
+        .width(Length::Fill)
+        .center_x(Length::Fill)
+        .padding([4, 0])
         .into()
 }
 
@@ -4644,15 +4808,13 @@ fn skeleton_rows<'a>(count: usize, p: Palette) -> Element<'a, Message> {
     col.into()
 }
 
-fn eq_bars<'a>(phase: u8, color: Color) -> Element<'a, Message> {
-    let heights = [
-        [6.0_f32, 13.0, 9.0, 15.0, 7.0],
-        [12.0, 7.0, 15.0, 8.0, 11.0],
-        [15.0, 11.0, 6.0, 12.0, 14.0],
-        [8.0, 15.0, 12.0, 6.0, 9.0],
-    ][(phase as usize) % 4];
+fn eq_bars<'a>(app: &'a SonoraApp, color: Color) -> Element<'a, Message> {
+    let phase = app.anim_phase;
+    let boost = 0.62 + 0.38 * app.audio_level;
     let mut r = row![].spacing(2).align_y(Vertical::Bottom).height(16);
-    for h in heights {
+    for i in 0..5 {
+        let wave = 0.5 + 0.5 * (phase * (1.3 + (i % 3) as f32 * 0.45) + i as f32 * 1.15).sin();
+        let h = (4.0 + 12.0 * wave * boost).clamp(3.0, 16.0);
         r = r.push(
             container(space().width(2.5).height(h)).style(move |_| container::Style {
                 background: Some(Background::Color(color)),
