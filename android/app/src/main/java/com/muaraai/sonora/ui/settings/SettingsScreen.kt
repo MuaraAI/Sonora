@@ -2,6 +2,7 @@ package com.muaraai.sonora.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -535,6 +536,27 @@ fun SettingsScreen(
                         value = "github.com/MuaraAI/Sonora",
                         onClick = { openExternalUrl("https://github.com/MuaraAI/Sonora") }
                     )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                    SettingsNavRow(
+                        label = strings.reportBug,
+                        value = strings.reportBugSubtitle,
+                        onClick = {
+                            val device = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+                            val url = "https://github.com/MuaraAI/Sonora/issues/new" +
+                                "?template=bug_report.yml" +
+                                "&app-version=${Uri.encode("v$appVersion")}" +
+                                "&device=${Uri.encode(device)}"
+                            openExternalUrl(url)
+                        }
+                    )
+                    SettingsNavRow(
+                        label = strings.requestFeature,
+                        value = strings.requestFeatureSubtitle,
+                        onClick = {
+                            openExternalUrl("https://github.com/MuaraAI/Sonora/issues/new?template=feature_request.yml")
+                        }
+                    )
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
                     Text(
                         text = strings.supportDonate,
                         style = MaterialTheme.typography.bodySmall,

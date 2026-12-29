@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Sonora Website & Downloads
+    url: https://sonora.muaraai.com
+    about: Latest APK releases, benchmarks, and overview.
+  - name: Latest Releases
+    url: https://github.com/MuaraAI/Sonora/releases/latest
+    about: Check if a newer version already fixes your issue.
