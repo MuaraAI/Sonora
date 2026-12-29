@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -123,7 +124,8 @@ fun NowPlayingSheet(
     onCreatePlaylistAndAdd: (String, Track) -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
-    onCancelDownload: ((Track) -> Unit)? = null
+    onCancelDownload: ((Track) -> Unit)? = null,
+    onOpenEqualizer: (() -> Unit)? = null
 ) {
     val track = state.currentTrack ?: return
     val palette = SonoraTheme.colors
@@ -653,10 +655,19 @@ fun NowPlayingSheet(
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenEqualizer != null) {
+                        IconButton(onClick = onOpenEqualizer) {
+                            Icon(
+                                imageVector = Icons.Rounded.Equalizer,
+                                contentDescription = strings.equalizer,
+                                tint = palette.text
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenLyrics) {
                         Icon(
                             imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Lyrics",
+                            contentDescription = strings.lyrics,
                             tint = palette.text
                         )
                     }

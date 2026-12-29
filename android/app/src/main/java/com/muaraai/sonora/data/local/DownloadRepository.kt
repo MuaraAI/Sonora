@@ -62,7 +62,7 @@ class DownloadRepository(
             }
     }
 
-    suspend fun enqueue(track: Track) = withContext(Dispatchers.IO) {
+    suspend fun enqueue(track: Track, wifiOnly: Boolean = false) = withContext(Dispatchers.IO) {
         val existing = trackDao.getById(track.id)
         val merged = if (existing != null) {
             track.toEntity(addedAt = existing.addedAt).copy(
@@ -87,7 +87,9 @@ class DownloadRepository(
             .setInputData(workDataOf(DownloadWorker.KEY_TRACK_ID to track.id))
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(
+                        if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+                    )
                     .build()
             )
             .addTag(TAG_ALL_DOWNLOADS)

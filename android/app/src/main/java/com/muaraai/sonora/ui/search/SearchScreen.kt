@@ -76,6 +76,9 @@ fun SearchScreen(
     onRetry: (() -> Unit)? = null,
     onRemoveHistoryItem: ((String) -> Unit)? = null,
     isLoadingPopular: Boolean = false,
+    suggestions: List<String> = emptyList(),
+    onSuggestionClick: ((String) -> Unit)? = null,
+    offlineMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -143,6 +146,49 @@ fun SearchScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         )
+
+        if (query.isNotBlank() && suggestions.isNotEmpty() && !offlineMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface)
+            ) {
+                suggestions.take(5).forEach { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                focusManager.clearFocus()
+                                if (onSuggestionClick != null) {
+                                    onSuggestionClick(suggestion)
+                                } else {
+                                    onQueryChange(suggestion)
+                                    onSubmitQuery(suggestion)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = palette.muted
+                        )
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -303,12 +349,23 @@ fun SearchScreen(
 
                 item {
                     Text(
-                        text = "YouTube",
+                        text = if (offlineMode) strings.offlineMode else "YouTube",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.muted,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
                     )
                 }
+
+                if (offlineMode) {
+                    item {
+                        Text(
+                            text = strings.offlineModeSearchHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+                } else {
 
                 if (isSearchingYouTube) {
                     item {
@@ -375,6 +432,7 @@ fun SearchScreen(
                         onLongClick = onOpenTrackActions?.let { fn -> { if (!isSearchingYouTube) fn(track) } },
                         modifier = Modifier.alpha(if (isSearchingYouTube) 0.55f else 1f)
                     )
+                }
                 }
             }
         }

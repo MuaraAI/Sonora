@@ -245,6 +245,61 @@ object YouTubeClient {
             }
         }
 
+    suspend fun fetchSearchSuggestions(query: String, limit: Int = 8): List<String> =
+        withContext(Dispatchers.IO) {
+            val clean = query.trim()
+            if (clean.length < 2) return@withContext emptyList()
+            coroutineContext.ensureActive()
+            try {
+                val body = buildJsonObject {
+                    put("input", clean)
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", "WEB_REMIX")
+                            put("clientVersion", YTM_CLIENT_VERSION)
+                            put("hl", currentLocaleHl())
+                            put("gl", currentLocaleGl())
+                        }
+                    }
+                }.toString()
+                val responseText = postWebRemix(
+                    "https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false",
+                    body
+                )
+                parseSearchSuggestionsJson(responseText, limit.coerceIn(1, 12))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+
+    internal fun parseSearchSuggestionsJson(responseText: String, limit: Int = 8): List<String> {
+        if (responseText.isBlank()) return emptyList()
+        return runCatching {
+            val root = json.parseToJsonElement(responseText).jsonObject
+            val contents = root["contents"]?.jsonArray ?: return@runCatching emptyList()
+            val out = LinkedHashSet<String>()
+            for (section in contents) {
+                val sectionContents = section.jsonObject["searchSuggestionsSectionRenderer"]
+                    ?.jsonObject?.get("contents")?.jsonArray ?: continue
+                for (item in sectionContents) {
+                    if (out.size >= limit) break
+                    val renderer = item.jsonObject["searchSuggestionRenderer"]?.jsonObject ?: continue
+                    val text = renderer["navigationEndpoint"]
+                        ?.jsonObject?.get("searchEndpoint")
+                        ?.jsonObject?.get("query")?.jsonPrimitive?.content
+                        ?: renderer["suggestion"]?.jsonObject?.get("runs")?.jsonArray
+                            ?.joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
+                    val trimmed = text?.trim().orEmpty()
+                    if (trimmed.isNotEmpty()) out.add(trimmed)
+                }
+                if (out.size >= limit) break
+            }
+            out.toList()
+        }.getOrDefault(emptyList())
+    }
+
     private fun searchMusicWebRemix(query: String, limit: Int): List<YouTubeSearchItem> {
         val body = buildJsonObject {
             put("query", query)

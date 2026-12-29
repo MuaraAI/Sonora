@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import com.muaraai.sonora.playback.EqMath
+import com.muaraai.sonora.playback.EqPreset
 import com.muaraai.sonora.ui.theme.AppLanguage
 import java.io.IOException
 import java.time.ZoneId
@@ -43,7 +45,12 @@ data class SonoraPrefs(
     val userNumberId: String = "",
     val userHashId: String = "",
     val profileAvatarUri: String = "",
-    val lastSeenVersionCode: Int = 0
+    val lastSeenVersionCode: Int = 0,
+    val offlineMode: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false,
+    val eqEnabled: Boolean = false,
+    val eqPreset: EqPreset = EqPreset.FLAT,
+    val eqBandsDb: List<Int> = EqPreset.FLAT.bandsDb
 )
 
 object PinnedPlaylistRules {
@@ -87,6 +94,11 @@ class UserPreferences(private val context: Context) {
         val USER_HASH_ID = stringPreferencesKey("user_hash_id")
         val PROFILE_AVATAR_URI = stringPreferencesKey("profile_avatar_uri")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+        val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS_DB = stringPreferencesKey("eq_bands_db")
     }
 
     val prefsFlow: Flow<SonoraPrefs> = context.sonoraDataStore.data
@@ -137,7 +149,14 @@ class UserPreferences(private val context: Context) {
             userNumberId = prefs[Keys.USER_NUMBER_ID].orEmpty(),
             userHashId = prefs[Keys.USER_HASH_ID].orEmpty(),
             profileAvatarUri = prefs[Keys.PROFILE_AVATAR_URI].orEmpty(),
-            lastSeenVersionCode = (prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0).coerceAtLeast(0)
+            lastSeenVersionCode = (prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0).coerceAtLeast(0),
+            offlineMode = prefs[Keys.OFFLINE_MODE] ?: false,
+            wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
+            eqPreset = prefs[Keys.EQ_PRESET]
+                ?.let { raw -> runCatching { EqPreset.valueOf(raw) }.getOrNull() }
+                ?: EqPreset.FLAT,
+            eqBandsDb = EqMath.parseBandsCsv(prefs[Keys.EQ_BANDS_DB].orEmpty())
         )
     }
 
@@ -319,6 +338,31 @@ class UserPreferences(private val context: Context) {
         if (versionCode <= 0) return
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.LAST_SEEN_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun setOfflineMode(enabled: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.OFFLINE_MODE] = enabled
+        }
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.WIFI_ONLY_DOWNLOADS] = enabled
+        }
+    }
+
+    suspend fun setEqEnabled(enabled: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setEqPreset(preset: EqPreset, bandsDb: List<Int> = preset.bandsDb) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.EQ_PRESET] = preset.name
+            prefs[Keys.EQ_BANDS_DB] = EqMath.toBandsCsv(bandsDb)
         }
     }
 }

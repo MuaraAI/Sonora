@@ -173,7 +173,16 @@ data class SonoraStrings(
     val decryptBackupBody: String,
     val passphrasePlaceholder: String,
     val saveFile: String,
-    val chooseFile: String
+    val chooseFile: String,
+    val equalizer: String,
+    val equalizerSubtitle: String,
+    val offlineMode: String,
+    val offlineModeSubtitle: String,
+    val wifiOnlyDownloads: String,
+    val wifiOnlyDownloadsSubtitle: String,
+    val offlineModeSearchHint: String,
+    val onLabel: String,
+    val offLabel: String
 )
 
 val EnStrings = SonoraStrings(
@@ -340,7 +349,16 @@ val EnStrings = SonoraStrings(
     decryptBackupBody = "Enter the passphrase used when creating this .sonora backup.",
     passphrasePlaceholder = "Passphrase",
     saveFile = "Save file",
-    chooseFile = "Choose file"
+    chooseFile = "Choose file",
+    equalizer = "Equalizer",
+    equalizerSubtitle = "5-band audio equalizer & presets",
+    offlineMode = "Offline mode",
+    offlineModeSubtitle = "Only play local and downloaded tracks",
+    wifiOnlyDownloads = "Wi-Fi only downloads",
+    wifiOnlyDownloadsSubtitle = "Pause offline downloads on cellular data",
+    offlineModeSearchHint = "Offline mode is on — showing local & downloaded tracks only.",
+    onLabel = "On",
+    offLabel = "Off"
 )
 
 val IdStrings = SonoraStrings(
@@ -507,7 +525,16 @@ val IdStrings = SonoraStrings(
     decryptBackupBody = "Masukkan passphrase yang dipakai saat membuat cadangan .sonora ini.",
     passphrasePlaceholder = "Passphrase",
     saveFile = "Simpan file",
-    chooseFile = "Pilih file"
+    chooseFile = "Pilih file",
+    equalizer = "Equalizer",
+    equalizerSubtitle = "Equalizer audio 5-band & preset",
+    offlineMode = "Mode offline",
+    offlineModeSubtitle = "Hanya putar lagu lokal & unduhan",
+    wifiOnlyDownloads = "Unduh hanya via Wi-Fi",
+    wifiOnlyDownloadsSubtitle = "Tunda unduhan offline di data seluler",
+    offlineModeSearchHint = "Mode offline aktif — hanya menampilkan lagu lokal & unduhan.",
+    onLabel = "Aktif",
+    offLabel = "Nonaktif"
 )
 
 fun stringsFor(language: AppLanguage): SonoraStrings = when (language) {

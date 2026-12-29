@@ -81,6 +81,8 @@ class PlaybackController(
     private var queueGeneration = 0L
     private var isPlaylistQueue = false
     private var preferredQuality: AudioQuality = AudioQuality.MEDIUM
+    @Volatile
+    private var offlineMode: Boolean = false
     private var onEstimatedDataBytes: ((Long) -> Unit)? = null
     private var prefetchedForTrackId: String? = null
     private val prefetchedAudio = object : LinkedHashMap<String, Pair<Long, com.muaraai.sonora.data.native.ExtractedAudio>>(4, 0.75f, true) {
@@ -144,6 +146,7 @@ class PlaybackController(
                 if (next == null) {
                     val current = queueManager.currentTrack
                     val shouldAutoplay = _state.value.autoplayEnabled &&
+                        !offlineMode &&
                         !isPlaylistQueue &&
                         current != null &&
                         current.source == TrackSource.YOUTUBE &&
@@ -248,6 +251,10 @@ class PlaybackController(
 
     fun setAudioQuality(quality: AudioQuality) {
         preferredQuality = quality
+    }
+
+    fun setOfflineMode(enabled: Boolean) {
+        offlineMode = enabled
     }
 
     fun setDataUsageListener(listener: (Long) -> Unit) {
@@ -664,6 +671,16 @@ class PlaybackController(
             }
             hydrated.source == TrackSource.LOCAL && !hydrated.localUri.isNullOrBlank() -> {
                 Uri.parse(hydrated.localUri)
+            }
+            offlineMode -> {
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        errorMessage = "Offline mode is on. Download this track to play offline."
+                    )
+                }
+                return
             }
             else -> {
                 val videoId = hydrated.id.removePrefix("yt:")
