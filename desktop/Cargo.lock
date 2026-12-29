@@ -4763,7 +4763,7 @@ dependencies = [
  "lofty",
  "pbkdf2",
  "qrcode",
- "rand 0.9.5",
+ "rand 0.10.5",
  "regex",
  "reqwest",
  "rodio",
