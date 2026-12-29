@@ -1,6 +1,6 @@
 # Sonora Architecture
 
-Sonora separates extraction policy, Android playback/persistence, and UI so v1 Android stays lean (`~3.5 MB` arm64 APK, zero Python/WebView/FFmpeg) and v2 Desktop can reuse the same Mediora Mora bridge.
+Sonora keeps both its **Android** (`~3.63 MB` arm64 APK) and **Desktop** (`~31 MB` single Rust binary) clients lean with zero Python, WebView, Electron, or FFmpeg.
 
 ```mermaid
 flowchart TB
@@ -47,10 +47,12 @@ flowchart TB
 
 ## Key Directories
 
-- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge exposing version, YouTube search, and audio extraction JSON for v2 Desktop and CI tests (`mora check` / `mora test`).
-- `android/`: Gradle root for Sonora v1 mobile (`com.muaraai.sonora`, `minSdk 26`, `compileSdk 35`, `targetSdk 35`, `arm64-v8a` & `x86_64` split APKs).
-- `desktop/`: Placeholder for future v2 desktop client.
+- `desktop/`: Native **Desktop** app (`v0.0.22+`, pure Rust + `iced 0.14`, `rodio` + `symphonia`, `rusqlite` bundled SQLite, `reqwest` `rustls`, pure-Rust Discord Rich Presence IPC, `649` Apache-2.0/MIT crates, zero GPLv3/AGPL).
+- `android/`: Gradle root for Sonora **Android** (`com.muaraai.sonora`, `minSdk 26`, `compileSdk 35`, `targetSdk 35`, `arm64-v8a` & `x86_64` split APKs).
+- `native/mediora_bridge/`: Shared Mora (`.mr`) C-ABI bridge exposing version and URL/header policy (plus CI tests via `mora check` / `mora test`).
 - `.github/workflows/android-release.yml`: Runs Mora bridge tests, cross-compiles `libmediora.so`, runs Gradle unit tests + release assembly, generates `SHA256SUMS.txt`, and publishes GitHub Releases on `v*` tags.
+- `.github/workflows/desktop-build.yml`: Builds & tests Linux (`ubuntu-latest`: `.deb` + `.tar.gz`) and Windows (`windows-latest`: `.exe` + `.zip`), generates `DESKTOP_SHA256SUMS.txt`, and attaches assets to `v*` releases.
+- `.github/workflows/desktop-macos.yml`: Decoupled `macos-arm64` build (`.tar.gz` + `MACOS_SHA256SUMS.txt`) so macOS runner queues never block Linux/Windows releases.
 
 ## Data Layer & Storage
 

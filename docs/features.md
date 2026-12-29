@@ -1,8 +1,18 @@
-# Features Guide (0.0.21)
+# Features Guide (0.0.22)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
-## Home, Search, and Library
+## Desktop (New in `0.0.22` — Windows · Linux · macOS)
+
+- **Native Rust + `iced 0.14`**: Spotify-inspired 3-panel UX with Android visual parity, zero Electron/WebView/Python/FFmpeg, and `649` Apache-2.0/MIT crates.
+- **Full parity**: Home (shortcuts, 9 genre chips, Quick Picks, Artists, Discover), Search (browse grid, local + YouTube dedup, live suggestions), Library (filters, grid/list, bulk select, metadata/cover editor), Playlists (mosaic covers, pin up to 4, reorder, per-track repeat counts, Undo, batch offline downloads), Queue (shuffle history & autoplay), sticky Now Playing (synced LRCLIB + `MPLYt_` lyrics, clickable `UP NEXT`, compact `<680px` horizontal header), 5-band biquad EQ + soft limiter, Stats (timezone, ISO week, YT/Local split bar, Top Artists, Share/Lyric Cards with QR), Encrypted v2 backup/restore, local folder scanner, Dark/AMOLED/Light themes, and EN/ID i18n.
+- **Dual-tier HD square artwork**: `256×256` list thumbnails and `720×720` Now Playing hero covers (`CatmullRom` resampling, `maxresdefault.jpg` → `sddefault.jpg` → `hqdefault.jpg`, center square crop).
+- **Real audio RMS visualizer**: Lock-free `AtomicU32` RMS metering driving a smooth 20 FPS animated logo, `eq_bars`, and 18-bar Now Playing visualizer only while playing (0% idle CPU).
+- **Discord Rich Presence (default On)**: Pure-Rust local IPC (`Listening` status, toggleable in Settings → General, never leaks local `file://` paths).
+- **Startup auto-update modal**: Silent 1× GitHub Releases check when not offline, displaying release notes with `Later` and `Download` (defers cleanly behind `What's New`).
+- **One-line installers**: `install.sh` (Linux/macOS) and `install.ps1` (Windows PowerShell) with SHA-256 verification.
+
+## Android (`0.0.22`) — Home, Search, and Library
 
 - **Three-tab navigation with horizontal swipe**: `Home` (Continue listening, Artists strip with persistent avatars & `ArtistDetailScreen`, `SmartDiscovery` personalized/explore pool with refresh, More from history), `Search` (YouTube + local search, quick category chips, recent search history), and `Library`.
 - **Library tabs & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, and `Playlists`. Long-press any track row or grid card to enter multi-select mode for bulk **Add to playlist**, **Like**, or safe **Delete** (removes offline downloads, history, likes, or DB entries without deleting original device audio files).
@@ -48,9 +58,11 @@
 - **Auto-Update & What's New**: Checks `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` on startup or manually in Settings. Verifies HTTPS host allowlist, package name, higher `versionCode`, and SHA-256 signing certificate pin before launching the system installer. CI also publishes `SHA256SUMS.txt`. Upgrading users see a one-time **What's New** dialog (`last_seen_version_code` in DataStore, skipped on fresh installs) with a 1-tap **Changelog** button opening `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Displays Sonora version, lazy-loaded Mediora bridge version, Website/GitHub links, and Saweria / SociaBuzz links.
 
-## Known Limitations (`0.0.21`)
+## Known Limitations (`0.0.22`)
 
-- On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display, URL/header policy, and v2 Desktop.
+- On Android, YouTube extraction uses `YouTubeClient.kt` (InnerTube); `libmediora.so` is retained for version display and URL/header policy. On Desktop, YouTube extraction is pure Rust (`desktop/src/remote/youtube.rs`).
+- Discord Rich Presence on Desktop requires a native Discord desktop app (or Vesktop) providing `discord-ipc-0` / Named Pipe; browser web apps do not expose IPC sockets.
+- macOS Desktop builds (`desktop-macos.yml`) run decoupled and auto-attach to the release after Linux/Windows finish.
 - Public YouTube does not serve 320 kbps audio (highest is typically Opus ~160 kbps `itag 251` or AAC ~128 kbps `itag 140`).
 - Custom track covers, profile avatars, and SAF embedded artworks (`file://`) are local-only and not embedded inside `.sonora` backups across devices.
 - SAF embedded artwork larger than 2 MB is skipped and stored in `cacheDir/artworks/`.
