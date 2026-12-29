@@ -15,7 +15,12 @@ Versi saat ini adalah `0.0.22` dengan lisensi Apache-2.0. **Desktop (`desktop/`)
 ### Desktop (Linux, v0.0.22)
 
 <p align="left">
-  <img src="website/assets/screenshots/desktop_01_home.webp" alt="Layar Beranda Sonora Desktop" width="520" />
+  <img src="assets/screenshots/desktop_01_home.webp" alt="Layar Beranda Sonora Desktop" width="430" />
+  <img src="assets/screenshots/desktop_02_now_playing.webp" alt="Layar Now Playing Sonora Desktop" width="430" />
+</p>
+<p align="left">
+  <img src="assets/screenshots/desktop_04_library.webp" alt="Pustaka & Antrean Sonora Desktop" width="430" />
+  <img src="assets/screenshots/desktop_05_stats.webp" alt="Statistik & Antrean Sonora Desktop" width="430" />
 </p>
 
 ### Android (v0.0.22)
