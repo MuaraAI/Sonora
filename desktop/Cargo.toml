@@ -20,7 +20,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 lofty = "0.26"
 ab_glyph = "0.2"
 qrcode = { version = "0.15", default-features = false }
-sha2 = "0.10"
+sha2 = "0.11"
 hmac = "0.12"
 pbkdf2 = "0.12"
 aes-gcm = "0.10"
