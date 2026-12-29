@@ -56,11 +56,23 @@ updates:
       time: "09:00"
       timezone: "Asia/Jakarta"
     open-pull-requests-limit: 5
+    ignore:
+      # Semver-major bumps (including 0.x breaking Cargo upgrades like
+      # sha2/pbkdf2/aes-gcm/rand/walkdir) are done in dedicated migration PRs.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
     labels:
       - "dependencies"
       - "desktop"
+    groups:
+      desktop-minor:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
