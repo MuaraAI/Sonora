@@ -1,8 +1,18 @@
-# Panduan Fitur (0.0.21)
+# Panduan Fitur (0.0.22)
 
 [English](features.md) | [Bahasa Indonesia](features_ID.md)
 
-## Home, Search, dan Library
+## Desktop (Baru di `0.0.22` — Windows · Linux · macOS)
+
+- **Native Rust + `iced 0.14`**: UX 3-panel ala Spotify dengan parity visual Android, tanpa Electron/WebView/Python/FFmpeg, dan `649` crate Apache-2.0/MIT.
+- **Parity penuh**: Home (shortcuts, 9 chip genre, Quick Picks, Artists, Discover), Search (browse grid, dedup lokal + YouTube, saran pencarian live), Library (filter, grid/list, bulk select, edit metadata/cover), Playlists (mosaic cover, pin hingga 4, reorder, repeat per lagu, Undo, unduh offline massal), Queue (shuffle history & autoplay), Now Playing sticky (lirik sinkron LRCLIB + `MPLYt_`, kartu `UP NEXT`, header compact `<680px`), EQ 5-band biquad + soft limiter, Stats (timezone, ISO week, split bar YT/Lokal, Top Artists, Share/Lyric Card ber-QR), backup/restore terenkripsi v2, scanner folder lokal, tema Dark/AMOLED/Light, dan bahasa EN/ID.
+- **Artwork HD kotak dual-tier**: thumbnail list `256×256` dan artwork hero Now Playing `720×720` (`CatmullRom`, `maxresdefault.jpg` → `sddefault.jpg` → `hqdefault.jpg`, center square crop).
+- **Visualizer RMS audio asli**: metering RMS lock-free `AtomicU32` menggerakkan logo animasi 20 FPS, `eq_bars`, dan visualizer 18-bar Now Playing hanya saat lagu diputar (0% CPU idle).
+- **Discord Rich Presence (default On)**: IPC lokal pure-Rust (status `Listening`, toggle di Pengaturan → Umum, tidak pernah membocorkan path `file://` lokal).
+- **Modal auto-update startup**: cek otomatis 1× saat startup ketika tidak offline mode, menampilkan catatan rilis dengan tombol `Nanti` dan `Unduh` (antre rapi di belakang `What's New`).
+- **Installer satu baris**: `install.sh` (Linux/macOS) dan `install.ps1` (Windows PowerShell) dengan verifikasi SHA-256.
+
+## Android (`0.0.22`) — Home, Search, dan Library
 
 - **Navigasi tiga tab dengan swipe kiri-kanan**: `Home` (Continue listening, daftar Artis dengan avatar persisten & `ArtistDetailScreen`, `SmartDiscovery` personalisasi/eksplorasi dengan tombol Refresh, More from history), `Search` (pencarian YouTube + lokal, chip kategori cepat, riwayat pencarian), dan `Library`.
 - **Tab Library & multi-select**: `All`, `Liked`, `History`, `Downloads`, `Local`, dan `Playlists`. Tahan lama lagu (list atau grid) untuk masuk mode pilih banyak: tambah massal ke **Playlist**, **Suka**, atau **Hapus** aman (hanya menghapus unduhan offline, riwayat, suka, atau entri DB tanpa menyentuh file audio asli di HP).
@@ -48,9 +58,11 @@
 - **Auto-Update & What's New**: Mengecek `https://api.github.com/repos/MuaraAI/Sonora/releases/latest` saat dibuka atau manual di Settings. Memverifikasi allowlist host HTTPS, `packageName`, `versionCode` lebih tinggi, dan pin sertifikat signing SHA-256 sebelum membuka installer sistem. CI juga merilis `SHA256SUMS.txt`. Pengguna yang upgrade akan melihat dialog **What's New** satu kali (`last_seen_version_code` di DataStore, dilewati pada instalasi baru) lengkap dengan tombol **Changelog** menuju `CHANGELOG.md` / `CHANGELOG_ID.md`.
 - **About & Donate**: Menampilkan versi Sonora, versi bridge Mediora (lazy-loaded), link Website/GitHub, serta link Saweria dan SociaBuzz.
 
-## Batasan yang Diketahui (`0.0.21`)
+## Batasan yang Diketahui (`0.0.22`)
 
-- Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi, kebijakan URL/header, dan v2 Desktop.
+- Di Android, ekstraksi YouTube memakai `YouTubeClient.kt` (InnerTube); `libmediora.so` dipertahankan untuk tampilan versi dan kebijakan URL/header. Di Desktop, ekstraksi YouTube ditulis murni di Rust (`desktop/src/remote/youtube.rs`).
+- Discord Rich Presence di Desktop memerlukan aplikasi Discord desktop native (atau Vesktop) yang membuka `discord-ipc-0` / Named Pipe; Discord versi browser/web app tidak membuat socket IPC.
+- Build Desktop macOS (`desktop-macos.yml`) berjalan terpisah dan otomatis mengunggah aset ke halaman rilis setelah Linux/Windows selesai.
 - YouTube publik tidak menyediakan audio 320 kbps (paling tinggi biasanya Opus ~160 kbps `itag 251` atau AAC ~128 kbps `itag 140`).
 - Cover lagu custom, avatar profil, dan artwork embedded SAF (`file://`) bersifat lokal saja dan tidak ikut disalin ke dalam file backup `.sonora` lintas perangkat.
 - Artwork embedded SAF di atas 2 MB dilewati dan disimpan di `cacheDir/artworks/`.
