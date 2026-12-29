@@ -1,6 +1,7 @@
 use crate::audio::cache::{
     clear_all_downloads, clear_stream_cache, download_hls_cached, download_stream_cached,
-    downloads_size_bytes, fetch_artwork_rgba, save_offline_copy, stream_cache_size_bytes,
+    downloads_size_bytes, fetch_artwork_rgba, fetch_hero_artwork_rgba, save_offline_copy,
+    stream_cache_size_bytes,
 };
 use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
@@ -205,6 +206,10 @@ pub enum Message {
         url: String,
         pixels: Option<(u32, u32, Vec<u8>)>,
     },
+    HeroArtworkLoaded {
+        key: String,
+        pixels: Option<(u32, u32, Vec<u8>)>,
+    },
     LyricsLoaded {
         track_id: String,
         synced: Option<String>,
@@ -294,6 +299,7 @@ pub enum Message {
         pixels: (u32, u32, Vec<u8>),
     },
     Tick,
+    AnimTick,
     DismissStatus,
 }
 
@@ -350,7 +356,8 @@ pub struct SonoraApp {
     pub card_show_data: bool,
     pub card_preview_handle: Option<ImageHandle>,
     pub card_preview_seq: u64,
-    pub eq_anim_phase: u8,
+    pub anim_phase: f32,
+    pub audio_level: f32,
     pub stats_top_artists: Vec<(String, u64, u64)>,
     pub prefetched_for_track_id: Option<String>,
     pub profile_name: String,
@@ -436,6 +443,8 @@ pub struct SonoraApp {
     pub artwork_lru: VecDeque<String>,
     pub artwork_failed: HashSet<String>,
     pub artwork_inflight: HashSet<String>,
+    pub now_playing_artwork: Option<(String, ImageHandle)>,
+    pub now_playing_artwork_inflight: Option<String>,
     pub status_message: Option<String>,
     pub is_fetching_autoplay: bool,
 }
@@ -528,7 +537,8 @@ impl SonoraApp {
             card_show_data: false,
             card_preview_handle: None,
             card_preview_seq: 0,
-            eq_anim_phase: 0,
+            anim_phase: 0.0,
+            audio_level: 0.0,
             stats_top_artists: Vec::new(),
             prefetched_for_track_id: None,
             profile_name: prefs.profile_name,
@@ -618,6 +628,8 @@ impl SonoraApp {
             artwork_lru: VecDeque::new(),
             artwork_failed: HashSet::new(),
             artwork_inflight: HashSet::new(),
+            now_playing_artwork: None,
+            now_playing_artwork_inflight: None,
             status_message: None,
             is_fetching_autoplay: false,
         };
@@ -677,6 +689,11 @@ impl SonoraApp {
         } else {
             Subscription::none()
         };
+        let anim = if self.is_playing {
+            iced::time::every(Duration::from_millis(50)).map(|_| Message::AnimTick)
+        } else {
+            Subscription::none()
+        };
         let keys = iced::event::listen_with(|event, status, _window| {
             if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key, modifiers, ..
@@ -729,7 +746,7 @@ impl SonoraApp {
             }
             None
         });
-        Subscription::batch([tick, keys])
+        Subscription::batch([tick, anim, keys])
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
@@ -892,7 +909,9 @@ impl SonoraApp {
                     }
                     self.leave_tab_cleanup(NavTab::NowPlaying);
                     self.tab = NavTab::NowPlaying;
-                    return self.ensure_lyrics_loaded();
+                    let lyrics_t = self.ensure_lyrics_loaded();
+                    let hero_t = self.ensure_hero_artwork_loaded();
+                    return Task::batch([lyrics_t, hero_t]);
                 }
                 Task::none()
             }
@@ -1650,6 +1669,22 @@ impl SonoraApp {
                 if had {
                     self.picker_track = track;
                     self.refresh_playlists();
+                }
+                Task::none()
+            }
+            Message::HeroArtworkLoaded { key, pixels } => {
+                if self.now_playing_artwork_inflight.as_deref() == Some(key.as_str()) {
+                    self.now_playing_artwork_inflight = None;
+                }
+                let matches_cur = self
+                    .queue
+                    .current()
+                    .and_then(|t| t.artwork_uri.as_deref())
+                    == Some(key.as_str());
+                if matches_cur {
+                    if let Some((w, h, rgba)) = pixels {
+                        self.now_playing_artwork = Some((key, ImageHandle::from_rgba(w, h, rgba)));
+                    }
                 }
                 Task::none()
             }
@@ -2571,7 +2606,6 @@ impl SonoraApp {
                 }
                 self.sync_discord_presence();
                 if self.is_playing {
-                    self.eq_anim_phase = self.eq_anim_phase.wrapping_add(1);
                     self.session_accum_ms += 250;
                     if self.tab == NavTab::NowPlaying || self.right_panel == RightPanel::Lyrics {
                         if let Some(active) = self.active_lyric_index() {
@@ -2644,6 +2678,16 @@ impl SonoraApp {
                             );
                         }
                     }
+                }
+                Task::none()
+            }
+            Message::AnimTick => {
+                if self.is_playing {
+                    self.anim_phase = (self.anim_phase + 0.22).rem_euclid(std::f32::consts::TAU);
+                    let raw = (self.audio.audio_level() * 3.0).clamp(0.0, 1.0);
+                    self.audio_level = self.audio_level * 0.55 + raw * 0.45;
+                } else {
+                    self.audio_level *= 0.6;
                 }
                 Task::none()
             }
@@ -2839,6 +2883,7 @@ impl SonoraApp {
         self.status_message = None;
 
         let art_task = self.queue_visible_artworks();
+        let hero_task = self.ensure_hero_artwork_loaded();
         let lyrics_task = if self.right_panel == RightPanel::Lyrics || self.tab == NavTab::NowPlaying
         {
             self.ensure_lyrics_loaded()
@@ -2951,7 +2996,36 @@ impl SonoraApp {
             Task::none()
         };
 
-        Task::batch([art_task, lyrics_task, play_task])
+        Task::batch([art_task, hero_task, lyrics_task, play_task])
+    }
+
+    fn ensure_hero_artwork_loaded(&mut self) -> Task<Message> {
+        let Some(url) = self
+            .queue
+            .current()
+            .and_then(|t| t.artwork_uri.clone())
+        else {
+            self.now_playing_artwork = None;
+            self.now_playing_artwork_inflight = None;
+            return Task::none();
+        };
+        if !url.starts_with("https://") && !url.starts_with("file://") {
+            return Task::none();
+        }
+        if self.now_playing_artwork.as_ref().map(|(k, _)| k.as_str()) == Some(url.as_str())
+            || self.now_playing_artwork_inflight.as_deref() == Some(url.as_str())
+        {
+            return Task::none();
+        }
+        self.now_playing_artwork_inflight = Some(url.clone());
+        let client = self.http.clone();
+        Task::perform(
+            async move {
+                let pixels = fetch_hero_artwork_rgba(&client, &url).await;
+                (url, pixels)
+            },
+            |(key, pixels)| Message::HeroArtworkLoaded { key, pixels },
+        )
     }
 
     fn ensure_lyrics_loaded(&mut self) -> Task<Message> {
