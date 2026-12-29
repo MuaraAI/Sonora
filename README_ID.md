@@ -6,11 +6,19 @@
 
 # Sonora
 
-Sonora adalah pemutar musik Android open-source buatan MuaraAI bersama [Mediora](https://github.com/MuaraAI/mediora). Lagu YouTube bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
+Sonora adalah pemutar musik open-source **Android & Desktop (Windows, Linux, macOS)** buatan MuaraAI bersama [Mediora](https://github.com/MuaraAI/mediora). Lagu YouTube bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
 
-Versi saat ini adalah `0.0.21` dengan lisensi Apache-2.0. Versi desktop direncanakan untuk `0.0.22`. Di Android, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk Desktop, info versi, dan kebijakan URL/header. Aplikasi tidak membawa runtime Python maupun WebView.
+Versi saat ini adalah `0.0.22` dengan lisensi Apache-2.0. **Desktop (`desktop/`)** ditulis murni dengan **Rust + `iced 0.14`** (`649` crate, 0 GPLv3/AGPL, tanpa Electron/WebView/Python/FFmpeg). Di **Android (`android/`)**, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk info versi dan kebijakan URL/header.
 
-## Tangkapan Layar (v0.0.10)
+## Tangkapan Layar
+
+### Desktop (Linux, v0.0.22)
+
+<p align="left">
+  <img src="website/assets/screenshots/desktop_01_home.png" alt="Layar Beranda Sonora Desktop" width="520" />
+</p>
+
+### Android (v0.0.10)
 
 <p align="left">
   <img src="assets/screenshots/01_home.png" alt="Layar Home" width="180" />
@@ -20,7 +28,17 @@ Versi saat ini adalah `0.0.21` dengan lisensi Apache-2.0. Versi desktop direncan
   <img src="assets/screenshots/09_share_card.png" alt="Preview Share Card" width="180" />
 </p>
 
-## Benchmark (`v0.0.15` di `RMX2195`)
+## Benchmark
+
+### Desktop (Linux x86_64 release, `v0.0.22` dev)
+
+| Metrik | Hasil |
+|---|---|
+| Ukuran binary tunggal | **~31 MB** (`lto = true`, `panic = "abort"`, stripped) |
+| Penggunaan RAM (`PSS` / `RSS`) | **~86.5 MB PSS** / **~95.8 MB RSS** (~35 MB heap aplikasi; sisanya driver GPU/Vulkan bersama & halaman binary) |
+| Dependensi | **649 crate** (kompatibel Apache-2.0/MIT, 0 GPLv3/AGPL) |
+
+### Android (`v0.0.15` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
@@ -31,14 +49,15 @@ Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 | Cold startup (`am start -W`, steady-state) | **1.11 detik** (`1,108 ms`; launch pertama setelah install `1.84 detik` saat ART dexopt awal) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Fitur Utama (0.0.21)
+## Fitur Utama (0.0.22)
 
-- Pemutaran terpadu dari `MediaStore`, banyak folder SAF pilihan user (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube Music `WEB_REMIX` (pencarian lagu, cover kotak HD, dan autoplay Up-Next).
-- Cache streaming LRU 256 MB (`SimpleCache`), prefetch lagu berikutnya di progres 70%, pilihan kualitas audio (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, watchdog stall playback, `ExtractionCooldown` (429/403), dan pelacak estimasi kuota data.
-- Navigasi tiga tab (`Home`, `Search`, `Library` berisi `All`, `Liked`, `History`, `Downloads`, `Local`, `Playlists`), atur urutan lagu playlist (`↑`/`↓`), ulang per lagu (`1–20×`), multi-select tahan lama dengan dialog bulk-delete kontekstual, mini-player, progress download beranimasi, `TrackActionSheet` (View artist, Share, Edit info & cover, hapus unduhan), serta cover playlist auto-mosaic 2x2.
-- Lirik sinkron dan teks biasa dari LRCLIB dengan **cache offline di Room (`cached_lyrics`)**, auto-scroll pintar (pill **"Jump to current"**), serta Lyric Quote Card.
-- Statistik durasi dengar berbasis zona waktu (`ZoneId`, mis. `Asia/Jakarta` / WIB) lengkap dengan streak sesuai filter sumber, jumlah putar, thumbnail cover, filter `All`/`YouTube`/`Local`, avatar profil 1:1, User ID offline unik (`SNR-...`), dan kartu share Wrapped PNG offline (`9:16`, `4:5`, `1:1`, Top 3 atau Top 5, 4 motif latar generatif matte, simpan ke galeri, badge QR offline).
-- Backup & restore terenkripsi `.sonora` (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), tema **Dark / AMOLED / Light / System**, dukungan reduced motion, pilihan bahasa EN/ID, log crash ter-redaksi, pengaman downgrade DB, dan auto-update GitHub Releases berverifikasi sertifikat + `SHA256SUMS.txt`.
+- **Platform Baru — Desktop (Windows · Linux · macOS)**: UX 3-panel ala Spotify dengan parity penuh Android, murni Rust + `iced 0.14`, artwork HD kotak dual-tier (`256×256` list / `720×720` hero, `CatmullRom`), metering RMS audio lock-free untuk logo animasi 20 FPS & visualizer 18-bar Now Playing (0% CPU idle), kartu `UP NEXT`, header compact Now Playing (`<680px`), Discord Rich Presence IPC lokal (default On, bisa di-toggle di Pengaturan), auto-update check & modal startup, serta installer 1-baris lintas OS ber-SHA-256.
+- Pemutaran terpadu dari `MediaStore`, banyak folder SAF / folder lokal Desktop (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube Music `WEB_REMIX` (pencarian lagu, cover kotak HD, dan autoplay Up-Next).
+- Cache streaming LRU 256 MB, prefetch lagu berikutnya di progres 70%, pilihan kualitas audio (`64 kbps` / `128 kbps` / `Best`), autoplay radio, sleep timer, watchdog stall playback, `ExtractionCooldown` (429/403), dan pelacak estimasi kuota data.
+- Playlist dengan atur urutan (`↑`/`↓`), ulang per lagu (`1–20×`), sematkan hingga 4, cover auto-mosaic 2x2, multi-select / aksi massal, `TrackActionSheet` (View artist, Share, Edit info & cover, hapus unduhan), dan Undo ke posisi asal.
+- Lirik sinkron dan teks biasa dari LRCLIB + fallback `MPLYt_` YouTube dengan **cache offline**, auto-scroll pintar (pill **"Jump to current"**), serta Lyric Quote Card.
+- Statistik durasi dengar berbasis zona waktu (`ZoneId`, mis. `Asia/Jakarta` / WIB) lengkap dengan streak sesuai filter sumber, jumlah putar, thumbnail cover, filter `All`/`YouTube`/`Local`, avatar profil 1:1, User ID offline unik (`SNR-...`), dan kartu share Wrapped PNG offline (`9:16`, `4:5`, `1:1`, Top 3 atau Top 5, 4 motif latar generatif matte, badge QR offline).
+- **Equalizer 5-band** (Android native `Equalizer` / biquad EQ Rust + soft limiter di Desktop), backup & restore terenkripsi `.sonora` (`BackupCrypto` v2: PBKDF2 210k + AES-256-GCM AAD), tema **Dark / AMOLED / Light**, bahasa EN/ID, perbaikan crop notifikasi/lockscreen Android, dan rilis GitHub ber-checksum SHA-256.
 
 ## Unduh
 
@@ -70,6 +89,16 @@ grep 'app-arm64-v8a-release.apk' SHA256SUMS.txt | sha256sum -c -
 
 ## Setup Developer
 
+### Desktop (Rust + `iced 0.14`)
+
+```bash
+cd desktop
+cargo test --locked
+cargo build --release --locked
+```
+
+### Android (Kotlin + Jetpack Compose)
+
 ```bash
 git clone https://github.com/MuaraAI/Sonora.git
 cd Sonora
@@ -85,15 +114,16 @@ gradle testDebugUnitTest assembleRelease
 adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk
 ```
 
-Lihat [docs/building_ID.md](docs/building_ID.md) untuk daftar toolchain (JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) dan variabel environment signing rilis.
+Lihat [docs/building_ID.md](docs/building_ID.md) untuk daftar toolchain (Rust toolchain, JDK 17, Android SDK 35, NDK 27.2, CMake 3.22.1) dan variabel environment signing rilis.
 
 ## Struktur repo
 
-- `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI untuk v2 Desktop dan test CI
+- `desktop/`: Aplikasi Desktop native (Rust, `iced 0.14`, `rodio`, `rusqlite`, Discord RPC IPC)
 - `android/`: Aplikasi Android native (Kotlin, Jetpack Compose, Media3, Room v4, DataStore)
-- `website/`: Landing page statis untuk `sonora.muaraai.com` (HTML/CSS/JS murni)
-- `desktop/`: Placeholder untuk v2 Desktop
-- `assets/`: Aset brand SVG
+- `native/mediora_bridge/`: Bridge Mora (`.mr`) C-ABI untuk info versi, kebijakan URL/header, dan test CI
+- `website/`: Landing page statis untuk `sonora.muaraai.com` (multi-OS + smart OS detect, HTML/CSS/JS murni)
+- `install.sh` / `install.ps1`: Installer 1-baris Desktop lintas OS dengan verifikasi SHA-256
+- `assets/`: Aset brand SVG & screenshot Android
 - `docs/`: Panduan arsitektur, fitur, dan kontributor
 
 ## Dokumentasi
