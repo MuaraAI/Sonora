@@ -771,7 +771,11 @@ impl SonoraApp {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let tick = if self.is_playing || self.is_loading_stream || self.pending_audio_start {
+        let tick = if self.is_playing
+            || self.is_loading_stream
+            || self.pending_audio_start
+            || self.sync_enabled
+        {
             iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
         } else {
             Subscription::none()
