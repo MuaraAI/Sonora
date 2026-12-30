@@ -20,6 +20,8 @@ type HmacSha256 = Hmac<Sha256>;
 
 pub const SYNC_VERSION: u8 = 1;
 pub const DEFAULT_SYNC_PORT: u16 = 54321;
+pub const DEFAULT_DISCOVERY_PORT: u16 = 54322;
+pub const DISCOVERY_PROBE: &[u8] = b"sonora_discover_v1";
 pub const PAIR_TTL_SECS: i64 = 120;
 pub const MAX_PAIR_ATTEMPTS: u8 = 5;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -386,6 +388,17 @@ pub fn render_qr_png(uri: &str, size_px: u32) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+pub fn build_discovery_reply(snr_id: &str, host_name: &str, sync_port: u16) -> Vec<u8> {
+    let payload = serde_json::json!({
+        "type": "sonora_here",
+        "v": SYNC_VERSION,
+        "snr_id": snr_id,
+        "port": sync_port,
+        "name": host_name.chars().take(64).collect::<String>(),
+    });
+    serde_json::to_vec(&payload).unwrap_or_default()
+}
+
 pub fn format_pin_display(pin: &str) -> String {
     if pin.len() == 6 {
         format!("{} {}", &pin[..3], &pin[3..])
@@ -693,6 +706,7 @@ impl RunningSyncServer {
             .map_err(|e| format!("Failed to read sync port: {e}"))?
             .port();
         let ip_str = lan_ip.to_string();
+        let discovery_reply = build_discovery_reply(&host_snr_id, &host_name, port);
         let bundle = new_pairing_bundle(&ip_str, port, &host_snr_id);
         let state = Arc::new(SyncServerState {
             bundle: Mutex::new(bundle),
@@ -704,8 +718,43 @@ impl RunningSyncServer {
             seen_nonces: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let mut discovery_shutdown_rx = shutdown_rx.clone();
         let srv_state = Arc::clone(&state);
         let conn_sem = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNS));
+
+        // Optional non-sensitive UDP LAN discovery responder (zero secrets broadcast).
+        tokio::spawn(async move {
+            let Ok(udp) = tokio::net::UdpSocket::bind(SocketAddr::new(
+                IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+                DEFAULT_DISCOVERY_PORT,
+            ))
+            .await
+            else {
+                return;
+            };
+            let _ = udp.set_broadcast(true);
+            let mut buf = [0u8; 64];
+            loop {
+                tokio::select! {
+                    _ = discovery_shutdown_rx.changed() => {
+                        if *discovery_shutdown_rx.borrow() {
+                            break;
+                        }
+                    }
+                    res = udp.recv_from(&mut buf) => {
+                        let Ok((n, src)) = res else {
+                            continue;
+                        };
+                        if !is_private_lan_ip(src.ip()) {
+                            continue;
+                        }
+                        if &buf[..n] == DISCOVERY_PROBE {
+                            let _ = udp.send_to(&discovery_reply, src).await;
+                        }
+                    }
+                }
+            }
+        });
 
         tokio::spawn(async move {
             loop {
@@ -974,5 +1023,17 @@ mod tests {
         assert!(uri.starts_with("sonora://pair?v=1&ip=192.168.1.12&port=54321&pin=849201"));
         let png = render_qr_png(&uri, 220).expect("qr png");
         assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn discovery_reply_contains_no_secrets() {
+        let raw = build_discovery_reply("SNR-HOST01", "Omarchy", 54321);
+        let s = String::from_utf8(raw).unwrap();
+        assert!(s.contains("\"sonora_here\""));
+        assert!(s.contains("\"SNR-HOST01\""));
+        assert!(s.contains("54321"));
+        assert!(!s.contains("token"));
+        assert!(!s.contains("pin"));
+        assert!(!s.contains("key"));
     }
 }
