@@ -2807,7 +2807,11 @@ fn render_sync_settings_card<'a>(
                 .font(MONO_FONT)
                 .size(12)
                 .color(p.accent),
-                ghost_btn("Regenerate QR", p, Message::RegenerateSyncPin),
+                row![
+                    ghost_btn("Regenerate QR", p, Message::RegenerateSyncPin),
+                    ghost_btn("Copy Link", p, Message::CopySyncUri),
+                ]
+                .spacing(8),
             ]
             .spacing(6);
 

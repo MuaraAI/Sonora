@@ -316,6 +316,7 @@ pub enum Message {
     ToggleLanSync,
     SyncServerStarted(Result<SyncStartPayload, String>),
     RegenerateSyncPin,
+    CopySyncUri,
     RevokeSyncPeer(String),
     Tick,
     AnimTick,
@@ -3139,6 +3140,14 @@ impl SonoraApp {
                             self.sync_bundle = Some(bundle);
                         }
                     }
+                }
+                Task::none()
+            }
+            Message::CopySyncUri => {
+                if let Some(bundle) = &self.sync_bundle {
+                    let uri = bundle.qr_uri.clone();
+                    self.status_message = Some("Copied pairing link".to_string());
+                    return iced::clipboard::write(uri);
                 }
                 Task::none()
             }
