@@ -314,6 +314,7 @@ pub enum Message {
         pixels: (u32, u32, Vec<u8>),
     },
     ToggleLanSync,
+    ToggleSyncQr,
     SyncServerStarted(Result<SyncStartPayload, String>),
     RegenerateSyncPin,
     CopySyncUri,
@@ -440,6 +441,7 @@ pub struct SonoraApp {
     pub discovery_error: Option<String>,
     pub discord_rpc_enabled: bool,
     pub sync_enabled: bool,
+    pub show_sync_qr: bool,
     pub sync_server: Option<Arc<Mutex<Option<RunningSyncServer>>>>,
     pub sync_bundle: Option<PairingBundle>,
     pub sync_qr_handle: Option<iced::widget::image::Handle>,
@@ -641,6 +643,7 @@ impl SonoraApp {
             discovery_error: None,
             discord_rpc_enabled: prefs.discord_rpc_enabled,
             sync_enabled: false,
+            show_sync_qr: false,
             sync_server: None,
             sync_bundle: None,
             sync_qr_handle: None,
@@ -2896,7 +2899,11 @@ impl SonoraApp {
                                         .map(iced::widget::image::Handle::from_bytes);
                                     self.sync_bundle = Some(cur);
                                     if let Ok(db) = self.db.lock() {
-                                        self.sync_peers = db.list_sync_peers().unwrap_or_default();
+                                        let next_peers = db.list_sync_peers().unwrap_or_default();
+                                        if next_peers.len() > self.sync_peers.len() {
+                                            self.show_sync_qr = false;
+                                        }
+                                        self.sync_peers = next_peers;
                                     }
                                 }
                                 let (title, artist) = self
@@ -3077,6 +3084,7 @@ impl SonoraApp {
             Message::ToggleLanSync => {
                 if self.sync_enabled {
                     self.sync_enabled = false;
+                    self.show_sync_qr = false;
                     if let Some(holder) = self.sync_server.take() {
                         if let Ok(mut guard) = holder.lock() {
                             if let Some(srv) = guard.take() {
@@ -3113,6 +3121,10 @@ impl SonoraApp {
                     )
                 }
             }
+            Message::ToggleSyncQr => {
+                self.show_sync_qr = !self.show_sync_qr;
+                Task::none()
+            }
             Message::SyncServerStarted(res) => {
                 match res {
                     Ok(payload) => {
@@ -3126,6 +3138,7 @@ impl SonoraApp {
                         if let Ok(db) = self.db.lock() {
                             self.sync_peers = db.list_sync_peers().unwrap_or_default();
                         }
+                        self.show_sync_qr = self.sync_peers.is_empty();
                     }
                     Err(err) => {
                         self.sync_enabled = false;
