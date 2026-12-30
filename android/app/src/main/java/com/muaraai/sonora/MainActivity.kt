@@ -1117,7 +1117,24 @@ private fun SonoraRoot(
                         onSendRemoteCmd = { cmd ->
                             val peer = pairedPeer ?: return@SettingsScreen
                             scope.launch {
-                                com.muaraai.sonora.data.sync.SonoraSyncClient.sendRemoteCommand(peer, cmd)
+                                val first = com.muaraai.sonora.data.sync.SonoraSyncClient.sendRemoteCommand(peer, cmd)
+                                val result = if (first.isSuccess) {
+                                    first
+                                } else {
+                                    val found = com.muaraai.sonora.data.sync.SonoraSyncClient.discoverDesktopBySnrId(peer.hostSnrId)
+                                    if (found != null) {
+                                        val updated = peer.copy(hostIp = found.first, hostPort = found.second)
+                                        syncPrefs.edit()
+                                            .putString("host_ip", updated.hostIp)
+                                            .putInt("host_port", updated.hostPort)
+                                            .apply()
+                                        pairedPeer = updated
+                                        com.muaraai.sonora.data.sync.SonoraSyncClient.sendRemoteCommand(updated, cmd)
+                                    } else {
+                                        first
+                                    }
+                                }
+                                result
                                     .onSuccess { st ->
                                         remoteState = st
                                         syncStatus = null
@@ -1131,7 +1148,24 @@ private fun SonoraRoot(
                             val peer = pairedPeer ?: return@SettingsScreen
                             syncStatus = "Syncing library..."
                             scope.launch {
-                                com.muaraai.sonora.data.sync.SonoraSyncClient.pullSnapshot(peer)
+                                val first = com.muaraai.sonora.data.sync.SonoraSyncClient.pullSnapshot(peer)
+                                val result = if (first.isSuccess) {
+                                    first
+                                } else {
+                                    val found = com.muaraai.sonora.data.sync.SonoraSyncClient.discoverDesktopBySnrId(peer.hostSnrId)
+                                    if (found != null) {
+                                        val updated = peer.copy(hostIp = found.first, hostPort = found.second)
+                                        syncPrefs.edit()
+                                            .putString("host_ip", updated.hostIp)
+                                            .putInt("host_port", updated.hostPort)
+                                            .apply()
+                                        pairedPeer = updated
+                                        com.muaraai.sonora.data.sync.SonoraSyncClient.pullSnapshot(updated)
+                                    } else {
+                                        first
+                                    }
+                                }
+                                result
                                     .onSuccess { snap ->
                                         syncStatus = "Synced ${snap.likedTracks.size} liked · ${snap.playlists.size} playlists"
                                     }

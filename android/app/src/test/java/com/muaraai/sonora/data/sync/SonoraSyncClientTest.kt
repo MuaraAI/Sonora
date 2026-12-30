@@ -75,4 +75,14 @@ class SonoraSyncClientTest {
         assertEquals("Chill", snap.playlists[0].name)
         assertEquals(listOf("yt:abc"), snap.playlists[0].trackIds)
     }
+
+    @Test
+    fun parsesDiscoveryReplyAndRejectsWanSender() {
+        val raw = """{"type":"sonora_here","v":1,"snr_id":"SNR-HOST01","port":54321,"name":"Omarchy"}"""
+        val ok = SonoraSyncClient.parseDiscoveryReply(raw, "192.168.1.12")
+        assertNotNull(ok)
+        assertEquals("SNR-HOST01", ok?.first)
+        assertEquals(54321, ok?.second)
+        assertNull(SonoraSyncClient.parseDiscoveryReply(raw, "8.8.8.8"))
+    }
 }
