@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -132,6 +133,7 @@ fun SettingsScreen(
     remoteState: RemotePlayerState? = null,
     syncStatus: String? = null,
     onPairDesktop: (String) -> Unit = {},
+    onScanQrDesktop: () -> Unit = {},
     onSendRemoteCmd: (String) -> Unit = {},
     onSyncLibrary: () -> Unit = {},
     onRevokeDesktop: () -> Unit = {},
@@ -155,6 +157,7 @@ fun SettingsScreen(
     var backupPassphraseMode by remember { mutableStateOf<String?>(null) }
     var passphraseDraft by remember { mutableStateOf("") }
     var pairUriDraft by remember { mutableStateOf("") }
+    var showManualPairInput by remember { mutableStateOf(false) }
 
     val selectedTzLabel = remember(timezoneId) {
         COMMON_TIMEZONES.firstOrNull { it.id == timezoneId }?.label ?: timezoneId
@@ -478,27 +481,51 @@ fun SettingsScreen(
                 SettingsCard(title = "LAN Sync (Wi-Fi)") {
                     if (pairedPeer == null) {
                         Text(
-                            text = "Paste pairing link from Sonora Desktop Settings (AES-256-GCM · No cloud).",
+                            text = "Scan the QR code in Sonora Desktop Settings (AES-256-GCM · No cloud).",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.muted
                         )
-                        OutlinedTextField(
-                            value = pairUriDraft,
-                            onValueChange = { pairUriDraft = it },
-                            placeholder = { Text("sonora://pair?v=1&...", color = palette.muted) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         SonoraSecondaryButton(
-                            label = "Pair Desktop",
-                            onClick = {
-                                if (pairUriDraft.isNotBlank()) {
-                                    onPairDesktop(pairUriDraft.trim())
-                                    pairUriDraft = ""
-                                }
-                            },
+                            label = "Scan QR Code",
+                            onClick = onScanQrDesktop,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        TextButton(
+                            onClick = { showManualPairInput = !showManualPairInput },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(
+                                text = if (showManualPairInput) "Hide manual link" else "Or paste pairing link",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.muted
+                            )
+                        }
+                        if (showManualPairInput) {
+                            OutlinedTextField(
+                                value = pairUriDraft,
+                                onValueChange = { pairUriDraft = it },
+                                placeholder = { Text("sonora://pair?v=1&...", color = palette.muted) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = palette.accent.copy(alpha = 0.7f),
+                                    unfocusedBorderColor = palette.border,
+                                    focusedTextColor = palette.text,
+                                    unfocusedTextColor = palette.text,
+                                    cursorColor = palette.accent
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SonoraSecondaryButton(
+                                label = "Pair Desktop",
+                                onClick = {
+                                    if (pairUriDraft.isNotBlank()) {
+                                        onPairDesktop(pairUriDraft.trim())
+                                        pairUriDraft = ""
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     } else {
                         AboutInfoRow(
                             label = pairedPeer.hostName,

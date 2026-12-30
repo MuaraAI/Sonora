@@ -1073,6 +1073,47 @@ private fun SonoraRoot(
                                 }
                             }
                         },
+                        onScanQrDesktop = {
+                            val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+                                .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+                                .enableAutoZoom()
+                                .build()
+                            val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options)
+                            scanner.startScan()
+                                .addOnSuccessListener { barcode ->
+                                    val rawUri = barcode.rawValue.orEmpty()
+                                    val parsed = com.muaraai.sonora.data.sync.SonoraSyncClient.parsePairUri(rawUri)
+                                    if (parsed == null) {
+                                        syncStatus = "QR is not a valid Sonora LAN pairing code"
+                                    } else {
+                                        syncStatus = "Pairing..."
+                                        scope.launch {
+                                            com.muaraai.sonora.data.sync.SonoraSyncClient.pair(
+                                                uri = parsed,
+                                                deviceName = android.os.Build.MODEL ?: "Android",
+                                                snrId = prefs.userHashId
+                                            ).onSuccess { peer ->
+                                                syncPrefs.edit()
+                                                    .putString("peer_id", peer.peerId)
+                                                    .putString("device_token", peer.deviceToken)
+                                                    .putString("host_name", peer.hostName)
+                                                    .putString("host_snr_id", peer.hostSnrId)
+                                                    .putString("host_ip", peer.hostIp)
+                                                    .putInt("host_port", peer.hostPort)
+                                                    .apply()
+                                                pairedPeer = peer
+                                                syncStatus = "Paired with ${peer.hostName}"
+                                            }.onFailure { err ->
+                                                syncStatus = err.message ?: "Pairing failed"
+                                            }
+                                        }
+                                    }
+                                }
+                                .addOnFailureListener { err ->
+                                    syncStatus = err.message?.takeIf { it.isNotBlank() }
+                                        ?: "QR scanner unavailable — use manual pairing link"
+                                }
+                        },
                         onSendRemoteCmd = { cmd ->
                             val peer = pairedPeer ?: return@SettingsScreen
                             scope.launch {
