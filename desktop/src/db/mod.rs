@@ -32,6 +32,7 @@ pub struct AppPrefs {
     pub timezone_offset_min: Option<i32>,
     pub discord_rpc_enabled: bool,
     pub last_seen_version: String,
+    pub sidebar_width: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +245,12 @@ impl Database {
             .map(|s| s != "0")
             .unwrap_or(true);
         let last_seen_version = self.get_pref("last_seen_version").unwrap_or_default();
+        let sidebar_width = self
+            .get_pref("sidebar_width")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|w| w.is_finite())
+            .map(|w| w.clamp(180.0, 360.0))
+            .unwrap_or(244.0);
         AppPrefs {
             theme,
             language,
@@ -266,6 +273,7 @@ impl Database {
             timezone_offset_min,
             discord_rpc_enabled,
             last_seen_version,
+            sidebar_width,
         }
     }
 

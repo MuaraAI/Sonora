@@ -31,7 +31,11 @@ pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
             && app.tab != NavTab::NowPlaying
             && size.width >= 980.0;
 
-        let sidebar_w = if compact_sidebar { 64.0 } else { 244.0 };
+        let sidebar_w = if compact_sidebar {
+            64.0
+        } else {
+            app.sidebar_width.clamp(180.0, 360.0)
+        };
         let right_w = if show_right { 300.0 } else { 0.0 };
         // Account for 8px shell gutters + 20px left/right main pane padding
         let main_width = (size.width - sidebar_w - right_w - 24.0 - 40.0).max(240.0);
@@ -39,7 +43,30 @@ pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
         let sidebar = render_sidebar(app, p, &s, compact_sidebar);
         let main_area = render_main(app, p, &s, main_width, narrow_player);
 
-        let mut body_row = row![sidebar, main_area].spacing(8).height(Length::Fill);
+        let mut body_row = row![sidebar].height(Length::Fill);
+        if !compact_sidebar {
+            let handle = mouse_area(
+                container(space().width(6.0).height(Length::Fill)).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(if app.is_resizing_sidebar {
+                            p.accent
+                        } else {
+                            Color::TRANSPARENT
+                        })),
+                        border: Border {
+                            radius: 3.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }),
+            )
+            .interaction(iced::mouse::Interaction::ResizingHorizontally)
+            .on_press(Message::StartSidebarResize);
+            body_row = body_row.push(handle).push(main_area).spacing(2);
+        } else {
+            body_row = body_row.push(space().width(8.0)).push(main_area);
+        }
         if show_right {
             body_row = body_row.push(render_right_panel(app, p, &s));
         }
@@ -486,7 +513,7 @@ fn render_sidebar<'a>(
     .style(move |_| panel_style(p));
 
     container(column![top_card, lib_card].spacing(8).height(Length::Fill))
-        .width(244)
+        .width(app.sidebar_width.clamp(180.0, 360.0))
         .height(Length::Fill)
         .into()
 }
