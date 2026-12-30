@@ -789,7 +789,10 @@ impl SonoraApp {
                 }
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
                     iced::mouse::Button::Left,
-                )) => Some(Message::EndSidebarResize),
+                ))
+                | iced::Event::Window(iced::window::Event::Unfocused) => {
+                    Some(Message::EndSidebarResize)
+                }
                 _ => None,
             })
         } else {
@@ -906,6 +909,7 @@ impl SonoraApp {
                 Task::none()
             }
             Message::CloseModals => {
+                self.is_resizing_sidebar = false;
                 self.close_all_modals();
                 self.confirm_delete_track = None;
                 self.confirm_delete_playlist = None;
@@ -2809,8 +2813,8 @@ impl SonoraApp {
             }
             Message::SidebarResizeMove(x) => {
                 if self.is_resizing_sidebar {
-                    // Subtract outer 8px shell gutter so sidebar tracks pointer directly.
-                    self.sidebar_width = (x - 8.0).clamp(180.0, 360.0);
+                    // Subtract 8px outer gutter + 2px spacing + half of 6px resize handle.
+                    self.sidebar_width = (x - 13.0).clamp(180.0, 360.0);
                 }
                 Task::none()
             }

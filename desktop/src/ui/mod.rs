@@ -37,8 +37,10 @@ pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
             app.sidebar_width.clamp(180.0, 360.0)
         };
         let right_w = if show_right { 300.0 } else { 0.0 };
-        // Account for 8px shell gutters + 20px left/right main pane padding
-        let main_width = (size.width - sidebar_w - right_w - 24.0 - 40.0).max(240.0);
+        // Account for 16px outer padding + sidebar/handle/right gaps + 40px main pane padding
+        let sidebar_gap = if compact_sidebar { 8.0 } else { 10.0 };
+        let right_gap = if show_right && !compact_sidebar { 2.0 } else { 0.0 };
+        let main_width = (size.width - sidebar_w - right_w - 16.0 - sidebar_gap - right_gap - 40.0).max(240.0);
 
         let sidebar = render_sidebar(app, p, &s, compact_sidebar);
         let main_area = render_main(app, p, &s, main_width, narrow_player);
