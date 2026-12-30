@@ -9,6 +9,7 @@
 6. **License**: Apache-2.0 (`LICENSE`, `NOTICE`).
 7. **Secrets & `.gitignore`**: Never hardcode or commit keys, tokens, passwords, or keystores in source code. Always inspect `.gitignore` and any new/unexpected folders before staging; scratch, temp, and working folders must stay gitignored.
 8. **Git, Branches, PRs & Releases**: Always work on a **new branch** (never commit directly to `main`), create an atomic commit for every completed change, and deliver changes via a **Pull Request**. **Never** run `git push --force` to `main`. Always ask and verify with the user before pushing branches, opening PRs, pushing tags, or publishing releases.
+9. **Performance Budget & Pre-Release Benchmark**: Follow `docs/performance-budget.md`. Android `arm64-v8a` APK must stay `<= 5.0 MB` (CI hard gate, warn `> 4.5 MB`); Desktop Linux binary `<= 36 MiB` and `.deb <= 12 MiB` (CI hard gate). **Before tagging any release**, run `./scripts/bench.sh` on real hardware (Android `adb` + Linux Desktop) to verify RAM (`Android TOTAL PSS < 100 MiB`, `Desktop [anon]+[heap] < 70 MiB`), cold startup (`Android < 1,200 ms`, `Desktop < 600 ms`), and 0 crashes. Never fake or reuse older release benchmark numbers.
 
 ## Mandatory Pre-Change & Post-Change Checklist
 Every time you add, edit, or fix anything in Sonora:

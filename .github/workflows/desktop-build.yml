@@ -110,6 +110,32 @@ jobs:
           Copy-Item "LICENSE","NOTICE" "dist/${{ matrix.artifact }}/"
           Compress-Archive -Path "dist/${{ matrix.artifact }}" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
 
+      - name: Check Desktop Size Budget
+        if: runner.os == 'Linux'
+        run: |
+          BIN="desktop/target/release/sonora"
+          DEB="dist/${{ matrix.artifact }}.deb"
+          BIN_BYTES="$(stat -c '%s' "$BIN")"
+          DEB_BYTES="$(stat -c '%s' "$DEB")"
+          BIN_WARN=35651584
+          BIN_MAX=37748736
+          DEB_WARN=11534336
+          DEB_MAX=12582912
+          echo "$BIN: $BIN_BYTES bytes (warn: $BIN_WARN / 34 MiB, max: $BIN_MAX / 36 MiB)"
+          echo "$DEB: $DEB_BYTES bytes (warn: $DEB_WARN / 11 MiB, max: $DEB_MAX / 12 MiB)"
+          if [ "$BIN_BYTES" -gt "$BIN_MAX" ]; then
+            echo "::error::Desktop binary ($BIN_BYTES bytes) exceeds hard budget of 36 MiB ($BIN_MAX bytes)"
+            exit 1
+          elif [ "$BIN_BYTES" -gt "$BIN_WARN" ]; then
+            echo "::warning::Desktop binary ($BIN_BYTES bytes) exceeds target threshold of 34 MiB ($BIN_WARN bytes)"
+          fi
+          if [ "$DEB_BYTES" -gt "$DEB_MAX" ]; then
+            echo "::error::Desktop .deb ($DEB_BYTES bytes) exceeds hard budget of 12 MiB ($DEB_MAX bytes)"
+            exit 1
+          elif [ "$DEB_BYTES" -gt "$DEB_WARN" ]; then
+            echo "::warning::Desktop .deb ($DEB_BYTES bytes) exceeds target threshold of 11 MiB ($DEB_WARN bytes)"
+          fi
+
       - name: Upload Desktop Artifact
         uses: actions/upload-artifact@v7
         with:
