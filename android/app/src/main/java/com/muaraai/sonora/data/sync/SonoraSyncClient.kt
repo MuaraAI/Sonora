@@ -74,6 +74,9 @@ data class SyncSnapshot(
  */
 object SonoraSyncClient {
     private const val MAX_FRAME_BYTES = 64 * 1024
+    private const val DISCOVERY_PORT = 54322
+    private const val DISCOVERY_TIMEOUT_MS = 1_500
+    private val DISCOVERY_PROBE = "sonora_discover_v1".toByteArray(Charsets.UTF_8)
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val GCM_TAG_BITS = 128
@@ -414,6 +417,54 @@ object SonoraSyncClient {
             Result.failure(e)
         }
     }
+
+    internal fun parseDiscoveryReply(rawJson: String, senderIp: String): Pair<String, Int>? {
+        if (!isPrivateLanIp(senderIp)) return null
+        val root = runCatching { Json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
+        if (root["type"]?.jsonPrimitive?.content != "sonora_here") return null
+        val snrId = root["snr_id"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val port = root["port"]?.jsonPrimitive?.longOrNull?.toInt() ?: return null
+        if (snrId.isEmpty() || port !in 1..65535) return null
+        return snrId to port
+    }
+
+    /**
+     * Broadcasts a non-sensitive LAN UDP probe to relocate a previously paired Desktop
+     * after switching Wi-Fi networks or DHCP IP rotation (zero secrets sent).
+     */
+    suspend fun discoverDesktopBySnrId(targetSnrId: String): Pair<String, Int>? =
+        withContext(Dispatchers.IO) {
+            if (targetSnrId.isBlank()) return@withContext null
+            try {
+                java.net.DatagramSocket().use { socket ->
+                    socket.broadcast = true
+                    socket.soTimeout = DISCOVERY_TIMEOUT_MS
+                    val broadcastAddr = InetAddress.getByName("255.255.255.255")
+                    val packet = java.net.DatagramPacket(
+                        DISCOVERY_PROBE,
+                        DISCOVERY_PROBE.size,
+                        broadcastAddr,
+                        DISCOVERY_PORT
+                    )
+                    socket.send(packet)
+                    val buf = ByteArray(512)
+                    val deadline = System.currentTimeMillis() + DISCOVERY_TIMEOUT_MS
+                    while (System.currentTimeMillis() < deadline) {
+                        val resp = java.net.DatagramPacket(buf, buf.size)
+                        socket.receive(resp)
+                        val senderIp = resp.address?.hostAddress ?: continue
+                        val text = String(resp.data, 0, resp.length, Charsets.UTF_8)
+                        val parsed = parseDiscoveryReply(text, senderIp) ?: continue
+                        if (parsed.first == targetSnrId) {
+                            return@withContext senderIp to parsed.second
+                        }
+                    }
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
 
     internal fun hexEncode(bytes: ByteArray): String {
         val hex = "0123456789abcdef"
