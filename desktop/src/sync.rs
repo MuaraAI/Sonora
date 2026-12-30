@@ -18,6 +18,7 @@ use crate::db::{Database, SyncPeerRecord};
 type HmacSha256 = Hmac<Sha256>;
 
 pub const SYNC_VERSION: u8 = 1;
+pub const DEFAULT_SYNC_PORT: u16 = 54321;
 pub const PAIR_TTL_SECS: i64 = 120;
 pub const MAX_PAIR_ATTEMPTS: u8 = 5;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -630,10 +631,13 @@ impl RunningSyncServer {
         let lan_ip = detect_lan_ip().ok_or_else(|| {
             "No private LAN IP found (connect to Wi-Fi or hotspot)".to_string()
         })?;
-        let bind_addr = SocketAddr::new(lan_ip, 0);
-        let listener = TcpListener::bind(bind_addr)
-            .await
-            .map_err(|e| format!("Failed to bind sync port: {e}"))?;
+        let bind_addr = SocketAddr::new(lan_ip, DEFAULT_SYNC_PORT);
+        let listener = match TcpListener::bind(bind_addr).await {
+            Ok(l) => l,
+            Err(_) => TcpListener::bind(SocketAddr::new(lan_ip, 0))
+                .await
+                .map_err(|e| format!("Failed to bind sync port: {e}"))?,
+        };
         let port = listener
             .local_addr()
             .map_err(|e| format!("Failed to read sync port: {e}"))?
