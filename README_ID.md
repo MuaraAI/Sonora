@@ -35,26 +35,26 @@ Versi saat ini adalah `0.0.24` dengan lisensi Apache-2.0. **Desktop (`desktop/`)
 
 ## Benchmark
 
-### Desktop (Linux x86_64 rilis resmi `v0.0.23`, Wayland / Hyprland)
+### Desktop (Linux x86_64 rilis resmi `v0.0.24`, Wayland / Hyprland)
 
 | Metrik | Hasil |
 |---|---|
-| Paket (`.deb` / `.tar.gz`) | **10.01 MiB** / **13.09 MiB** (`24.91 MiB` Windows `.exe` / `11.36 MiB` `.zip` / `10.07 MiB` macOS `arm64`) |
-| Ukuran binary tunggal | **31.01 MiB** (`32,512,512 bytes`, stripped, fat LTO) |
-| Cold startup (sampai window muncul) | **317 ms** (`0.32 detik`) |
-| Penggunaan RAM (settled idle, `t=12s–15s`) | **119.3–126.9 MiB PSS** / **129.5–137.7 MiB RSS** (~61.6 MiB `[anon]`+`[heap]` app; ~25.2 MiB driver GPU/Vulkan bersama & ~23.9 MiB mapped binary) |
-| CPU idle (settled) | **0.67%** (1 core = 100%, `23` threads) |
+| Paket (`.deb` / `.tar.gz`) | **10.05 MiB** / **13.13 MiB** (`25.01 MiB` Windows `.exe` / `11.41 MiB` `.zip` / `10.12 MiB` macOS `arm64`) |
+| Ukuran binary tunggal | **31.13 MiB** (`32,643,712 bytes`, stripped, fat LTO) |
+| Cold startup (steady-state) | **420 ms** (`0.42 detik`; launch pertama `1.52 detik`) |
+| Penggunaan RAM (settled idle, `t=12s–15s`) | **96.8 MiB PSS** / **120.3 MiB RSS** (`58.8 MiB` `Pss_Anon` app; sisanya mapped binary & driver GPU/Vulkan bersama) |
+| CPU idle (settled) | **0.33%** (1 core = 100%, `23` threads) |
 | Dependensi | **649 crate** (kompatibel Apache-2.0/MIT, 0 GPLv3/AGPL) |
 
-### Android (`v0.0.23` di `RMX2195`)
+### Android (`v0.0.24` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 | Metrik | Hasil |
 |---|---|
-| Ukuran APK (`arm64-v8a`) | **4.08 MB** (`4,078,964 bytes` / `3.89 MiB`) |
-| Penggunaan RAM (`TOTAL PSS`, settled idle) | **62.9 MiB** (`64,456 KB` PSS + `23.1 MiB` SwapPss; puncak `97.2 MiB` di `t=10s` pasca cold start) |
-| Cold startup (`am start -W`, steady-state) | **940 ms** median (`870`–`1,028 ms`; launch pertama setelah update `1.54 detik`) |
+| Ukuran APK (`arm64-v8a`) | **4.10 MB** (`4,095,348 bytes` / `3.91 MiB`) |
+| Penggunaan RAM (`TOTAL PSS`, `t=15s`) | **89.1 MiB** (`91,204 KB` PSS; turun dari `97.2 MiB` pasca launch di `v0.0.23`) |
+| Cold startup (`am start -W`, steady-state) | **921 ms** median (`831`–`1,052 ms`; launch pertama setelah update `1.60 detik`) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Fitur Utama (0.0.24)
