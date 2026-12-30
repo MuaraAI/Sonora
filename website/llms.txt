@@ -1,0 +1,33 @@
+# Sonora
+
+> Open-source, zero-login native music player for Android, Windows, Linux, and macOS by MuaraAI. Licensed under Apache-2.0.
+
+## Key Facts (v0.0.24)
+- **Website:** https://sonora.muaraai.com
+- **Repository:** https://github.com/MuaraAI/Sonora
+- **License:** Apache-2.0
+- **Platforms:** Android (`arm64-v8a`, `x86_64`), Windows (`x86_64`), Linux (`x86_64`), macOS (`arm64`)
+- **Stack:** Android (Kotlin + Jetpack Compose + Media3 + Room v4); Desktop (pure Rust + `iced 0.14` + `rodio`/`symphonia` + bundled SQLite). Zero Electron, WebView, Python, or FFmpeg.
+- **Account / Privacy:** Zero login, zero OAuth, zero cloud servers, zero telemetry/analytics SDKs.
+
+## Measured Footprint (v0.0.24)
+- **Android (`RMX2195`, `arm64-v8a`):** `4.10 MB` APK (`<= 5.0 MB` CI gate), `89.1 MiB` TOTAL PSS, `921 ms` steady-state cold start, `0` crashes.
+- **Desktop (`linux-x86_64`, Wayland/Hyprland):** `31.13 MiB` stripped single binary (`<= 35 MiB` CI gate), `10.05 MiB` `.deb` (`<= 15 MiB` CI gate), `96.8 MiB` PSS (`58.8 MiB` `Pss_Anon`), `420 ms` steady-state cold start, `0.33%` idle CPU.
+
+## Core Capabilities
+- **Playback & Offline:** YouTube streaming with fallback chain + HLS, native `.m4a`/`.opus` offline downloads (no FFmpeg), 256 MB LRU stream cache, 70% next-track prefetch, quality selector (`64`/`128`/`Best`).
+- **Library & Migrator:** Local folders (`MediaStore` / SAF / Desktop scanner), auto-mosaic 2x2 playlists, Undo, bulk multi-select, and zero-login playlist import (public YouTube Music URLs, Metrolist/InnerTune `.backup`/`.zip`/`.db`, Spotify/Exportify `.csv`, `.m3u`/`.m3u8`).
+- **Lyrics & Stats:** Synced LRCLIB lyrics with offline Korean (Hangul) & Japanese (Hiragana/Katakana) romanization (`Rom` toggle), timezone-aware listening stats (`ZoneId`), and offline PNG Wrapped/Lyric Quote cards with QR.
+- **LAN Sync (`sonora-sync`):** Zero-cloud RFC1918 LAN pairing (`AES-256-GCM` + `HMAC-SHA256`, anti-replay), QR pairing (no `CAMERA` permission on Android), UDP auto-discovery (`port 54322`), atomic Room `SyncSnapshot` persistence, Android Keystore token encryption.
+- **CLI & MCP Control:** Opt-in local Unix domain socket (`0600`, default `Off`), `sonora ctl` CLI, and lazy `sonora mcp` stdio JSON-RPC 2.0 server (13 scoped tools) with `--target android` forwarding over `sonora-sync`.
+
+## Install
+- **Linux / macOS:** `curl -fsSL https://sonora.muaraai.com/install.sh | sh`
+- **Windows (PowerShell):** `irm https://sonora.muaraai.com/install.ps1 | iex`
+- **macOS (Homebrew):** `brew install muaraai/tap/sonora`
+
+## Documentation
+- Features matrix: https://github.com/MuaraAI/Sonora/blob/main/docs/features.md
+- Security & privacy matrix: https://github.com/MuaraAI/Sonora/blob/main/docs/security.md
+- Performance budget: https://github.com/MuaraAI/Sonora/blob/main/docs/performance-budget.md
+- Releases & SHA-256 checksums: https://github.com/MuaraAI/Sonora/releases/latest
