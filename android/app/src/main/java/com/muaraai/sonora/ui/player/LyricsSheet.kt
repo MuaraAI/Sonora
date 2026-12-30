@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.muaraai.sonora.domain.LrcParser
+import com.muaraai.sonora.domain.LyricsRomanizer
 import com.muaraai.sonora.domain.repository.LyricsResult
 import com.muaraai.sonora.ui.components.SonoraSkeletonBox
 import com.muaraai.sonora.ui.theme.SonoraTheme
@@ -78,6 +79,10 @@ fun LyricsSheet(
         -1
     }
     var userScrolledRecently by remember { mutableStateOf(false) }
+    val hasRomanizable = remember(lines) {
+        lines.any { LyricsRomanizer.hasRomanizableScript(it.text) }
+    }
+    var showRomanized by remember(trackTitle, trackArtist) { mutableStateOf(false) }
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) {
@@ -130,6 +135,20 @@ fun LyricsSheet(
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(palette.surfaceAlt)
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (hasRomanizable) {
+                            Text(
+                                text = "Rom",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (showRomanized) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (showRomanized) palette.bg else palette.muted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (showRomanized) palette.accent else palette.surfaceAlt)
+                                    .clickable { showRomanized = !showRomanized }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -219,13 +238,13 @@ fun LyricsSheet(
                                     animationSpec = tween(200),
                                     label = "lyricScale"
                                 )
-                                Text(
-                                    text = line.text,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                        lineHeight = 27.sp
-                                    ),
-                                    color = lineColor,
+                                val romanized = if (showRomanized) {
+                                    remember(line.text) { LyricsRomanizer.romanizeLine(line.text) }
+                                } else {
+                                    null
+                                }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .graphicsLayer {
@@ -239,7 +258,26 @@ fun LyricsSheet(
                                             },
                                             onLongClick = { if (line.text.isNotBlank()) onShareQuote(line.text) }
                                         )
-                                )
+                                ) {
+                                    Text(
+                                        text = line.text,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                            lineHeight = 27.sp
+                                        ),
+                                        color = lineColor
+                                    )
+                                    if (!romanized.isNullOrBlank()) {
+                                        Text(
+                                            text = romanized,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp
+                                            ),
+                                            color = palette.muted.copy(alpha = if (isActive) 0.95f else 0.7f)
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (isSynced && userScrolledRecently && activeIdx >= 0) {
