@@ -2,6 +2,23 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.23] - 2026-12-30
+
+### Added
+- **Universal Playlist Migrator (Desktop & Android, zero login)** (`#80`): import public YouTube Music playlist URLs, Metrolist/InnerTune/OuterTune `.backup`/`.zip`/`.db` archives, Spotify/Exportify `.csv`, and `.m3u`/`.m3u8` playlists directly into Sonora without signing in or losing existing downloads/likes.
+- **`sonora-sync` Encrypted LAN Wi-Fi Sync & Remote Control** (`#79`, `#82`): zero-cloud, zero-new-dependency pairing between Android and Desktop over **RFC1918 LAN only** (default fixed port `54321`, fallback `:0`) using **AES-256-GCM** encrypted frames, **HMAC-SHA256** (`±30s` anti-replay), and one-time 6-digit PINs embedded inside QR codes.
+  - **Android QR Scanner (`play-services-code-scanner:16.1.0`, zero `CAMERA` permission)**: clean `Scan QR Code` primary CTA with collapsible *"Or paste pairing link"* fallback, remote `Prev / Play-Pause / Next` playback controls, `Sync Library` liked/playlist pull, and 1-click `Revoke`.
+  - **Desktop calm paired UX**: hides QR automatically once at least one trusted device is paired (`+ Pair Device` toggle, `Copy Link`, `Regenerate QR`, and 1-click `Revoke`), polling remote commands & peer state while idle only when LAN Sync is enabled (default OFF).
+- **Offline Korean & Japanese Lyrics Romanization (Desktop & Android)** (`#78`): zero-dependency offline Hangul (Revised Romanization) and Hiragana/Katakana (Hepburn Romaji) transliterator with a dual-line **`Rom`** toggle chip (only displayed when lyrics contain romanizable script).
+- **Desktop UX Quick Wins** (`#81`): parallel `WEB_REMIX` + YouTube HTML search with Unicode relevance ranking, resizable persisted sidebar (`180–360px`), and right-click context menu on track rows.
+
+### Security & Performance Hardening (`#83`)
+- **Dual read-only security & memory/performance audit** (0 P0 Critical, 0 memory leaks found); resolved all **5 P1 High** and key P2 Medium findings:
+  - Bounded `seen_nonces` replay cache (`±30s`, max 512 entries), `Semaphore(16)` connection cap, `5s` write timeout, `MAX_FRAME_BYTES` outbound guard, `cmd_queue` cap (16), `MAX_TRUSTED_PEERS` (16), strict `peer_id` binding, and queue clearing on `RevokeSyncPeer` (`desktop/src/sync.rs`, `desktop/src/app.rs`).
+  - Numeric-only RFC1918 IPv4 / link-local IPv6 literal validation in Android `SonoraSyncClient` (eliminates DNS rebinding / TOCTOU and main-thread DNS ANR risk), plus strict 6-digit PIN & 64-hex key checks.
+  - M3U import rejects UNC/network paths (`\\`, `//`) and allowlists audio extensions only before `Path::is_file()`; SQLite imports enforce `PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;`, verify `sqlite_master.type = 'table'`, and add SQL `LIMIT` caps (`10000` songs / `50000` mappings).
+  - Temp SQLite backup files created with `create_new(true)` + mode `0600` (Unix) and raw archive buffers dropped immediately after extraction to halve peak RAM; Android `isAllowedArtworkUrl` now requires empty `userInfo` and port `-1`/`443`.
+
 ## [0.0.22] - 2026-12-30
 
 ### New Platform — Desktop (Windows · Linux · macOS)

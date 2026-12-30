@@ -1,6 +1,6 @@
 [package]
 name = "sonora"
-version = "0.0.22"
+version = "0.0.23"
 edition = "2021"
 license = "Apache-2.0"
 description = "Lightweight native desktop music player by MuaraAI"
