@@ -75,6 +75,7 @@ impl Database {
         let conn = Connection::open(path)?;
         let db = Self { conn };
         db.init_schema()?;
+        restrict_db_permissions(path);
         Ok(db)
     }
 
@@ -1313,6 +1314,22 @@ impl Database {
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
+
+#[cfg(unix)]
+fn restrict_db_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::Permissions::from_mode(0o600);
+    let _ = std::fs::set_permissions(path, mode.clone());
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = PathBuf::from(format!("{}{}", path.display(), suffix));
+        if sidecar.exists() {
+            let _ = std::fs::set_permissions(sidecar, mode.clone());
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_db_permissions(_path: &Path) {}
 
 #[cfg(test)]
 mod tests {
