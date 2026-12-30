@@ -15,11 +15,11 @@ Sonora stays lightweight by design. Size limits are enforced automatically in CI
 
 | Metric | Target | Hard Limit | Enforcement |
 | --- | ---: | ---: | --- |
-| Single binary (`sonora`) | `< 34 MiB` (`35,651,584 B`) | **`36 MiB` (`37,748,736 B`)** | **CI hard gate** (`desktop-build.yml`) |
-| Debian package (`.deb`) | `< 11 MiB` (`11,534,336 B`) | **`12 MiB` (`12,582,912 B`)** | **CI hard gate** (`desktop-build.yml`) |
-| RAM app private (`[anon]` + `[heap]`) | `< 55 MiB` | **`70 MiB`** | Pre-release local (`./scripts/bench.sh desktop`) |
-| RAM total `PSS` (incl. GPU/Vulkan drivers) | `< 110 MiB` | **`135 MiB`** | Pre-release local (`./scripts/bench.sh desktop`) |
-| Cold startup (to live window) | `< 400 ms` | **`600 ms`** | Pre-release local (`./scripts/bench.sh desktop`) |
+| Single binary (`sonora`) | `< 32 MiB` (`33,554,432 B`) | **`35 MiB` (`36,700,160 B`)** | **CI hard gate** (`desktop-build.yml`) |
+| Debian package (`.deb`) | `< 12 MiB` (`12,582,912 B`) | **`15 MiB` (`15,728,640 B`)** | **CI hard gate** (`desktop-build.yml`) |
+| RAM app private (`[anon]` + `[heap]`) | `< 50 MiB` | **`65 MiB`** | Pre-release local (`./scripts/bench.sh desktop`) |
+| RAM total `PSS` (incl. GPU/Vulkan drivers) | `< 110 MiB` | **`130 MiB`** | Pre-release local (`./scripts/bench.sh desktop`) |
+| Cold startup (to live window) | `< 350 ms` | **`500 ms`** | Pre-release local (`./scripts/bench.sh desktop`) |
 | Idle CPU (`t=12s..15s`) | `< 1%` | **`2%`** | Pre-release local (`./scripts/bench.sh desktop`) |
 
 > **Why runtime RAM/startup are local instead of CI hard gates:** GitHub Actions runners lack real mobile/desktop GPUs (x86_64 emulator / headless `llvmpipe`), so runtime numbers fluctuate sharply. Size checks are 100% deterministic and fail fast in CI.
