@@ -2721,6 +2721,155 @@ fn render_stats<'a>(
     col.into()
 }
 
+fn render_sync_settings_card<'a>(
+    app: &'a SonoraApp,
+    p: Palette,
+    s: &Strings,
+) -> Element<'a, Message> {
+    let mut body = column![
+        row![
+            column![
+                text("LAN Sync (Wi-Fi)")
+                    .font(DISPLAY_FONT)
+                    .size(15)
+                    .color(p.text),
+                text("Pair Android with QR · Encrypted AES-256-GCM · No cloud")
+                    .font(BODY_FONT)
+                    .size(12)
+                    .color(p.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            chip_btn(
+                if app.sync_enabled { s.on } else { s.off },
+                app.sync_enabled,
+                p,
+                Message::ToggleLanSync,
+            ),
+        ]
+        .spacing(12)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(12);
+
+    if let Some(err) = &app.sync_error {
+        body = body.push(
+            text(err)
+                .font(BODY_FONT)
+                .size(12)
+                .color(p.warn),
+        );
+    }
+
+    if app.sync_enabled {
+        if let Some(bundle) = &app.sync_bundle {
+            let remaining = (bundle.expires_at - crate::sync::now_secs()).max(0);
+            let mins = remaining / 60;
+            let secs = remaining % 60;
+            let qr_box: Element<'a, Message> = if let Some(handle) = &app.sync_qr_handle {
+                container(
+                    iced::widget::image(handle.clone())
+                        .width(136)
+                        .height(136),
+                )
+                .padding(6)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::WHITE)),
+                    border: Border {
+                        radius: 10.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .into()
+            } else {
+                container(text("QR").size(12).color(p.muted))
+                    .width(136)
+                    .height(136)
+                    .center_x(136)
+                    .center_y(136)
+                    .into()
+            };
+
+            let info = column![
+                text("Scan from Sonora Android")
+                    .font(DISPLAY_FONT)
+                    .size(14)
+                    .color(p.text),
+                text(format!("{}:{}", bundle.ip, bundle.port))
+                    .font(MONO_FONT)
+                    .size(12)
+                    .color(p.muted),
+                text(format!(
+                    "PIN fallback: {}  ({mins}:{secs:02})",
+                    crate::sync::format_pin_display(&bundle.pin)
+                ))
+                .font(MONO_FONT)
+                .size(12)
+                .color(p.accent),
+                ghost_btn("Regenerate QR", p, Message::RegenerateSyncPin),
+            ]
+            .spacing(6);
+
+            body = body.push(
+                row![qr_box, info]
+                    .spacing(16)
+                    .align_y(Vertical::Center),
+            );
+        }
+    }
+
+    if !app.sync_peers.is_empty() {
+        body = body.push(
+            text("Trusted Devices")
+                .font(DISPLAY_FONT)
+                .size(13)
+                .color(p.muted),
+        );
+        for peer in &app.sync_peers {
+            let pid = peer.peer_id.clone();
+            let dev_name = if peer.device_name.is_empty() {
+                "Android Device"
+            } else {
+                peer.device_name.as_str()
+            };
+            body = body.push(
+                row![
+                    column![
+                        text(dev_name)
+                            .font(BODY_FONT)
+                            .size(13)
+                            .color(p.text),
+                        text(format!("{} · {}", peer.platform, peer.snr_id))
+                            .font(MONO_FONT)
+                            .size(11)
+                            .color(p.muted),
+                    ]
+                    .spacing(1)
+                    .width(Length::Fill),
+                    ghost_btn("Revoke", p, Message::RevokeSyncPeer(pid)),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center),
+            );
+        }
+    }
+
+    container(body)
+        .width(Length::Fill)
+        .padding(16)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.surface)),
+            border: Border {
+                radius: 12.0.into(),
+                color: p.border,
+                width: 1.0,
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
 fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
     let cache_mb = (app.cache_bytes as f64) / (1024.0 * 1024.0);
     let dl_mb = (app.downloads_bytes as f64) / (1024.0 * 1024.0);
@@ -2799,6 +2948,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 ),
                 p
             ),
+            render_sync_settings_card(app, p, s),
             setting_row(
                 s.cache_size,
                 row![
