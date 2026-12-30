@@ -4756,6 +4756,7 @@ dependencies = [
  "aes-gcm",
  "chrono",
  "dirs",
+ "flate2",
  "futures-util",
  "hmac",
  "iced",

@@ -7,6 +7,7 @@ mod db;
 mod discord_rpc;
 mod domain;
 mod icons;
+mod importer;
 mod remote;
 mod scanner;
 mod share_card;

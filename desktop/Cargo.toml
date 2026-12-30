@@ -28,6 +28,7 @@ rand = "0.9"
 chrono = "0.4"
 regex = "1"
 urlencoding = "2"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [profile.release]
 lto = true

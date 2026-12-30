@@ -219,6 +219,75 @@ pub fn pick_image_native() -> Option<String> {
     }
 }
 
+/// Opens a native OS file picker for playlist/backup imports (Metrolist, CSV, M3U).
+pub fn pick_import_file_native() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--title=Import playlist or Metrolist backup",
+                "--file-filter=Playlists & Backups | *.backup *.zip *.db *.csv *.m3u *.m3u8",
+                "--file-filter=All files | *",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !p.is_empty() {
+                    return Some(p);
+                }
+            }
+        }
+        if let Ok(out) = Command::new("kdialog")
+            .args([
+                "--getopenfilename",
+                ".",
+                "*.backup *.zip *.db *.csv *.m3u *.m3u8",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !p.is_empty() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("osascript")
+            .args([
+                "-e",
+                "POSIX path of (choose file with prompt \"Import playlist or Metrolist backup\")",
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return (!p.is_empty()).then_some(p);
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Playlists & Backups|*.backup;*.zip;*.db;*.csv;*.m3u;*.m3u8|All files|*.*'; if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }";
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .creation_flags(0x0800_0000)
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return (!p.is_empty()).then_some(p);
+        }
+        None
+    }
+}
+
 /// Center-crops any local image to a 512×512 PNG stored inside Sonora's managed folder.
 pub fn save_square_image(src_path: &str, name: &str) -> Result<String, String> {
     let meta = std::fs::metadata(src_path).map_err(|e| format!("Image error: {e}"))?;
