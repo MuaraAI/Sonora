@@ -72,7 +72,12 @@ Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 ### Desktop One-Line Installer (v0.0.22+)
 
 ```bash
-# Linux (x86_64) / macOS (arm64)
+# macOS (arm64) / Linux (x86_64) — Homebrew
+brew install muaraai/tap/sonora
+```
+
+```bash
+# Linux (x86_64) / macOS (arm64) — One-line script
 curl -fsSL https://raw.githubusercontent.com/MuaraAI/Sonora/main/install.sh | sh
 ```
 
