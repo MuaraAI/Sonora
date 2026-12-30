@@ -50,7 +50,7 @@ bench_desktop() {
 
   local bin_bytes
   bin_bytes="$(stat -c '%s' "$DESKTOP_BIN")"
-  echo "Binary size: $bin_bytes bytes ($(awk -v b="$bin_bytes" 'BEGIN { printf "%.2f MiB", b/1048576 }')) (budget: <= 36 MiB)"
+  echo "Binary size: $bin_bytes bytes ($(awk -v b="$bin_bytes" 'BEGIN { printf "%.2f MiB", b/1048576 }')) (budget: <= 35 MiB)"
 
   local has_hypr=0
   command -v hyprctl >/dev/null 2>&1 && has_hypr=1
@@ -70,7 +70,7 @@ bench_desktop() {
       sleep 0.01
     done
   fi
-  echo "Cold startup (to live window): ${win_ms} ms (budget: < 600 ms)"
+  echo "Cold startup (to live window): ${win_ms} ms (budget: < 500 ms)"
 
   sleep 12
   local t1 t2 clk cpu_pct
@@ -84,7 +84,7 @@ bench_desktop() {
   grep -E "^(Rss|Pss|Pss_Anon|Private_Dirty):" "/proc/$spid/smaps_rollup" 2>/dev/null || true
   grep -E "^Threads:" "/proc/$spid/status" || true
   echo "Idle CPU (t=12s..15s): ${cpu_pct}% (budget: < 2%)"
-  echo "Budget: [anon]+[heap] < 70 MiB, total PSS < 135 MiB"
+  echo "Budget: [anon]+[heap] < 65 MiB, total PSS < 130 MiB"
 }
 
 case "$MODE" in
