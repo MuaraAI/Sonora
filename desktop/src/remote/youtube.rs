@@ -189,7 +189,8 @@ pub async fn search(client: &reqwest::Client, query: &str, limit: usize) -> Resu
     }
     let safe_limit = limit.clamp(1, 30);
 
-    // 1. Primary: YouTube Music WEB_REMIX (clean songs, square HD covers)
+    // Run YouTube Music WEB_REMIX (clean songs + square HD covers) and regular YouTube HTML
+    // search in parallel so indie, cover, and live tracks appear alongside official songs.
     let body = json!({
         "query": clean,
         "params": YTM_SONGS_PARAMS,
@@ -202,37 +203,100 @@ pub async fn search(client: &reqwest::Client, query: &str, limit: usize) -> Resu
             }
         }
     });
-    if let Ok(resp) = post_web_remix(
-        client,
-        "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
-        &body,
-    )
-    .await
-    {
-        let items = parse_web_remix_songs(&resp, safe_limit);
-        if !items.is_empty() {
-            return Ok(items);
-        }
-    }
+    let ytm_fut = async {
+        let resp = post_web_remix(
+            client,
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+            &body,
+        )
+        .await?;
+        Ok::<_, String>(parse_web_remix_songs(&resp, safe_limit))
+    };
 
-    // 2. Fallback: YouTube HTML results
     let encoded = urlencoding::encode(clean);
     let url = format!("https://www.youtube.com/results?search_query={encoded}");
-    let resp = client
-        .get(url)
-        .header("User-Agent", WEB_USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| friendly_playback_error(&format!("Network error: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(friendly_playback_error(&format!("HTTP {}", resp.status().as_u16())));
+    let html_fut = async {
+        let resp = client
+            .get(url)
+            .header("User-Agent", WEB_USER_AGENT)
+            .send()
+            .await
+            .map_err(|e| friendly_playback_error(&format!("Network error: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(friendly_playback_error(&format!(
+                "HTTP {}",
+                resp.status().as_u16()
+            )));
+        }
+        let html = resp
+            .text()
+            .await
+            .map_err(|e| friendly_playback_error(&format!("Read error: {e}")))?;
+        capture_visitor_data(&html);
+        Ok::<_, String>(parse_search_html(&html, safe_limit))
+    };
+
+    let (ytm_res, html_res) = tokio::join!(ytm_fut, html_fut);
+    match (ytm_res, html_res) {
+        (Ok(ytm), Ok(html)) => Ok(merge_and_rank_search_results(clean, ytm, html, safe_limit)),
+        (Ok(ytm), Err(_)) if !ytm.is_empty() => Ok(ytm),
+        (Err(_), Ok(html)) => Ok(html),
+        (Err(e), Err(_)) => Err(e),
+        (Ok(_), Err(e)) => Err(e),
     }
-    let html = resp
-        .text()
-        .await
-        .map_err(|e| friendly_playback_error(&format!("Read error: {e}")))?;
-    capture_visitor_data(&html);
-    Ok(parse_search_html(&html, safe_limit))
+}
+
+pub fn merge_and_rank_search_results(
+    query: &str,
+    ytm: Vec<Track>,
+    html: Vec<Track>,
+    limit: usize,
+) -> Vec<Track> {
+    let q = query.trim().to_ascii_lowercase();
+    let tokens: Vec<&str> = q.split_whitespace().filter(|t| !t.is_empty()).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut scored: Vec<(i32, Track)> = Vec::with_capacity(ytm.len() + html.len());
+
+    let score_track = |t: &Track, idx: usize, from_ytm: bool| -> i32 {
+        let title = t.title.to_ascii_lowercase();
+        let artist = t.artist.to_ascii_lowercase();
+        let mut s = if from_ytm { 18 } else { 0 };
+        if !q.is_empty() {
+            if title == q {
+                s += 100;
+            } else if title.starts_with(&q) {
+                s += 60;
+            } else if title.contains(&q) {
+                s += 40;
+            }
+            if artist.contains(&q) {
+                s += 30;
+            }
+            if !tokens.is_empty()
+                && tokens
+                    .iter()
+                    .all(|tok| title.contains(tok) || artist.contains(tok))
+            {
+                s += 25;
+            }
+        }
+        s - idx.min(40) as i32
+    };
+
+    for (idx, t) in ytm.into_iter().enumerate() {
+        if seen.insert(t.id.clone()) {
+            let score = score_track(&t, idx, true);
+            scored.push((score, t));
+        }
+    }
+    for (idx, t) in html.into_iter().enumerate() {
+        if seen.insert(t.id.clone()) {
+            let score = score_track(&t, idx, false);
+            scored.push((score, t));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().take(limit).map(|(_, t)| t).collect()
 }
 
 pub async fn fetch_suggestions(client: &reqwest::Client, query: &str) -> Vec<String> {
@@ -918,6 +982,36 @@ fn unescape_basic(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merges_and_ranks_parallel_search_results() {
+        let mk = |id: &str, title: &str, artist: &str| Track {
+            id: format!("yt:{id}"),
+            source: TrackSource::YouTube,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: None,
+            duration_ms: 180_000,
+            artwork_uri: Some(format!("https://i.ytimg.com/vi/{id}/sddefault.jpg")),
+            local_path: None,
+            is_liked: false,
+            liked_at: None,
+        };
+        let ytm = vec![
+            mk("aaaaaaaaaaa", "Nina", ".Feast"),
+            mk("bbbbbbbbbbb", "Random Mix", "Various"),
+        ];
+        let html = vec![
+            mk("aaaaaaaaaaa", "Nina (Official Video)", ".Feast"),
+            mk("ccccccccccc", "Nina (Acoustic Cover)", "Indie Singer"),
+        ];
+        let merged = merge_and_rank_search_results("nina", ytm, html, 10);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].id, "yt:aaaaaaaaaaa");
+        assert_eq!(merged[0].title, "Nina"); // keeps clean WEB_REMIX metadata
+        assert_eq!(merged[1].id, "yt:ccccccccccc"); // indie cover surfaces right after exact song
+        assert_eq!(merged[2].id, "yt:bbbbbbbbbbb");
+    }
 
     #[test]
     fn validates_stream_urls_strictly() {
