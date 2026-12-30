@@ -2717,6 +2717,71 @@ fn render_stats<'a>(
     col.into()
 }
 
+fn render_ai_control_card<'a>(
+    app: &'a SonoraApp,
+    p: Palette,
+    s: &Strings,
+) -> Element<'a, Message> {
+    let mut body = column![
+        row![
+            column![
+                text("AI & CLI Control (MCP)")
+                    .font(DISPLAY_FONT)
+                    .size(15)
+                    .color(p.text),
+                text("Local socket (0600) · sonora ctl / sonora mcp · Off by default")
+                    .font(BODY_FONT)
+                    .size(12)
+                    .color(p.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            chip_btn(
+                if app.ai_control_enabled { s.on } else { s.off },
+                app.ai_control_enabled,
+                p,
+                Message::ToggleAiControl,
+            ),
+        ]
+        .spacing(12)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(8);
+
+    if let Some(err) = &app.ipc_error {
+        body = body.push(text(err).font(BODY_FONT).size(12).color(p.warn));
+    }
+
+    if app.ai_control_enabled {
+        body = body.push(
+            text(format!("Socket: {}", crate::ipc::socket_path().display()))
+                .font(MONO_FONT)
+                .size(11)
+                .color(p.accent),
+        );
+        body = body.push(
+            text("CLI: sonora ctl status   ·   MCP: sonora mcp")
+                .font(MONO_FONT)
+                .size(11)
+                .color(p.muted),
+        );
+    }
+
+    container(body)
+        .width(Length::Fill)
+        .padding(16)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.surface)),
+            border: Border {
+                radius: 12.0.into(),
+                width: 1.0,
+                color: p.border_strong,
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
 fn render_sync_settings_card<'a>(
     app: &'a SonoraApp,
     p: Palette,
@@ -2970,6 +3035,7 @@ fn render_settings<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'
                 p
             ),
             render_sync_settings_card(app, p, s),
+            render_ai_control_card(app, p, s),
             setting_row(
                 s.cache_size,
                 row![
