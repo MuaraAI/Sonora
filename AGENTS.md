@@ -1,7 +1,7 @@
 # AGENTS.md: Sonora Engineering Guide
 
 ## Core Architecture & Repo Rules
-1. **Architecture**: Multi-platform-ready repo: `native/mediora_bridge/` (shared Mora C-ABI bridge for v2 Desktop & URL/header policy), `android/` (v1 mobile: Kotlin + Jetpack Compose + Media3 + Room v3; YouTube runtime extraction uses native BoringSSL `YouTubeClient.kt`), `desktop/` (v2 placeholder).
+1. **Architecture**: Multi-platform repo: `native/mediora_bridge/` (shared Mora C-ABI bridge for URL/header policy), `android/` (Kotlin + Jetpack Compose + Media3 + Room v4; YouTube runtime extraction uses native BoringSSL `YouTubeClient.kt`), `desktop/` (pure Rust + `iced 0.14` + `rodio`/`symphonia` + bundled SQLite + local IPC/CLI/MCP).
 2. **Design System**: Always read `DESIGN.md` before changing UI and follow its tokens (`#0F1115`, `#171A20`, `#1E232B`, `#F0EEE9`, `#A3A8B2`, `#2DC49A`; Light theme `#0B6B50` / `#A14308`). Zero stock purple Material 3 defaults, zero decorative glow, zero FFmpeg/Python/WebView bloat.
 3. **Mediora Bridge (`.mr`)**: Keep `native/mediora_bridge/bridge.mr` 100% compatible with `mora build --shared --target aarch64-linux-android` (no semicolons, use `{ }` blocks, avoid `try/catch`).
 4. **Listening Stats**: Always aggregate listening durations using the user's configured `ZoneId` (e.g. `Asia/Jakarta` / WIB), never hardcoded UTC.

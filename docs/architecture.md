@@ -1,6 +1,6 @@
 # Sonora Architecture
 
-Sonora keeps both its **Android** (`~3.63 MB` arm64 APK) and **Desktop** (`~31 MB` single Rust binary) clients lean with zero Python, WebView, Electron, or FFmpeg.
+Sonora keeps both its **Android** (`~4 MB` arm64 APK, hard gate `<= 5 MB`) and **Desktop** (`~31 MiB` single Rust binary, hard gate `<= 35 MiB`) clients lean with zero Python, WebView, Electron, or FFmpeg.
 
 ```mermaid
 flowchart TB

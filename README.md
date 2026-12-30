@@ -8,7 +8,7 @@
 
 Sonora is an open-source **Android & Desktop (Windows, Linux, macOS)** music player built by MuaraAI alongside [Mediora](https://github.com/MuaraAI/mediora). It streams audio from YouTube, saves tracks offline as native `.m4a` or `.opus` files without bundling FFmpeg, and plays local audio from your device in the same library.
 
-The current version is `0.0.22` (Apache-2.0). **Desktop (`desktop/`)** is written in pure **Rust + `iced 0.14`** (`649` crates, zero GPLv3/AGPL, zero Electron/WebView/Python/FFmpeg). On **Android (`android/`)**, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + `VISIONOS 1.02` / InnerTube / `WATCH_HTML` fallback chain with HLS fallback), while `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) is retained for version display and URL/header policy.
+The current version is `0.0.24` (Apache-2.0). **Desktop (`desktop/`)** is written in pure **Rust + `iced 0.14`** (`649` crates, zero GPLv3/AGPL, zero Electron/WebView/Python/FFmpeg). On **Android (`android/`)**, runtime YouTube search and extraction run through native BoringSSL `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + `VISIONOS 1.02` / InnerTube / `WATCH_HTML` fallback chain with HLS fallback), while `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) is retained for version display and URL/header policy.
 
 ## Screenshots
 
@@ -57,7 +57,14 @@ Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 | Cold startup (`am start -W`, steady-state) | **940 ms** median (`870`–`1,028 ms`; first post-update launch `1.54 s`) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Highlights (0.0.22)
+## Highlights (0.0.24)
+
+- **Desktop CLI (`sonora ctl`) & Lazy MCP Server (`sonora mcp`)**: control playback, playlists, lyrics, and stats from terminals or AI agents (Antigravity, Claude Code, Cursor) over a `0600` local Unix socket — **Off by default**, zero extra crates, 13 scoped stdio JSON-RPC 2.0 tools, plus **`--target android`** remote command forwarding via `sonora-sync`.
+- **`sonora-sync` Encrypted LAN Wi-Fi Sync & Auto-Discovery**: zero-cloud pairing over RFC1918 LAN (`AES-256-GCM` + `HMAC-SHA256`), QR scanner on Android (zero `CAMERA` permission), UDP auto-discovery (`port 54322`), atomic Room `SyncSnapshot` persistence, and Android Keystore token encryption.
+- **Universal Playlist Migrator & Offline KR/JP Romanization**: import public YouTube Music URLs, Metrolist/InnerTune/OuterTune `.backup`/`.zip`/`.db`, Spotify/Exportify `.csv`, and `.m3u`/`.m3u8` without login; dual-line **`Rom`** toggle for Korean Hangul and Japanese Kana lyrics offline.
+- **Performance Budget Gates**: CI hard gates (`APK <= 5.0 MB`, Desktop binary `<= 35 MiB`, `.deb <= 15 MiB`), [performance-budget.md](docs/performance-budget.md), pre-release `./scripts/bench.sh`, tighter artwork/Coil caches, and `0600` Desktop SQLite permissions.
+
+### Core Platform Highlights (0.0.22+)
 
 - **New Platform — Desktop (Windows · Linux · macOS)**: Spotify-inspired 3-panel UX with full Android feature parity, pure Rust + `iced 0.14`, dual-tier HD square artwork (`256×256` list / `720×720` hero, `CatmullRom`), lock-free RMS audio metering driving a smooth 20 FPS animated logo & 18-bar Now Playing visualizer (0% idle CPU), clickable `UP NEXT`, compact narrow Now Playing (`<680px`), Discord Rich Presence local IPC (default On, toggleable in Settings), startup auto-update check & modal, and cross-OS one-line installers with SHA-256 verification.
 - Unified playback across `MediaStore`, user-selected SAF folders / local Desktop folders (with smart duration/size/exclusion filters and embedded artwork extraction), offline downloads, and YouTube Music `WEB_REMIX` streaming (song search, square HD covers, and Up-Next related autoplay).
