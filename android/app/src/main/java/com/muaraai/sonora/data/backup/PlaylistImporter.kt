@@ -353,7 +353,11 @@ object PlaylistImporter {
         for (row in rows.drop(1)) {
             val title = row.getOrNull(titleCol)?.trim().orEmpty()
             if (title.isEmpty()) continue
-            val artist = row.getOrNull(artistCol)?.replace(';', ',')?.trim()
+            val artist = row.getOrNull(artistCol)
+                ?.split(';')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.joinToString(", ")
                 ?.takeIf { it.isNotEmpty() } ?: "Unknown Artist"
             val album = row.getOrNull(albumCol)?.trim()?.takeIf { it.isNotEmpty() }
             val durMs = row.getOrNull(durMsCol)?.trim()?.toLongOrNull() ?: 0L
