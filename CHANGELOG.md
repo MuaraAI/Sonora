@@ -2,6 +2,24 @@
 
 All notable changes to Sonora will be documented in this file.
 
+## [0.0.24] - 2026-12-31
+
+### Added
+- **Desktop CLI (`sonora ctl`) & Lazy MCP Server (`sonora mcp`)** (`#92`, `#94`, `#96`): control Sonora from terminals or AI agents (Antigravity, Claude Code, Cursor) using zero extra crates.
+  - Pure `std` Unix Domain Socket (`$XDG_RUNTIME_DIR/sonora.sock`, mode `0600`, zero open TCP ports), **Off by default** in **Settings → AI & CLI Control (MCP)** (0 thread/RAM overhead when disabled).
+  - 13 scoped MCP JSON-RPC 2.0 tools over stdio (`sonora_status`, `sonora_play`, `sonora_pause`, `sonora_toggle`, `sonora_next`, `sonora_previous`, `sonora_seek`, `sonora_set_volume`, `sonora_toggle_like`, `sonora_list_playlists`, `sonora_create_playlist`, `sonora_get_stats`, `sonora_get_lyrics`). Never exposes pairing tokens, backup passwords, or destructive delete actions.
+  - **`--target android`** remote command queue via encrypted `sonora-sync` (`poll_android_cmds` / `android_cmd_batch`, HMAC-SHA256 + anti-replay), with lightweight 3s foreground polling on Android (`LaunchedEffect`, zero open ports on phone, zero traffic when unpaired).
+- **Zero-QR UDP LAN Auto-Discovery** (`#84`): `sonora-sync` automatically rediscovers paired Desktop IP/port changes on RFC1918 LAN (`port 54322`, zero secrets broadcast) without re-scanning QR codes.
+- **Android `SyncSnapshot` Room Persistence** (`#91`): pulling library sync from Desktop now persists liked tracks & playlists atomically into Android Room DB (`withTransaction`), preserving existing downloads, custom metadata, and likes.
+- **Homebrew Tap & CI Performance Budget Gates** (`#85`, `#90`, `#95`): automated `brew install muaraai/tap/sonora` updates on release, CI hard size gates (`APK <= 5.0 MB`, Desktop binary `<= 35 MiB`, `.deb <= 15 MiB`), `docs/performance-budget.md`, `AGENTS.md` rule #9, and local `scripts/bench.sh`.
+
+### Performance & Security Hardening
+- **Memory & CPU optimizations** (`#89`): lowered Desktop `ARTWORK_CACHE_CAP` `160 → 64`, precomputed romanized lyrics once on load (zero per-frame allocations), tightened Android Coil `MemoryCache` `0.12 → 0.08`, and added streaming `MAX_CSV_ROWS` (`501`) early-return caps on both platforms.
+- **At-rest security hardening** (`#93`): encrypted Android `sonora_sync_prefs` `device_token` via Android Keystore (`AES-256-GCM`, transparent legacy plaintext migration) and restricted Desktop `sonora.db`, `-wal`, and `-shm` to mode `0600` on Unix.
+
+### Docs & Website
+- Updated Android & Desktop benchmarks to measured `v0.0.23` numbers across `README.md`, `README_ID.md`, `website/index.html`, and `website/script.js` (`#88`).
+
 ## [0.0.23] - 2026-12-30
 
 ### Added

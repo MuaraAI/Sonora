@@ -2,6 +2,24 @@
 
 Semua perubahan penting pada Sonora dicatat di file ini.
 
+## [0.0.24] - 2026-12-31
+
+### Ditambahkan
+- **CLI Desktop (`sonora ctl`) & Server MCP Lazy (`sonora mcp`)** (`#92`, `#94`, `#96`): kontrol Sonora dari terminal atau AI agent (Antigravity, Claude Code, Cursor) tanpa dependensi crate baru.
+  - Unix Domain Socket lokal (`$XDG_RUNTIME_DIR/sonora.sock`, mode `0600`, tanpa port TCP terbuka), **default `Off`** di **Pengaturan → AI & CLI Control (MCP)** (0 thread/RAM saat nonaktif).
+  - 13 tool MCP JSON-RPC 2.0 via stdio (`sonora_status`, `sonora_play`, `sonora_pause`, `sonora_toggle`, `sonora_next`, `sonora_previous`, `sonora_seek`, `sonora_set_volume`, `sonora_toggle_like`, `sonora_list_playlists`, `sonora_create_playlist`, `sonora_get_stats`, `sonora_get_lyrics`) — tidak pernah membuka token pairing, password backup, atau aksi hapus permanen.
+  - **`--target android`** lewat antrian terautentikasi `sonora-sync` (`poll_android_cmds` / `android_cmd_batch`, HMAC-SHA256 + anti-replay), dengan auto-poll 3 detik ringan saat aktif & paired di Android (0 port terbuka di HP, 0 traffic saat unpaired).
+- **Auto-Discovery LAN UDP Tanpa Scan Ulang QR** (`#84`): `sonora-sync` otomatis mencari ulang IP/port Desktop saat berubah di jaringan RFC1918 (`port 54322`, tanpa broadcast rahasia).
+- **Persistensi `SyncSnapshot` ke Room Android** (`#91`): tarik sync library dari Desktop kini benar-benar tersimpan ke database Room HP (`withTransaction`), tetap menjaga download, metadata kustom, dan like lokal.
+- **Homebrew Tap & CI Performance Budget Gates** (`#85`, `#90`, `#95`): update otomatis `brew install muaraai/tap/sonora` saat rilis, gate ukuran CI (`APK <= 5.0 MB`, binary Desktop `<= 35 MiB`, `.deb <= 15 MiB`), `docs/performance-budget.md`, aturan #9 `AGENTS.md`, dan `scripts/bench.sh`.
+
+### Optimasi & Keamanan
+- **Optimasi RAM & CPU** (`#89`): menurunkan `ARTWORK_CACHE_CAP` Desktop `160 → 64`, precompute lirik romanisasi sekali saat dimuat (0 alokasi per-frame), memperketat `MemoryCache` Coil Android `0.12 → 0.08`, dan menambah batas streaming `MAX_CSV_ROWS` (`501`) di kedua platform.
+- **Keamanan data at-rest** (`#93`): enkripsi `device_token` di Android memakai Android Keystore (`AES-256-GCM`, migrasi transparan dari plaintext lama) serta membatasi permission `sonora.db`, `-wal`, dan `-shm` ke `0600` di Desktop Unix.
+
+### Dokumentasi & Website
+- Memperbarui angka benchmark Android & Desktop ke pengukuran asli `v0.0.23` di `README.md`, `README_ID.md`, `website/index.html`, dan `website/script.js` (`#88`).
+
 ## [0.0.22] - 2026-12-30
 
 ### Platform Baru — Desktop (Windows · Linux · macOS)
