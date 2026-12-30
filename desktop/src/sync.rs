@@ -66,6 +66,12 @@ pub struct SyncPlaylistDto {
     pub track_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AndroidQueuedCmd {
+    pub cmd: String,
+    pub position_ms: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SyncMessage {
@@ -122,6 +128,15 @@ pub enum SyncMessage {
     SyncSnapshot {
         liked_tracks: Vec<SyncLikedTrackDto>,
         playlists: Vec<SyncPlaylistDto>,
+    },
+    PollAndroidCmds {
+        peer_id: String,
+        ts_ms: i64,
+        nonce: String,
+        mac_hex: String,
+    },
+    AndroidCmdBatch {
+        cmds: Vec<AndroidQueuedCmd>,
     },
     Ping {
         ts_ms: i64,
@@ -449,6 +464,7 @@ pub struct SyncServerState {
     pub host_snr_id: String,
     pub snapshot: Mutex<PlayerSnapshot>,
     pub cmd_queue: Mutex<Vec<RemoteControlCmd>>,
+    pub android_cmd_queue: Mutex<Vec<AndroidQueuedCmd>>,
     pub seen_nonces: Mutex<HashMap<(String, String), i64>>,
 }
 
@@ -539,6 +555,46 @@ impl SyncServerState {
             duration_ms: s.duration_ms,
             is_playing: s.is_playing,
         })
+    }
+
+    pub fn queue_android_cmd(&self, cmd: String, position_ms: Option<u64>) {
+        let mut q = self
+            .android_cmd_queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if q.len() >= MAX_CMD_QUEUE_LEN {
+            q.remove(0);
+        }
+        q.push(AndroidQueuedCmd { cmd, position_ms });
+    }
+
+    pub fn handle_poll_android_cmds(
+        &self,
+        peer_id: &str,
+        ts_ms: i64,
+        nonce: &str,
+        mac_hex: &str,
+    ) -> Result<SyncMessage, String> {
+        let token_hex = self
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| db.list_sync_peers().ok())
+            .and_then(|peers| peers.into_iter().find(|p| p.peer_id == peer_id))
+            .map(|p| p.token_hex)
+            .ok_or_else(|| "Unknown or revoked peer".to_string())?;
+        if !verify_auth_mac(&token_hex, nonce, ts_ms, mac_hex) {
+            return Err("Invalid HMAC or expired timestamp".to_string());
+        }
+        if !self.record_nonce(peer_id, nonce, ts_ms) {
+            return Err("Replayed nonce rejected".to_string());
+        }
+        let mut q = self
+            .android_cmd_queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let cmds = std::mem::take(&mut *q);
+        Ok(SyncMessage::AndroidCmdBatch { cmds })
     }
 
     pub fn handle_sync_pull(
@@ -715,6 +771,7 @@ impl RunningSyncServer {
             host_snr_id,
             snapshot: Mutex::new(PlayerSnapshot::default()),
             cmd_queue: Mutex::new(Vec::new()),
+            android_cmd_queue: Mutex::new(Vec::new()),
             seen_nonces: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
@@ -890,6 +947,23 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SyncServerState>) -
                     }
                 }
             }
+            SyncMessage::PollAndroidCmds {
+                peer_id,
+                ts_ms,
+                nonce,
+                mac_hex,
+            } => {
+                if peer_id != peer.peer_id {
+                    SyncMessage::AuthErr {
+                        reason: "Peer ID mismatch".to_string(),
+                    }
+                } else {
+                    match state.handle_poll_android_cmds(&peer_id, ts_ms, &nonce, &mac_hex) {
+                        Ok(m) => m,
+                        Err(reason) => SyncMessage::AuthErr { reason },
+                    }
+                }
+            }
             SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
             _ => SyncMessage::AuthErr {
                 reason: "Unsupported peer command".to_string(),
@@ -953,6 +1027,7 @@ mod tests {
             host_snr_id: "SNR-HOST01".to_string(),
             snapshot: Mutex::new(PlayerSnapshot::default()),
             cmd_queue: Mutex::new(Vec::new()),
+            android_cmd_queue: Mutex::new(Vec::new()),
             seen_nonces: Mutex::new(HashMap::new()),
         };
 

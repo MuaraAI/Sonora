@@ -37,6 +37,10 @@ pub enum IpcCommand {
     SetVolume(f32),
     ToggleLike,
     RefreshPlaylists,
+    ForwardToAndroid {
+        cmd: String,
+        position_ms: Option<u64>,
+    },
 }
 
 pub struct IpcState {
@@ -87,6 +91,42 @@ impl IpcState {
             .unwrap_or("")
             .trim()
             .to_lowercase();
+        let target_android = req
+            .get("target")
+            .and_then(|v| v.as_str())
+            .map(|t| t.eq_ignore_ascii_case("android"))
+            .unwrap_or(false);
+
+        if target_android {
+            let norm = match cmd.as_str() {
+                "play" | "pause" | "toggle" | "next" => Some(cmd.clone()),
+                "play_pause" => Some("toggle".to_string()),
+                "prev" | "previous" => Some("prev".to_string()),
+                "seek" => Some("seek".to_string()),
+                _ => None,
+            };
+            return match norm {
+                Some(c) => {
+                    let pos = if c == "seek" {
+                        req.get("position_ms").and_then(|v| v.as_u64())
+                    } else {
+                        None
+                    };
+                    if c == "seek" && pos.is_none() {
+                        return json!({ "ok": false, "error": "Missing numeric position_ms" });
+                    }
+                    self.push_cmd(IpcCommand::ForwardToAndroid {
+                        cmd: c.clone(),
+                        position_ms: pos,
+                    });
+                    json!({
+                        "ok": true,
+                        "data": { "target": "android", "queued": c, "position_ms": pos }
+                    })
+                }
+                None => json!({ "ok": false, "error": format!("Unsupported android target command: {cmd}") }),
+            };
+        }
 
         match cmd.as_str() {
             "status" | "now_playing" => {
@@ -387,12 +427,12 @@ pub fn mcp_tools_list() -> Value {
     json!({
         "tools": [
             { "name": "sonora_status", "description": "Get currently playing track, playback position, volume, and queue length.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_play", "description": "Resume playback.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_pause", "description": "Pause playback.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_toggle", "description": "Toggle play/pause.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_next", "description": "Skip to the next track.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_previous", "description": "Go back to the previous track.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "sonora_seek", "description": "Seek playback to position_ms.", "inputSchema": { "type": "object", "properties": { "position_ms": { "type": "integer", "minimum": 0 } }, "required": ["position_ms"] } },
+            { "name": "sonora_play", "description": "Resume playback (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "target": { "type": "string", "enum": ["desktop", "android"] } } } },
+            { "name": "sonora_pause", "description": "Pause playback (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "target": { "type": "string", "enum": ["desktop", "android"] } } } },
+            { "name": "sonora_toggle", "description": "Toggle play/pause (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "target": { "type": "string", "enum": ["desktop", "android"] } } } },
+            { "name": "sonora_next", "description": "Skip to the next track (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "target": { "type": "string", "enum": ["desktop", "android"] } } } },
+            { "name": "sonora_previous", "description": "Go back to the previous track (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "target": { "type": "string", "enum": ["desktop", "android"] } } } },
+            { "name": "sonora_seek", "description": "Seek playback to position_ms (desktop or paired android).", "inputSchema": { "type": "object", "properties": { "position_ms": { "type": "integer", "minimum": 0 }, "target": { "type": "string", "enum": ["desktop", "android"] } }, "required": ["position_ms"] } },
             { "name": "sonora_set_volume", "description": "Set playback volume (0.0-1.0 or 0-100).", "inputSchema": { "type": "object", "properties": { "level": { "type": "number", "minimum": 0, "maximum": 100 } }, "required": ["level"] } },
             { "name": "sonora_toggle_like", "description": "Toggle like status on the current track.", "inputSchema": { "type": "object", "properties": {} } },
             { "name": "sonora_list_playlists", "description": "List saved playlists and their track counts.", "inputSchema": { "type": "object", "properties": {} } },
@@ -481,28 +521,39 @@ where
 pub fn run_cli(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
         println!(
-            "Usage: sonora ctl <command> [args]\n\nCommands:\n  status | now_playing\n  play | pause | toggle | next | prev | like\n  seek <position_ms>\n  volume <0-100>\n  playlists\n  playlist create <name>\n  stats | lyrics"
+            "Usage: sonora ctl [--target desktop|android] <command> [args]\n\nCommands:\n  status | now_playing\n  play | pause | toggle | next | prev | like\n  seek <position_ms>\n  volume <0-100>\n  playlists\n  playlist create <name>\n  stats | lyrics"
         );
         return 0;
     }
 
-    let req = match args[0].as_str() {
+    let mut target: Option<&str> = None;
+    let mut rest = args;
+    if args.len() >= 2 && args[0] == "--target" {
+        target = Some(args[1].as_str());
+        rest = &args[2..];
+    }
+    if rest.is_empty() {
+        eprintln!("Missing command. Run `sonora ctl --help`.");
+        return 1;
+    }
+
+    let mut req = match rest[0].as_str() {
         "seek" => {
-            let Some(ms) = args.get(1).and_then(|s| s.parse::<u64>().ok()) else {
+            let Some(ms) = rest.get(1).and_then(|s| s.parse::<u64>().ok()) else {
                 eprintln!("Usage: sonora ctl seek <position_ms>");
                 return 1;
             };
             json!({ "cmd": "seek", "position_ms": ms })
         }
         "volume" => {
-            let Some(lvl) = args.get(1).and_then(|s| s.parse::<f64>().ok()) else {
+            let Some(lvl) = rest.get(1).and_then(|s| s.parse::<f64>().ok()) else {
                 eprintln!("Usage: sonora ctl volume <0-100>");
                 return 1;
             };
             json!({ "cmd": "volume", "level": lvl })
         }
-        "playlist" if args.get(1).map(|s| s.as_str()) == Some("create") => {
-            let name = args[2..].join(" ");
+        "playlist" if rest.get(1).map(|s| s.as_str()) == Some("create") => {
+            let name = rest[2..].join(" ");
             if name.trim().is_empty() {
                 eprintln!("Usage: sonora ctl playlist create <name>");
                 return 1;
@@ -511,6 +562,11 @@ pub fn run_cli(args: &[String]) -> i32 {
         }
         cmd => json!({ "cmd": cmd }),
     };
+    if let Some(t) = target {
+        if let Some(obj) = req.as_object_mut() {
+            obj.insert("target".to_string(), Value::String(t.to_string()));
+        }
+    }
 
     match send_ipc_request(&req) {
         Ok(resp) => {

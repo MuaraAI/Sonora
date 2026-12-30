@@ -3028,6 +3028,15 @@ impl SonoraApp {
                             IpcCommand::RefreshPlaylists => {
                                 self.refresh_playlists();
                             }
+                            IpcCommand::ForwardToAndroid { cmd, position_ms } => {
+                                if let Some(holder) = &self.sync_server {
+                                    if let Ok(guard) = holder.lock() {
+                                        if let Some(srv) = guard.as_ref() {
+                                            srv.state.queue_android_cmd(cmd, position_ms);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
