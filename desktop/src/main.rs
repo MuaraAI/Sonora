@@ -10,6 +10,7 @@ mod icons;
 mod remote;
 mod scanner;
 mod share_card;
+mod sync;
 mod theme;
 mod ui;
 
