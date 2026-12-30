@@ -71,7 +71,32 @@ pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
 
         let mut layers: Vec<Element<'_, Message>> = vec![shell];
 
-        // Floating toast anchored above player bar (no vertical layout jump)
+        // Single active modal overlay with backdrop scrim
+        if let Some(modal) = render_active_modal(app, p, &s) {
+            layers.push(
+                mouse_area(
+                    container(mouse_area(modal).on_press(Message::Noop))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill)
+                        .padding(24)
+                        .style(|_| container::Style {
+                            background: Some(Background::Color(Color {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.62,
+                            })),
+                            ..Default::default()
+                        }),
+                )
+                .on_press(Message::CloseModals)
+                .into(),
+            );
+        }
+
+        // Floating toast anchored above player bar (stays visible above modal scrim)
         if let Some(status) = app.status_message.as_deref() {
             layers.push(
                 container(
@@ -112,31 +137,6 @@ pub fn render_root(app: &SonoraApp) -> Element<'_, Message> {
                     bottom: 88.0,
                     ..Padding::ZERO
                 })
-                .into(),
-            );
-        }
-
-        // Single active modal overlay with backdrop scrim
-        if let Some(modal) = render_active_modal(app, p, &s) {
-            layers.push(
-                mouse_area(
-                    container(mouse_area(modal).on_press(Message::Noop))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .center_x(Length::Fill)
-                        .center_y(Length::Fill)
-                        .padding(24)
-                        .style(|_| container::Style {
-                            background: Some(Background::Color(Color {
-                                r: 0.0,
-                                g: 0.0,
-                                b: 0.0,
-                                a: 0.62,
-                            })),
-                            ..Default::default()
-                        }),
-                )
-                .on_press(Message::CloseModals)
                 .into(),
             );
         }
@@ -4076,12 +4076,13 @@ fn render_import_modal<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Eleme
             Message::ImportUrlInput,
             Message::ImportFromUrl,
         ),
-        accent_btn(
+        action_btn_enabled(
             if app.is_importing {
                 s.importing
             } else {
                 s.import_playlist
             },
+            !app.is_importing && !app.import_url_input.trim().is_empty(),
             p,
             Message::ImportFromUrl,
         ),
