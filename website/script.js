@@ -49,6 +49,7 @@
       dlArm64: "Download arm64-v8a",
       dlDesktopSub: "Pure Rust + iced native binaries — zero Electron, WebView, Python, or FFmpeg.",
       dlDesktopPending: "Desktop packages ship starting with v0.0.22 — links currently open GitHub Releases.",
+      installBrew: "Homebrew · macOS / Linux",
       installUnix: "One-line installer · Linux / macOS",
       installWin: "One-line installer · Windows (PowerShell)",
       releaseNotes: "View release notes & SHA256SUMS.txt on GitHub",
@@ -110,6 +111,7 @@
       dlArm64: "Unduh arm64-v8a",
       dlDesktopSub: "Binary native murni Rust + iced — tanpa Electron, WebView, Python, atau FFmpeg.",
       dlDesktopPending: "Paket Desktop mulai hadir di v0.0.22 — link sementara membuka halaman GitHub Releases.",
+      installBrew: "Homebrew · macOS / Linux",
       installUnix: "Installer satu baris · Linux / macOS",
       installWin: "Installer satu baris · Windows (PowerShell)",
       releaseNotes: "Lihat catatan rilis & SHA256SUMS.txt di GitHub",
@@ -223,7 +225,11 @@
         installLbl.textContent = dict.installWin;
         installCmd.textContent = "irm https://sonora.muaraai.com/install.ps1 | iex";
         installWrap.hidden = false;
-      } else if (detectedOs === "linux" || detectedOs === "macos") {
+      } else if (detectedOs === "macos") {
+        installLbl.textContent = dict.installBrew;
+        installCmd.textContent = "brew install muaraai/tap/sonora";
+        installWrap.hidden = false;
+      } else if (detectedOs === "linux") {
         installLbl.textContent = dict.installUnix;
         installCmd.textContent = "curl -fsSL https://sonora.muaraai.com/install.sh | sh";
         installWrap.hidden = false;
