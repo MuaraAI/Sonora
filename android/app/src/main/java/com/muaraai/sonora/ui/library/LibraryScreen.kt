@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -111,6 +112,7 @@ fun LibraryScreen(
     onToggleViewMode: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
+    onOpenImport: (() -> Unit)? = null,
     onOpenPlaylist: (PlaylistEntity) -> Unit,
     onTogglePinPlaylist: (Long) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
@@ -252,6 +254,15 @@ fun LibraryScreen(
                                 contentDescription = "Create playlist",
                                 tint = palette.text
                             )
+                        }
+                        if (onOpenImport != null) {
+                            IconButton(onClick = onOpenImport) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileUpload,
+                                    contentDescription = "Import playlist",
+                                    tint = palette.text
+                                )
+                            }
                         }
                         IconButton(onClick = onToggleViewMode) {
                             Icon(

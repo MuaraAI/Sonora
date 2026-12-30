@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.WorkInfo
 import com.muaraai.sonora.data.backup.BackupCrypto
 import com.muaraai.sonora.data.backup.BackupManager
+import com.muaraai.sonora.data.backup.PlaylistImporter
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.local.LocalScanFilter
 import com.muaraai.sonora.data.local.SquareImageHelper
@@ -85,6 +87,7 @@ import com.muaraai.sonora.ui.components.MiniPlayer
 import com.muaraai.sonora.ui.components.SonoraBottomNavBar
 import com.muaraai.sonora.ui.components.SonoraDialog
 import com.muaraai.sonora.ui.components.SonoraTab
+import com.muaraai.sonora.ui.components.SonoraTextField
 import com.muaraai.sonora.ui.components.TrackActionSheet
 import com.muaraai.sonora.ui.home.ArtistDetailScreen
 import com.muaraai.sonora.ui.home.HomeScreen
@@ -175,6 +178,32 @@ private fun SonoraRoot(
     var hasAudioPermission by remember { mutableStateOf(container.mediaStoreScanner.hasAudioPermission()) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importUrlInput by remember { mutableStateOf("") }
+    var isImporting by remember { mutableStateOf(false) }
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null || isImporting) return@rememberLauncherForActivityResult
+        scope.launch {
+            isImporting = true
+            val displayName = container.application.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            } ?: "playlist.backup"
+            val result = PlaylistImporter.importFromUri(container.application, uri, displayName, container.database)
+            result.onSuccess { summary ->
+                val skip = if (summary.unresolvedSkipped > 0) " (${summary.unresolvedSkipped} skipped)" else ""
+                snackbarHostState.showSnackbar(
+                    "Imported ${summary.tracksAdded} tracks into ${summary.playlistsCreated} playlists$skip"
+                )
+                showImportDialog = false
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar(err.message ?: "Import failed")
+            }
+            isImporting = false
+        }
+    }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var lastUpdateCheckAtMs by remember { mutableLongStateOf(0L) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
@@ -1182,6 +1211,7 @@ private fun SonoraRoot(
                                     onCreatePlaylist = { name ->
                                         scope.launch { container.playlistRepository.create(name) }
                                     },
+                                    onOpenImport = { showImportDialog = true },
                                     onOpenPlaylist = { pl ->
                                         selectedPlaylist = pl
                                         previousSubScreen = SubScreen.NONE
@@ -1605,6 +1635,80 @@ private fun SonoraRoot(
                     text = pendingUpdate.releaseNotes.take(400),
                     color = palette.muted
                 )
+            }
+        }
+    }
+
+    if (showImportDialog) {
+        SonoraDialog(
+            title = "Import playlist",
+            onDismissRequest = {
+                if (!isImporting) {
+                    showImportDialog = false
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isImporting && importUrlInput.isNotBlank(),
+                    onClick = {
+                        val pid = PlaylistImporter.extractPlaylistId(importUrlInput)
+                        if (pid == null) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Paste a valid YouTube / YT Music playlist URL")
+                            }
+                            return@TextButton
+                        }
+                        scope.launch {
+                            isImporting = true
+                            val res = PlaylistImporter.fetchYouTubePlaylist(pid)
+                            res.onSuccess { pl ->
+                                val summary = PlaylistImporter.applyImport(container.database, listOf(pl))
+                                snackbarHostState.showSnackbar(
+                                    "Imported ${summary.tracksAdded} tracks into \"${pl.name}\""
+                                )
+                                importUrlInput = ""
+                                showImportDialog = false
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(err.message ?: "Import failed")
+                            }
+                            isImporting = false
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (isImporting) "Importing..." else "Import",
+                        color = if (!isImporting && importUrlInput.isNotBlank()) palette.accent else palette.muted
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isImporting,
+                    onClick = { showImportDialog = false }
+                ) {
+                    Text(strings.cancel, color = palette.muted)
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Supports public YouTube Music playlist URLs, Metrolist/InnerTune backups (.backup/.zip/.db), Spotify CSV, and M3U — no login required.",
+                    color = palette.muted
+                )
+                SonoraTextField(
+                    value = importUrlInput,
+                    onValueChange = { importUrlInput = it },
+                    placeholder = "https://music.youtube.com/playlist?list=..."
+                )
+                TextButton(
+                    enabled = !isImporting,
+                    onClick = { importFileLauncher.launch(arrayOf("*/*")) }
+                ) {
+                    Text(
+                        text = "Choose file (.backup / .zip / .db / .csv / .m3u)",
+                        color = if (!isImporting) palette.accent else palette.muted
+                    )
+                }
             }
         }
     }
