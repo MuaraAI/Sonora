@@ -67,3 +67,62 @@ jobs:
           files: |
             release-macos/sonora-desktop-macos-arm64.tar.gz
             release-macos/MACOS_SHA256SUMS.txt
+
+      - name: Update Homebrew Tap Formula
+        if: env.HAS_TAP_TOKEN == 'true'
+        env:
+          HAS_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          MAC_SHA=$(awk '/sonora-desktop-macos-arm64\.tar\.gz/ {print $1; exit}' release-macos/MACOS_SHA256SUMS.txt)
+          test -n "$MAC_SHA"
+          LINUX_SHA=$(gh release download "$TAG" --repo "${{ github.repository }}" -p "DESKTOP_SHA256SUMS.txt" -O - 2>/dev/null | awk '/sonora-desktop-linux-x86_64\.tar\.gz/ {print $1; exit}' || true)
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/MuaraAI/homebrew-tap.git" /tmp/homebrew-tap
+          {
+            echo '# SPDX-License-Identifier: Apache-2.0'
+            echo '# Copyright 2026 MuaraAI'
+            echo '# Auto-updated by MuaraAI/Sonora release workflow (`brew install muaraai/tap/sonora`).'
+            echo ''
+            echo 'class Sonora < Formula'
+            echo '  desc "Lightweight native music player by MuaraAI (Rust + iced, zero Electron/FFmpeg)"'
+            echo '  homepage "https://sonora.muaraai.com"'
+            echo "  version \"${VERSION}\""
+            echo '  license "Apache-2.0"'
+            echo ''
+            echo '  on_macos do'
+            echo '    on_arm do'
+            echo '      url "https://github.com/MuaraAI/Sonora/releases/download/v#{version}/sonora-desktop-macos-arm64.tar.gz"'
+            echo "      sha256 \"${MAC_SHA}\""
+            echo '    end'
+            echo '  end'
+            if [ -n "$LINUX_SHA" ]; then
+              echo ''
+              echo '  on_linux do'
+              echo '    on_intel do'
+              echo '      url "https://github.com/MuaraAI/Sonora/releases/download/v#{version}/sonora-desktop-linux-x86_64.tar.gz"'
+              echo "      sha256 \"${LINUX_SHA}\""
+              echo '    end'
+              echo '  end'
+            fi
+            echo ''
+            echo '  def install'
+            echo '    bin.install "sonora"'
+            echo '    doc.install "LICENSE", "NOTICE"'
+            echo '  end'
+            echo ''
+            echo '  test do'
+            echo '    assert_predicate bin/"sonora", :executable?'
+            echo '  end'
+            echo 'end'
+          } > /tmp/homebrew-tap/Formula/sonora.rb
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/sonora.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sonora): bump formula to ${TAG}"
+            git push origin HEAD
+          fi
