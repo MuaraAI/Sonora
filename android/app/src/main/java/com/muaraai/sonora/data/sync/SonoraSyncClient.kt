@@ -1,5 +1,7 @@
 package com.muaraai.sonora.data.sync
 
+import androidx.room.withTransaction
+
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,6 +66,90 @@ data class SyncSnapshot(
     val likedTracks: List<SyncLikedTrackDto>,
     val playlists: List<SyncPlaylistDto>
 )
+
+data class SyncPersistSummary(
+    val likedCount: Int,
+    val playlistCount: Int,
+    val linkedTrackCount: Int
+)
+
+suspend fun persistSyncSnapshot(
+    db: com.muaraai.sonora.data.db.SonoraDatabase,
+    snapshot: SyncSnapshot,
+    nowMs: Long = System.currentTimeMillis()
+): SyncPersistSummary {
+    val trackDao = db.trackDao()
+    val playlistDao = db.playlistDao()
+    val validLiked = snapshot.likedTracks
+        .filter { it.id.isNotBlank() && it.id.length <= 128 }
+        .distinctBy { it.id }
+    val validPlaylists = snapshot.playlists
+        .mapNotNull { pl ->
+            val trimmed = pl.name.trim()
+            if (trimmed.isEmpty()) null else pl.copy(name = trimmed)
+        }
+
+    var linkedTrackCount = 0
+    db.withTransaction {
+        val toUpsert = mutableListOf<com.muaraai.sonora.data.db.TrackEntity>()
+        for (dto in validLiked) {
+            val existing = trackDao.getById(dto.id)
+            if (existing != null) {
+                if (!existing.isLiked) {
+                    trackDao.setLiked(existing.id, true, existing.likedAt ?: nowMs)
+                }
+            } else {
+                toUpsert.add(
+                    com.muaraai.sonora.data.db.TrackEntity(
+                        id = dto.id,
+                        source = com.muaraai.sonora.data.db.TrackSource.YOUTUBE,
+                        title = dto.title.ifBlank { dto.id },
+                        artist = dto.artist.ifBlank { "Unknown" },
+                        durationMs = dto.durationMs.coerceAtLeast(0L),
+                        addedAt = nowMs,
+                        isLiked = true,
+                        likedAt = nowMs
+                    )
+                )
+            }
+        }
+        if (toUpsert.isNotEmpty()) {
+            trackDao.upsertAll(toUpsert)
+        }
+
+        val existingPlaylists = playlistDao.getAll()
+            .associateBy { it.name.trim().lowercase() }
+            .toMutableMap()
+
+        for (pl in validPlaylists) {
+            val key = pl.name.lowercase()
+            val playlistId = existingPlaylists[key]?.id ?: run {
+                val created = com.muaraai.sonora.data.db.PlaylistEntity(
+                    name = pl.name,
+                    createdAt = nowMs,
+                    updatedAt = nowMs
+                )
+                val newId = playlistDao.insert(created)
+                existingPlaylists[key] = created.copy(id = newId)
+                newId
+            }
+            val uniqueIds = pl.trackIds
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it.length <= 128 }
+                .distinct()
+            for (tid in uniqueIds) {
+                if (trackDao.getById(tid) != null && playlistDao.addTrack(playlistId, tid)) {
+                    linkedTrackCount++
+                }
+            }
+        }
+    }
+    return SyncPersistSummary(
+        likedCount = validLiked.size,
+        playlistCount = validPlaylists.size,
+        linkedTrackCount = linkedTrackCount
+    )
+}
 
 /**
  * Lightweight zero-dependency LAN Wi-Fi pairing client matching Sonora Desktop's
