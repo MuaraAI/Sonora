@@ -1167,7 +1167,11 @@ private fun SonoraRoot(
                                 }
                                 result
                                     .onSuccess { snap ->
-                                        syncStatus = "Synced ${snap.likedTracks.size} liked · ${snap.playlists.size} playlists"
+                                        val summary = com.muaraai.sonora.data.sync.persistSyncSnapshot(
+                                            container.database,
+                                            snap
+                                        )
+                                        syncStatus = "Synced ${summary.likedCount} liked · ${summary.playlistCount} playlists (${summary.linkedTrackCount} new)"
                                     }
                                     .onFailure { err ->
                                         syncStatus = err.message ?: "Sync failed"
