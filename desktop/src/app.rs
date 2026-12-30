@@ -2894,10 +2894,15 @@ impl SonoraApp {
                                     .as_ref()
                                     .map(|b| b.pin != cur.pin)
                                     .unwrap_or(true);
-                                if rotated {
-                                    self.sync_qr_handle = sync::render_qr_png(&cur.qr_uri, 220)
+                                if rotated || sync::now_secs() > cur.expires_at {
+                                    let active = if sync::now_secs() > cur.expires_at {
+                                        srv.state.regenerate_bundle()
+                                    } else {
+                                        cur
+                                    };
+                                    self.sync_qr_handle = sync::render_qr_png(&active.qr_uri, 220)
                                         .map(iced::widget::image::Handle::from_bytes);
-                                    self.sync_bundle = Some(cur);
+                                    self.sync_bundle = Some(active);
                                     if let Ok(db) = self.db.lock() {
                                         let next_peers = db.list_sync_peers().unwrap_or_default();
                                         if next_peers.len() > self.sync_peers.len() {
@@ -3169,6 +3174,13 @@ impl SonoraApp {
                 Task::none()
             }
             Message::RevokeSyncPeer(peer_id) => {
+                if let Some(holder) = &self.sync_server {
+                    if let Ok(guard) = holder.lock() {
+                        if let Some(srv) = guard.as_ref() {
+                            srv.state.clear_commands();
+                        }
+                    }
+                }
                 if let Ok(db) = self.db.lock() {
                     let _ = db.revoke_sync_peer(&peer_id);
                     self.sync_peers = db.list_sync_peers().unwrap_or_default();

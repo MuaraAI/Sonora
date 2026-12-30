@@ -480,7 +480,7 @@ pub fn parse_m3u(content: &str, default_name: &str) -> ImportedPlaylist {
                 is_liked: false,
                 liked_at: None,
             }));
-        } else if Path::new(line).is_file() {
+        } else if is_safe_local_audio_path(line) {
             let id = format!("local:{}", line);
             items.push(ImportItem::Resolved(Track {
                 id,
@@ -512,6 +512,22 @@ pub fn parse_m3u(content: &str, default_name: &str) -> ImportedPlaylist {
         items,
         liked: false,
     }
+}
+
+fn is_safe_local_audio_path(line: &str) -> bool {
+    // Reject UNC / network paths that could hang or leak NTLM credentials on Windows.
+    if line.starts_with("\\\\") || line.starts_with("//") {
+        return false;
+    }
+    let path = Path::new(line);
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let ok_ext = matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp3" | "m4a" | "flac" | "ogg" | "wav" | "opus" | "aac"
+    );
+    ok_ext && path.is_file()
 }
 
 fn split_artist_title(s: &str) -> (String, String) {
@@ -741,6 +757,8 @@ pub fn parse_import_file(path: &Path) -> Result<Vec<ImportedPlaylist>, String> {
             let db_bytes = extract_zip_entry(&bytes, "song.db")
                 .or_else(|| extract_zip_entry(&bytes, "music.db"))
                 .ok_or_else(|| "No song.db found inside Metrolist backup archive".to_string())?;
+            // Release raw archive buffer immediately to halve peak RAM during SQLite parsing.
+            drop(bytes);
             let tmp_path = std::env::temp_dir().join(format!(
                 "sonora_metrolist_import_{}_{}.db",
                 std::process::id(),
@@ -756,8 +774,22 @@ pub fn parse_import_file(path: &Path) -> Result<Vec<ImportedPlaylist>, String> {
                 }
             }
             let _guard = TempFileGuard(tmp_path.clone());
-            std::fs::write(&tmp_path, db_bytes)
-                .map_err(|e| format!("Cannot write temp database: {e}"))?;
+            {
+                use std::io::Write;
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                let mut f = opts
+                    .open(&tmp_path)
+                    .map_err(|e| format!("Cannot create temp database: {e}"))?;
+                f.write_all(&db_bytes)
+                    .map_err(|e| format!("Cannot write temp database: {e}"))?;
+            }
+            drop(db_bytes);
             parse_metrolist_sqlite_file(&tmp_path)
         }
         _ => Err(format!("Unsupported import format: .{ext}")),
@@ -919,6 +951,18 @@ fn table_columns(conn: &Connection, table: &str) -> HashSet<String> {
 pub fn parse_metrolist_sqlite_file(db_path: &Path) -> Result<Vec<ImportedPlaylist>, String> {
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("Invalid SQLite backup: {e}"))?;
+    let _ = conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;");
+
+    let song_is_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'song'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if song_is_table == 0 {
+        return Err("Database does not look like a Metrolist backup (missing song table)".to_string());
+    }
 
     let song_cols = table_columns(&conn, "song");
     if !song_cols.contains("id") || !song_cols.contains("title") {
@@ -940,7 +984,7 @@ pub fn parse_metrolist_sqlite_file(db_path: &Path) -> Result<Vec<ImportedPlaylis
         };
         let q = format!(
             "SELECT sam.songId, a.name FROM song_artist_map sam \
-             INNER JOIN artist a ON a.id = sam.artistId {order}"
+             INNER JOIN artist a ON a.id = sam.artistId {order} LIMIT 50000"
         );
         if let Ok(mut stmt) = conn.prepare(&q) {
             if let Ok(rows) = stmt.query_map([], |r| {
@@ -971,7 +1015,9 @@ pub fn parse_metrolist_sqlite_file(db_path: &Path) -> Result<Vec<ImportedPlaylis
 
     let mut songs: HashMap<String, Track> = HashMap::new();
     let mut liked_ids: Vec<String> = Vec::new();
-    let song_sql = format!("SELECT id, title, {dur_expr}, {thumb_expr}, {liked_expr} FROM song");
+    let song_sql = format!(
+        "SELECT id, substr(title, 1, 256), {dur_expr}, {thumb_expr}, {liked_expr} FROM song LIMIT 10000"
+    );
     if let Ok(mut stmt) = conn.prepare(&song_sql) {
         let rows = stmt
             .query_map([], |r| {

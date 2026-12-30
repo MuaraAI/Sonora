@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 use crate::db::{Database, SyncPeerRecord};
 
@@ -23,6 +24,10 @@ pub const PAIR_TTL_SECS: i64 = 120;
 pub const MAX_PAIR_ATTEMPTS: u8 = 5;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_CLOCK_SKEW_MS: i64 = 30_000;
+pub const MAX_CONCURRENT_CONNS: usize = 16;
+pub const MAX_CMD_QUEUE_LEN: usize = 16;
+pub const MAX_SEEN_NONCES: usize = 512;
+pub const MAX_TRUSTED_PEERS: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairingBundle {
@@ -408,13 +413,20 @@ async fn read_len_prefixed(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
 }
 
 async fn write_len_prefixed(stream: &mut TcpStream, data: &[u8]) -> Result<(), String> {
+    if data.len() > MAX_FRAME_BYTES {
+        return Err("outbound frame exceeds limit".to_string());
+    }
     let len = data.len() as u32;
-    stream
-        .write_all(&len.to_be_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-    stream.write_all(data).await.map_err(|e| e.to_string())?;
-    stream.flush().await.map_err(|e| e.to_string())
+    tokio::time::timeout(Duration::from_secs(5), async {
+        stream
+            .write_all(&len.to_be_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        stream.write_all(data).await.map_err(|e| e.to_string())?;
+        stream.flush().await.map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "write timeout".to_string())?
 }
 
 pub struct SyncServerState {
@@ -424,9 +436,40 @@ pub struct SyncServerState {
     pub host_snr_id: String,
     pub snapshot: Mutex<PlayerSnapshot>,
     pub cmd_queue: Mutex<Vec<RemoteControlCmd>>,
+    pub seen_nonces: Mutex<HashMap<(String, String), i64>>,
 }
 
 impl SyncServerState {
+    /// Rejects replayed `(peer_id, nonce)` pairs within the ±30s timestamp window.
+    fn record_nonce(&self, peer_id: &str, nonce: &str, ts_ms: i64) -> bool {
+        if nonce.trim().is_empty() || nonce.len() > 64 {
+            return false;
+        }
+        let now = now_ms();
+        let mut seen = self.seen_nonces.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|_, exp| *exp >= now);
+        let key = (peer_id.to_string(), nonce.to_string());
+        if seen.contains_key(&key) {
+            return false;
+        }
+        if seen.len() >= MAX_SEEN_NONCES {
+            if let Some(oldest_key) = seen
+                .iter()
+                .min_by_key(|(_, exp)| **exp)
+                .map(|(k, _)| k.clone())
+            {
+                seen.remove(&oldest_key);
+            }
+        }
+        seen.insert(key, ts_ms + MAX_CLOCK_SKEW_MS);
+        true
+    }
+
+    pub fn clear_commands(&self) {
+        if let Ok(mut q) = self.cmd_queue.lock() {
+            q.clear();
+        }
+    }
     pub fn update_snapshot(&self, snap: PlayerSnapshot) {
         if let Ok(mut guard) = self.snapshot.lock() {
             *guard = snap;
@@ -465,11 +508,15 @@ impl SyncServerState {
         if !verify_auth_mac(&token_hex, nonce, ts_ms, mac_hex) {
             return Err("Invalid HMAC or expired timestamp".to_string());
         }
+        if !self.record_nonce(peer_id, nonce, ts_ms) {
+            return Err("Replayed nonce rejected".to_string());
+        }
         if let Some(parsed) = parse_remote_cmd(cmd, position_ms) {
-            self.cmd_queue
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(parsed);
+            let mut q = self.cmd_queue.lock().unwrap_or_else(|e| e.into_inner());
+            if q.len() >= MAX_CMD_QUEUE_LEN {
+                q.remove(0);
+            }
+            q.push(parsed);
         }
         let s = self.current_snapshot();
         Ok(SyncMessage::PlayerState {
@@ -497,6 +544,9 @@ impl SyncServerState {
             .ok_or_else(|| "Unknown or revoked peer".to_string())?;
         if !verify_auth_mac(&token_hex, nonce, ts_ms, mac_hex) {
             return Err("Invalid HMAC or expired timestamp".to_string());
+        }
+        if !self.record_nonce(peer_id, nonce, ts_ms) {
+            return Err("Replayed nonce rejected".to_string());
         }
         let liked_tracks = db
             .list_tracks(None, true)
@@ -651,9 +701,11 @@ impl RunningSyncServer {
             host_snr_id,
             snapshot: Mutex::new(PlayerSnapshot::default()),
             cmd_queue: Mutex::new(Vec::new()),
+            seen_nonces: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let srv_state = Arc::clone(&state);
+        let conn_sem = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNS));
 
         tokio::spawn(async move {
             loop {
@@ -670,8 +722,13 @@ impl RunningSyncServer {
                         if !is_private_lan_ip(addr.ip()) {
                             continue;
                         }
+                        let Ok(permit) = Arc::clone(&conn_sem).try_acquire_owned() else {
+                            drop(stream);
+                            continue;
+                        };
                         let st = Arc::clone(&srv_state);
                         tokio::spawn(async move {
+                            let _permit = permit;
                             let _ = handle_connection(stream, st).await;
                         });
                     }
@@ -722,13 +779,16 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SyncServerState>) -
         }
     }
 
-    // 2. Otherwise try trusted peer device_token keys (for remote control / state).
-    let peers = state
+    // 2. Otherwise try trusted peer device_token keys (bounded to MAX_TRUSTED_PEERS).
+    let peers: Vec<SyncPeerRecord> = state
         .db
         .lock()
         .ok()
         .and_then(|db| db.list_sync_peers().ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_TRUSTED_PEERS)
+        .collect();
     for peer in peers {
         let Some(key) = derive_key(&peer.token_hex) else {
             continue;
@@ -745,20 +805,42 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SyncServerState>) -
                 ts_ms,
                 nonce,
                 mac_hex,
-            } => match state.handle_player_cmd(&peer_id, &cmd, position_ms, ts_ms, &nonce, &mac_hex)
-            {
-                Ok(m) => m,
-                Err(reason) => SyncMessage::AuthErr { reason },
-            },
+            } => {
+                if peer_id != peer.peer_id {
+                    SyncMessage::AuthErr {
+                        reason: "Peer ID mismatch".to_string(),
+                    }
+                } else {
+                    match state.handle_player_cmd(
+                        &peer_id,
+                        &cmd,
+                        position_ms,
+                        ts_ms,
+                        &nonce,
+                        &mac_hex,
+                    ) {
+                        Ok(m) => m,
+                        Err(reason) => SyncMessage::AuthErr { reason },
+                    }
+                }
+            }
             SyncMessage::SyncPull {
                 peer_id,
                 ts_ms,
                 nonce,
                 mac_hex,
-            } => match state.handle_sync_pull(&peer_id, ts_ms, &nonce, &mac_hex) {
-                Ok(m) => m,
-                Err(reason) => SyncMessage::AuthErr { reason },
-            },
+            } => {
+                if peer_id != peer.peer_id {
+                    SyncMessage::AuthErr {
+                        reason: "Peer ID mismatch".to_string(),
+                    }
+                } else {
+                    match state.handle_sync_pull(&peer_id, ts_ms, &nonce, &mac_hex) {
+                        Ok(m) => m,
+                        Err(reason) => SyncMessage::AuthErr { reason },
+                    }
+                }
+            }
             SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
             _ => SyncMessage::AuthErr {
                 reason: "Unsupported peer command".to_string(),
@@ -822,6 +904,7 @@ mod tests {
             host_snr_id: "SNR-HOST01".to_string(),
             snapshot: Mutex::new(PlayerSnapshot::default()),
             cmd_queue: Mutex::new(Vec::new()),
+            seen_nonces: Mutex::new(HashMap::new()),
         };
 
         let bad = state.handle_pair_req("000000", "Phone", "SNR-1", "android", now_ms());
@@ -864,10 +947,24 @@ mod tests {
         );
         assert!(bad_cmd.is_err());
 
-        // Sync pull returns snapshot for valid HMAC and rejects bad HMAC.
-        let pull_ok = state.handle_sync_pull(&p.peer_id, cmd_ts, &cmd_nonce, &cmd_mac);
+        // Replaying the same nonce must be rejected.
+        let replay_cmd = state.handle_player_cmd(
+            &p.peer_id,
+            "toggle",
+            None,
+            cmd_ts,
+            &cmd_nonce,
+            &cmd_mac,
+        );
+        assert!(replay_cmd.is_err());
+
+        // Sync pull with fresh nonce succeeds; bad HMAC fails.
+        let pull_nonce = random_hex(12);
+        let pull_ts = now_ms();
+        let pull_mac = compute_auth_mac(&p.token_hex, &pull_nonce, pull_ts).unwrap();
+        let pull_ok = state.handle_sync_pull(&p.peer_id, pull_ts, &pull_nonce, &pull_mac);
         assert!(matches!(pull_ok, Ok(SyncMessage::SyncSnapshot { .. })));
-        let pull_bad = state.handle_sync_pull(&p.peer_id, cmd_ts, &cmd_nonce, "ff".repeat(32).as_str());
+        let pull_bad = state.handle_sync_pull(&p.peer_id, pull_ts, &pull_nonce, "ff".repeat(32).as_str());
         assert!(pull_bad.is_err());
     }
 
