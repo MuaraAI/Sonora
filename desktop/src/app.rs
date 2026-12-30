@@ -294,6 +294,7 @@ pub enum Message {
     },
     DismissUpdateModal,
     DismissWhatsNew,
+    ToggleRomanizeLyrics,
     ExportLyricCard,
     BootSizesReady {
         cache_bytes: u64,
@@ -452,6 +453,7 @@ pub struct SonoraApp {
     pub lyrics_track_id: Option<String>,
     pub lyrics_lines: Vec<LyricLine>,
     pub lyrics_loading: bool,
+    pub romanize_lyrics: bool,
     pub artwork_cache: HashMap<String, ImageHandle>,
     pub artwork_lru: VecDeque<String>,
     pub artwork_failed: HashSet<String>,
@@ -642,6 +644,7 @@ impl SonoraApp {
             lyrics_track_id: None,
             lyrics_lines: Vec::new(),
             lyrics_loading: false,
+            romanize_lyrics: false,
             artwork_cache: HashMap::new(),
             artwork_lru: VecDeque::new(),
             artwork_failed: HashSet::new(),
@@ -2628,6 +2631,10 @@ impl SonoraApp {
                         self.show_update_modal = true;
                     }
                 }
+                Task::none()
+            }
+            Message::ToggleRomanizeLyrics => {
+                self.romanize_lyrics = !self.romanize_lyrics;
                 Task::none()
             }
             Message::ExportLyricCard => {

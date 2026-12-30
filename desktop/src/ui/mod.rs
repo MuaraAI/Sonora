@@ -2156,23 +2156,64 @@ fn render_now_playing<'a>(
         let active_idx = app.active_lyric_index();
         for (idx, line) in app.lyrics_lines.iter().enumerate() {
             let is_active = active_idx == Some(idx);
-            let txt = text(&line.text)
+            let main_txt = text(&line.text)
                 .font(if is_active { DISPLAY_FONT } else { BODY_FONT })
                 .size(if is_active { 19 } else { 15 })
                 .color(if is_active { p.accent } else { p.muted });
+            let content_el: Element<'a, Message> = if app.romanize_lyrics {
+                if let Some(rom) = crate::domain::romanize::romanize_line(&line.text) {
+                    column![
+                        main_txt,
+                        text(rom)
+                            .font(MONO_FONT)
+                            .size(if is_active { 12 } else { 11 })
+                            .color(if is_active {
+                                Color { a: 0.85, ..p.text }
+                            } else {
+                                Color { a: 0.72, ..p.muted }
+                            }),
+                    ]
+                    .spacing(2)
+                    .into()
+                } else {
+                    main_txt.into()
+                }
+            } else {
+                main_txt.into()
+            };
             if let Some(ts) = line.time_ms {
                 lyrics_list = lyrics_list.push(
-                    button(txt)
+                    button(content_el)
                         .width(Length::Fill)
                         .padding([5, 8])
                         .style(move |_t, st| ghost_style(p, st))
                         .on_press(Message::SeekToMs(ts)),
                 );
             } else {
-                lyrics_list = lyrics_list.push(container(txt).padding([5, 8]));
+                lyrics_list = lyrics_list.push(container(content_el).padding([5, 8]));
             }
         }
     }
+
+    let can_romanize = app
+        .lyrics_lines
+        .iter()
+        .any(|l| crate::domain::romanize::has_romanizable_script(&l.text));
+    let mut header_actions = row![].spacing(8).align_y(Vertical::Center);
+    if can_romanize {
+        header_actions = header_actions.push(chip_btn(
+            "Rom",
+            app.romanize_lyrics,
+            p,
+            Message::ToggleRomanizeLyrics,
+        ));
+    }
+    header_actions = header_actions.push(action_btn_enabled(
+        s.share_card,
+        !app.lyrics_lines.is_empty(),
+        p,
+        Message::ExportLyricCard,
+    ));
 
     let lyrics_pane = column![
         row![
@@ -2181,7 +2222,7 @@ fn render_now_playing<'a>(
                 .size(16)
                 .color(p.text),
             space().width(Length::Fill),
-            action_btn_enabled(s.share_card, !app.lyrics_lines.is_empty(), p, Message::ExportLyricCard),
+            header_actions,
         ]
         .align_y(Vertical::Center),
         container(space().width(Length::Fill).height(1)).style(move |_| container::Style {
@@ -3285,23 +3326,52 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
     } else if app.lyrics_lines.is_empty() {
         content = content.push(empty_state(icons::LYRICS_SVG, s.no_lyrics, p));
     } else {
+        let can_romanize = app
+            .lyrics_lines
+            .iter()
+            .any(|l| crate::domain::romanize::has_romanizable_script(&l.text));
+        if can_romanize {
+            content = content.push(chip_btn(
+                "Rom",
+                app.romanize_lyrics,
+                p,
+                Message::ToggleRomanizeLyrics,
+            ));
+        }
         let active_idx = app.active_lyric_index();
         for (idx, line) in app.lyrics_lines.iter().enumerate() {
             let is_active = active_idx == Some(idx);
-            let txt = text(&line.text)
+            let main_txt = text(&line.text)
                 .font(if is_active { DISPLAY_FONT } else { BODY_FONT })
                 .size(if is_active { 16 } else { 13 })
                 .color(if is_active { p.accent } else { p.muted });
+            let line_el: Element<'a, Message> = if app.romanize_lyrics {
+                if let Some(rom) = crate::domain::romanize::romanize_line(&line.text) {
+                    column![
+                        main_txt,
+                        text(rom)
+                            .font(MONO_FONT)
+                            .size(10)
+                            .color(Color { a: 0.78, ..p.muted }),
+                    ]
+                    .spacing(1)
+                    .into()
+                } else {
+                    main_txt.into()
+                }
+            } else {
+                main_txt.into()
+            };
             if let Some(ts) = line.time_ms {
                 content = content.push(
-                    button(txt)
+                    button(line_el)
                         .width(Length::Fill)
                         .padding([4, 6])
                         .style(move |_t, st| ghost_style(p, st))
                         .on_press(Message::SeekToMs(ts)),
                 );
             } else {
-                content = content.push(container(txt).padding([4, 6]));
+                content = content.push(container(line_el).padding([4, 6]));
             }
         }
     }
