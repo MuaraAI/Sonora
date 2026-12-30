@@ -1904,6 +1904,9 @@ impl SonoraApp {
             }
             Message::ImportFilePicked(None) => Task::none(),
             Message::ImportFilePicked(Some(path_str)) => {
+                if self.is_importing {
+                    return Task::none();
+                }
                 self.is_importing = true;
                 self.status_message = Some("Importing playlist file...".to_string());
                 let client = self.http.clone();

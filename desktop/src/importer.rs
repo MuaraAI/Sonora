@@ -541,11 +541,22 @@ pub fn parse_csv(content: &str, default_name: &str) -> ImportedPlaylist {
         };
     };
 
+    let headers_norm: Vec<String> = header
+        .iter()
+        .map(|h| h.trim().trim_start_matches('\u{feff}').to_ascii_lowercase())
+        .collect();
     let find_col = |candidates: &[&str]| -> Option<usize> {
-        header.iter().position(|h| {
-            let norm = h.trim().trim_start_matches('\u{feff}').to_ascii_lowercase();
-            candidates.iter().any(|c| norm == *c || norm.contains(c))
-        })
+        for cand in candidates {
+            if let Some(pos) = headers_norm.iter().position(|h| h == cand) {
+                return Some(pos);
+            }
+        }
+        for cand in candidates {
+            if let Some(pos) = headers_norm.iter().position(|h| h.contains(cand)) {
+                return Some(pos);
+            }
+        }
+        None
     };
 
     let title_col = find_col(&["track name", "song title", "song name", "title", "track"]);
@@ -738,11 +749,16 @@ pub fn parse_import_file(path: &Path) -> Result<Vec<ImportedPlaylist>, String> {
                     .map(|d| d.as_nanos())
                     .unwrap_or(0)
             ));
+            struct TempFileGuard(std::path::PathBuf);
+            impl Drop for TempFileGuard {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_file(&self.0);
+                }
+            }
+            let _guard = TempFileGuard(tmp_path.clone());
             std::fs::write(&tmp_path, db_bytes)
                 .map_err(|e| format!("Cannot write temp database: {e}"))?;
-            let res = parse_metrolist_sqlite_file(&tmp_path);
-            let _ = std::fs::remove_file(&tmp_path);
-            res
+            parse_metrolist_sqlite_file(&tmp_path)
         }
         _ => Err(format!("Unsupported import format: .{ext}")),
     }
@@ -800,11 +816,20 @@ pub fn extract_zip_entry(zip_bytes: &[u8], target_basename: &str) -> Option<Vec<
 }
 
 fn extract_zip_entry_central(zip_bytes: &[u8], target_lower: &str) -> Option<Vec<u8>> {
-    // Locate EOCD signature within the last 65557 bytes.
+    // Locate EOCD signature within the last 65557 bytes verifying comment length matches EOF.
     let search_start = zip_bytes.len().saturating_sub(65557);
     let eocd_pos = (search_start..=zip_bytes.len().checked_sub(22)?)
         .rev()
-        .find(|&i| &zip_bytes[i..i + 4] == b"PK\x05\x06")?;
+        .find(|&i| {
+            if &zip_bytes[i..i + 4] != b"PK\x05\x06" {
+                return false;
+            }
+            let cmt_len =
+                u16::from_le_bytes([zip_bytes[i + 20], zip_bytes[i + 21]]) as usize;
+            i.checked_add(22)
+                .and_then(|n| n.checked_add(cmt_len))
+                == Some(zip_bytes.len())
+        })?;
     let cd_size = u32::from_le_bytes(zip_bytes[eocd_pos + 12..eocd_pos + 16].try_into().ok()?) as usize;
     let cd_off = u32::from_le_bytes(zip_bytes[eocd_pos + 16..eocd_pos + 20].try_into().ok()?) as usize;
     let mut off = cd_off;
@@ -836,7 +861,8 @@ fn extract_zip_entry_central(zip_bytes: &[u8], target_lower: &str) -> Option<Vec
             .unwrap_or(name)
             .to_ascii_lowercase();
         if safe_name && base == target_lower {
-            if uncomp_size > MAX_ZIP_ENTRY_BYTES || local_off + 30 > zip_bytes.len() {
+            let local_hdr_end = local_off.checked_add(30)?;
+            if uncomp_size > MAX_ZIP_ENTRY_BYTES || local_hdr_end > zip_bytes.len() {
                 return None;
             }
             if &zip_bytes[local_off..local_off + 4] != b"PK\x03\x04" {
@@ -848,7 +874,7 @@ fn extract_zip_entry_central(zip_bytes: &[u8], target_lower: &str) -> Option<Vec
             let l_extra_len =
                 u16::from_le_bytes(zip_bytes[local_off + 28..local_off + 30].try_into().ok()?)
                     as usize;
-            let data_start = local_off + 30 + l_name_len + l_extra_len;
+            let data_start = local_hdr_end.checked_add(l_name_len)?.checked_add(l_extra_len)?;
             let data_end = data_start.checked_add(comp_size)?;
             if data_end > zip_bytes.len() {
                 return None;
@@ -1201,7 +1227,7 @@ mod tests {
 
     #[test]
     fn parses_exportify_csv_with_quoted_commas() {
-        let csv = "Track Name,Artist Name(s),Album Name,Duration (ms),Track URI\n\"Hello, World\",\"Artist A;Artist B\",My Album,195000,spotify:track:123\n\"Love Options\",BESTie,Single,192000,https://youtu.be/dQw4w9WgXcQ\n";
+        let csv = "Track URI,Track Name,Artist Name(s),Album Name,Duration (ms)\nspotify:track:123,\"Hello, World\",\"Artist A;Artist B\",My Album,195000\nhttps://youtu.be/dQw4w9WgXcQ,\"Love Options\",BESTie,Single,192000\n";
         let pl = parse_csv(csv, "Spotify Export");
         assert_eq!(pl.name, "Spotify Export");
         assert_eq!(pl.items.len(), 2);
