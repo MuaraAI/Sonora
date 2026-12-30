@@ -1,0 +1,232 @@
+package com.muaraai.sonora.data.sync
+
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+data class SyncPairUri(
+    val ip: String,
+    val port: Int,
+    val pin: String,
+    val keyHex: String,
+    val hostSnrId: String
+)
+
+data class PairedPeer(
+    val peerId: String,
+    val deviceToken: String,
+    val hostName: String,
+    val hostSnrId: String,
+    val hostIp: String,
+    val hostPort: Int
+)
+
+/**
+ * Lightweight zero-dependency LAN Wi-Fi pairing client matching Sonora Desktop's
+ * `desktop/src/sync.rs` wire format:
+ * - Strictly RFC1918 IPv4 / IPv6 link-local only (WAN rejected)
+ * - 4-byte big-endian length-prefixed frames
+ * - AES-256-GCM encryption (`[12-byte nonce][ciphertext + 16-byte tag]`)
+ */
+object SonoraSyncClient {
+    private const val MAX_FRAME_BYTES = 64 * 1024
+    private const val CONNECT_TIMEOUT_MS = 5_000
+    private const val READ_TIMEOUT_MS = 10_000
+    private const val GCM_TAG_BITS = 128
+    private const val NONCE_BYTES = 12
+    private val rng = SecureRandom()
+
+    fun parsePairUri(raw: String): SyncPairUri? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("sonora://pair?")) return null
+        val query = trimmed.substringAfter("sonora://pair?")
+        val params = mutableMapOf<String, String>()
+        for (part in query.split('&')) {
+            val idx = part.indexOf('=')
+            if (idx <= 0) continue
+            val k = part.substring(0, idx)
+            val v = Uri.decode(part.substring(idx + 1))
+            params[k] = v
+        }
+        val ip = params["ip"]?.trim().orEmpty()
+        val port = params["port"]?.toIntOrNull() ?: return null
+        val pin = params["pin"]?.trim().orEmpty()
+        val keyHex = params["key"]?.trim().orEmpty()
+        val hostId = params["id"]?.trim().orEmpty()
+        if (ip.isEmpty() || port !in 1..65535 || pin.length != 6 || keyHex.length != 64) {
+            return null
+        }
+        if (!isPrivateLanIp(ip)) return null
+        return SyncPairUri(ip, port, pin, keyHex, hostId)
+    }
+
+    /** Pure-JVM query parser helper usable in unit tests without Android Uri. */
+    internal fun parsePairUriRaw(raw: String): SyncPairUri? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("sonora://pair?")) return null
+        val query = trimmed.substringAfter("sonora://pair?")
+        val params = mutableMapOf<String, String>()
+        for (part in query.split('&')) {
+            val idx = part.indexOf('=')
+            if (idx <= 0) continue
+            val k = part.substring(0, idx)
+            val v = java.net.URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+            params[k] = v
+        }
+        val ip = params["ip"]?.trim().orEmpty()
+        val port = params["port"]?.toIntOrNull() ?: return null
+        val pin = params["pin"]?.trim().orEmpty()
+        val keyHex = params["key"]?.trim().orEmpty()
+        val hostId = params["id"]?.trim().orEmpty()
+        if (ip.isEmpty() || port !in 1..65535 || pin.length != 6 || keyHex.length != 64) {
+            return null
+        }
+        if (!isPrivateLanIp(ip)) return null
+        return SyncPairUri(ip, port, pin, keyHex, hostId)
+    }
+
+    fun isPrivateLanIp(host: String): Boolean {
+        val clean = host.trim()
+        val addr = try {
+            InetAddress.getByName(clean)
+        } catch (_: Exception) {
+            return false
+        }
+        return when (addr) {
+            is Inet4Address -> {
+                val b = addr.address
+                val o0 = b[0].toInt() and 0xFF
+                val o1 = b[1].toInt() and 0xFF
+                o0 == 10 || (o0 == 172 && o1 in 16..31) || (o0 == 192 && o1 == 168)
+            }
+            is Inet6Address -> addr.isLinkLocalAddress
+            else -> false
+        }
+    }
+
+    fun encryptFrame(key: ByteArray, plaintext: ByteArray): ByteArray {
+        require(key.size == 32) { "AES-256 key must be 32 bytes" }
+        val nonce = ByteArray(NONCE_BYTES)
+        rng.nextBytes(nonce)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
+        val ct = cipher.doFinal(plaintext)
+        return nonce + ct
+    }
+
+    fun decryptFrame(key: ByteArray, frame: ByteArray): ByteArray {
+        require(key.size == 32) { "AES-256 key must be 32 bytes" }
+        require(frame.size >= NONCE_BYTES + 16) { "Frame too short" }
+        val nonce = frame.copyOfRange(0, NONCE_BYTES)
+        val ct = frame.copyOfRange(NONCE_BYTES, frame.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
+        return cipher.doFinal(ct)
+    }
+
+    fun computeAuthMacHex(tokenHex: String, nonce: String, tsMs: Long): String {
+        val keyBytes = hexDecode(tokenHex)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
+        val digest = mac.doFinal("$nonce:$tsMs".toByteArray(Charsets.UTF_8))
+        return hexEncode(digest)
+    }
+
+    suspend fun pair(
+        uri: SyncPairUri,
+        deviceName: String,
+        snrId: String
+    ): Result<PairedPeer> = withContext(Dispatchers.IO) {
+        if (!isPrivateLanIp(uri.ip)) {
+            return@withContext Result.failure(IllegalArgumentException("Only private LAN IPs are allowed"))
+        }
+        val key = try {
+            hexDecode(uri.keyHex)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(uri.ip, uri.port), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = READ_TIMEOUT_MS
+                val out = DataOutputStream(socket.getOutputStream())
+                val inp = DataInputStream(socket.getInputStream())
+
+                val req = JSONObject()
+                    .put("type", "pair_req")
+                    .put("pin", uri.pin)
+                    .put("device_name", deviceName.take(64))
+                    .put("snr_id", snrId.take(32))
+                    .put("platform", "android")
+                    .put("ts_ms", System.currentTimeMillis())
+                val enc = encryptFrame(key, req.toString().toByteArray(Charsets.UTF_8))
+                out.writeInt(enc.size)
+                out.write(enc)
+                out.flush()
+
+                val respLen = inp.readInt()
+                if (respLen <= 0 || respLen > MAX_FRAME_BYTES) {
+                    return@withContext Result.failure(IllegalStateException("Invalid sync frame size"))
+                }
+                val respEnc = ByteArray(respLen)
+                inp.readFully(respEnc)
+                val respPlain = decryptFrame(key, respEnc).toString(Charsets.UTF_8)
+                val json = JSONObject(respPlain)
+                when (json.optString("type")) {
+                    "pair_ok" -> Result.success(
+                        PairedPeer(
+                            peerId = json.getString("peer_id"),
+                            deviceToken = json.getString("device_token"),
+                            hostName = json.optString("host_name", "Sonora Desktop"),
+                            hostSnrId = json.optString("host_snr_id", uri.hostSnrId),
+                            hostIp = uri.ip,
+                            hostPort = uri.port
+                        )
+                    )
+                    "pair_err" -> Result.failure(
+                        IllegalStateException(json.optString("reason", "Pairing rejected"))
+                    )
+                    else -> Result.failure(IllegalStateException("Unexpected sync response"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    internal fun hexEncode(bytes: ByteArray): String {
+        val hex = "0123456789abcdef"
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val v = b.toInt() and 0xFF
+            sb.append(hex[v ushr 4])
+            sb.append(hex[v and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    internal fun hexDecode(hex: String): ByteArray {
+        val clean = hex.trim()
+        require(clean.length % 2 == 0) { "Odd hex length" }
+        val out = ByteArray(clean.length / 2)
+        for (i in out.indices) {
+            val hi = clean[i * 2].digitToInt(16)
+            val lo = clean[i * 2 + 1].digitToInt(16)
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return out
+    }
+}
