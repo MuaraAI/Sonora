@@ -45,6 +45,17 @@ pub struct StatsSummary {
     pub items: Vec<ListeningStat>,
 }
 
+#[derive(Debug, Clone)]
+pub struct SyncPeerRecord {
+    pub peer_id: String,
+    pub device_name: String,
+    pub snr_id: String,
+    pub platform: String,
+    pub token_hex: String,
+    pub paired_at: i64,
+    pub last_seen_at: i64,
+}
+
 pub struct Database {
     conn: Connection,
 }
@@ -140,6 +151,16 @@ impl Database {
             CREATE TABLE IF NOT EXISTS prefs (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sync_peers (
+                peer_id TEXT PRIMARY KEY,
+                device_name TEXT NOT NULL,
+                snr_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                token_hex TEXT NOT NULL,
+                paired_at INTEGER NOT NULL,
+                last_seen_at INTEGER NOT NULL
             );
             ",
         )?;
@@ -1235,6 +1256,57 @@ fn stats_window_start_ms(period: StatsPeriod, tz_offset_min: Option<i32>) -> (i6
                 .unwrap_or(0)
         };
         (since_ms, range)
+    }
+}
+
+impl Database {
+    pub fn upsert_sync_peer(&self, peer: &SyncPeerRecord) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO sync_peers (peer_id, device_name, snr_id, platform, token_hex, paired_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(peer_id) DO UPDATE SET
+               device_name = excluded.device_name,
+               snr_id = excluded.snr_id,
+               platform = excluded.platform,
+               token_hex = excluded.token_hex,
+               last_seen_at = excluded.last_seen_at",
+            params![
+                peer.peer_id,
+                peer.device_name,
+                peer.snr_id,
+                peer.platform,
+                peer.token_hex,
+                peer.paired_at,
+                peer.last_seen_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_sync_peers(&self) -> rusqlite::Result<Vec<SyncPeerRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT peer_id, device_name, snr_id, platform, token_hex, paired_at, last_seen_at
+             FROM sync_peers
+             ORDER BY last_seen_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(SyncPeerRecord {
+                peer_id: row.get(0)?,
+                device_name: row.get(1)?,
+                snr_id: row.get(2)?,
+                platform: row.get(3)?,
+                token_hex: row.get(4)?,
+                paired_at: row.get(5)?,
+                last_seen_at: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn revoke_sync_peer(&self, peer_id: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM sync_peers WHERE peer_id = ?1", params![peer_id])?;
+        Ok(())
     }
 }
 
