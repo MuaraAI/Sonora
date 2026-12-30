@@ -35,26 +35,26 @@ Versi saat ini adalah `0.0.22` dengan lisensi Apache-2.0. **Desktop (`desktop/`)
 
 ## Benchmark
 
-### Desktop (Linux x86_64 rilis resmi `v0.0.22`, Wayland / Hyprland)
+### Desktop (Linux x86_64 rilis resmi `v0.0.23`, Wayland / Hyprland)
 
 | Metrik | Hasil |
 |---|---|
-| Paket (`.deb` / `.tar.gz`) | **9.90 MiB** / **12.96 MiB** (`24.60 MiB` Windows `.exe` / `11.23 MiB` `.zip`) |
-| Ukuran binary tunggal | **30.68 MiB** (`32,171,136 bytes`, stripped, fat LTO) |
-| Cold startup (sampai window muncul) | **321 ms** (`0.32 detik`) |
-| Penggunaan RAM (settled idle, `t=15s`) | **104.6 MiB PSS** / **114.6 MiB RSS** (~47.6 MiB `[anon]`+`[heap]` app; sisanya mapped binary & driver GPU/Vulkan bersama) |
-| CPU idle (settled) | **0.33%–0.67%** (1 core = 100%, `23` threads, `79` FDs) |
+| Paket (`.deb` / `.tar.gz`) | **10.01 MiB** / **13.09 MiB** (`24.91 MiB` Windows `.exe` / `11.36 MiB` `.zip` / `10.07 MiB` macOS `arm64`) |
+| Ukuran binary tunggal | **31.01 MiB** (`32,512,512 bytes`, stripped, fat LTO) |
+| Cold startup (sampai window muncul) | **317 ms** (`0.32 detik`) |
+| Penggunaan RAM (settled idle, `t=12s–15s`) | **119.3–126.9 MiB PSS** / **129.5–137.7 MiB RSS** (~61.6 MiB `[anon]`+`[heap]` app; ~25.2 MiB driver GPU/Vulkan bersama & ~23.9 MiB mapped binary) |
+| CPU idle (settled) | **0.67%** (1 core = 100%, `23` threads) |
 | Dependensi | **649 crate** (kompatibel Apache-2.0/MIT, 0 GPLv3/AGPL) |
 
-### Android (`v0.0.22` di `RMX2195`)
+### Android (`v0.0.23` di `RMX2195`)
 
 Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 
 | Metrik | Hasil |
 |---|---|
-| Ukuran APK (`arm64-v8a`) | **3.76 MB** (`3,758,434 bytes` / `3.58 MiB`) |
-| Penggunaan RAM (`TOTAL PSS`) | **70.2 MiB** (`71,929 KB`; turun dari `77.1 MiB` di `v0.0.15`) |
-| Cold startup (`am start -W`, steady-state) | **835 ms** (`0.84 detik`; turun dari `1,108 ms` di `v0.0.15`; launch pertama setelah update `2.13 detik` saat ART dexopt) |
+| Ukuran APK (`arm64-v8a`) | **4.08 MB** (`4,078,964 bytes` / `3.89 MiB`) |
+| Penggunaan RAM (`TOTAL PSS`, settled idle) | **62.9 MiB** (`64,456 KB` PSS + `23.1 MiB` SwapPss; puncak `97.2 MiB` di `t=10s` pasca cold start) |
+| Cold startup (`am start -W`, steady-state) | **940 ms** median (`870`–`1,028 ms`; launch pertama setelah update `1.54 detik`) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Fitur Utama (0.0.22)
