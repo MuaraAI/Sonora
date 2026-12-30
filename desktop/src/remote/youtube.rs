@@ -228,21 +228,26 @@ pub async fn search(client: &reqwest::Client, query: &str, limit: usize) -> Resu
                 resp.status().as_u16()
             )));
         }
-        let html = resp
-            .text()
+        let html = read_text_capped(resp, 4 * 1024 * 1024)
             .await
             .map_err(|e| friendly_playback_error(&format!("Read error: {e}")))?;
         capture_visitor_data(&html);
         Ok::<_, String>(parse_search_html(&html, safe_limit))
     };
+    let html_fut = tokio::time::timeout(std::time::Duration::from_secs(5), html_fut);
 
     let (ytm_res, html_res) = tokio::join!(ytm_fut, html_fut);
+    let html_res = match html_res {
+        Ok(res) => res,
+        Err(_) => Err(friendly_playback_error("Request timed out")),
+    };
     match (ytm_res, html_res) {
         (Ok(ytm), Ok(html)) => Ok(merge_and_rank_search_results(clean, ytm, html, safe_limit)),
         (Ok(ytm), Err(_)) if !ytm.is_empty() => Ok(ytm),
+        (Err(e), Ok(html)) if html.is_empty() => Err(friendly_playback_error(&e)),
         (Err(_), Ok(html)) => Ok(html),
-        (Err(e), Err(_)) => Err(e),
-        (Ok(_), Err(e)) => Err(e),
+        (Err(e), Err(_)) => Err(friendly_playback_error(&e)),
+        (Ok(_), Err(e)) => Err(friendly_playback_error(&e)),
     }
 }
 
@@ -252,14 +257,14 @@ pub fn merge_and_rank_search_results(
     html: Vec<Track>,
     limit: usize,
 ) -> Vec<Track> {
-    let q = query.trim().to_ascii_lowercase();
+    let q = query.trim().to_lowercase();
     let tokens: Vec<&str> = q.split_whitespace().filter(|t| !t.is_empty()).collect();
     let mut seen: HashSet<String> = HashSet::new();
     let mut scored: Vec<(i32, Track)> = Vec::with_capacity(ytm.len() + html.len());
 
     let score_track = |t: &Track, idx: usize, from_ytm: bool| -> i32 {
-        let title = t.title.to_ascii_lowercase();
-        let artist = t.artist.to_ascii_lowercase();
+        let title = t.title.to_lowercase();
+        let artist = t.artist.to_lowercase();
         let mut s = if from_ytm { 18 } else { 0 };
         if !q.is_empty() {
             if title == q {
