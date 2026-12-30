@@ -4750,7 +4750,7 @@ dependencies = [
 
 [[package]]
 name = "sonora"
-version = "0.0.22"
+version = "0.0.23"
 dependencies = [
  "ab_glyph",
  "aes-gcm",
