@@ -7,6 +7,8 @@ use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
 use crate::db::Database;
 use crate::discord_rpc::{DiscordRpc, PresenceTrack};
+use crate::sync::{self, PairingBundle, RunningSyncServer};
+use crate::db::SyncPeerRecord;
 use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
 use crate::domain::lrc::{active_line_index, parse_lrc, LyricLine};
 use crate::domain::models::{
@@ -303,9 +305,28 @@ pub enum Message {
         seq: u64,
         pixels: (u32, u32, Vec<u8>),
     },
+    ToggleLanSync,
+    SyncServerStarted(Result<SyncStartPayload, String>),
+    RegenerateSyncPin,
+    RevokeSyncPeer(String),
     Tick,
     AnimTick,
     DismissStatus,
+}
+
+#[derive(Clone)]
+pub struct SyncStartPayload {
+    pub server: Arc<Mutex<Option<RunningSyncServer>>>,
+    pub bundle: PairingBundle,
+    pub qr_png: Option<Vec<u8>>,
+}
+
+impl std::fmt::Debug for SyncStartPayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncStartPayload")
+            .field("port", &self.bundle.port)
+            .finish()
+    }
 }
 
 pub struct SonoraApp {
@@ -401,6 +422,12 @@ pub struct SonoraApp {
     pub discovery_seq: u64,
     pub discovery_error: Option<String>,
     pub discord_rpc_enabled: bool,
+    pub sync_enabled: bool,
+    pub sync_server: Option<Arc<Mutex<Option<RunningSyncServer>>>>,
+    pub sync_bundle: Option<PairingBundle>,
+    pub sync_qr_handle: Option<iced::widget::image::Handle>,
+    pub sync_peers: Vec<SyncPeerRecord>,
+    pub sync_error: Option<String>,
     pub home_genre: Option<String>,
     pub last_scrolled_lyric: Option<usize>,
     pub offline_count: usize,
@@ -475,6 +502,7 @@ impl SonoraApp {
                 items: Vec::new(),
             });
         let downloaded_ids = db.list_downloaded_ids();
+        let sync_peers = db.list_sync_peers().unwrap_or_default();
         let offline_count = downloaded_ids.len();
         let local_count = tracks
             .iter()
@@ -589,6 +617,12 @@ impl SonoraApp {
             discovery_seq: 0,
             discovery_error: None,
             discord_rpc_enabled: prefs.discord_rpc_enabled,
+            sync_enabled: false,
+            sync_server: None,
+            sync_bundle: None,
+            sync_qr_handle: None,
+            sync_peers,
+            sync_error: None,
             home_genre: None,
             last_scrolled_lyric: None,
             offline_count,
@@ -2648,6 +2682,28 @@ impl SonoraApp {
                 Task::none()
             }
             Message::Tick => {
+                if self.sync_enabled {
+                    if let Some(holder) = &self.sync_server {
+                        if let Ok(guard) = holder.lock() {
+                            if let Some(srv) = guard.as_ref() {
+                                let cur = srv.state.current_bundle();
+                                let rotated = self
+                                    .sync_bundle
+                                    .as_ref()
+                                    .map(|b| b.pin != cur.pin)
+                                    .unwrap_or(true);
+                                if rotated {
+                                    self.sync_qr_handle = sync::render_qr_png(&cur.qr_uri, 220)
+                                        .map(iced::widget::image::Handle::from_bytes);
+                                    self.sync_bundle = Some(cur);
+                                    if let Ok(db) = self.db.lock() {
+                                        self.sync_peers = db.list_sync_peers().unwrap_or_default();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Some(rem) = self.sleep_remaining_sec {
                     if rem > 0 && self.is_playing {
                         self.sleep_accum_ms += 250;
@@ -2777,6 +2833,87 @@ impl SonoraApp {
                 } else {
                     self.audio_level *= 0.6;
                 }
+                Task::none()
+            }
+            Message::ToggleLanSync => {
+                if self.sync_enabled {
+                    self.sync_enabled = false;
+                    if let Some(holder) = self.sync_server.take() {
+                        if let Ok(mut guard) = holder.lock() {
+                            if let Some(srv) = guard.take() {
+                                srv.stop();
+                            }
+                        }
+                    }
+                    self.sync_bundle = None;
+                    self.sync_qr_handle = None;
+                    self.sync_error = None;
+                    Task::none()
+                } else {
+                    self.sync_error = None;
+                    let db = Arc::clone(&self.db);
+                    let host_snr_id = self.formatted_user_id();
+                    let host_name = std::env::var("HOSTNAME")
+                        .or_else(|_| std::env::var("COMPUTERNAME"))
+                        .ok()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "Sonora Desktop".to_string());
+                    Task::perform(
+                        async move {
+                            let srv =
+                                RunningSyncServer::start(db, host_name, host_snr_id).await?;
+                            let bundle = srv.state.current_bundle();
+                            let qr_png = sync::render_qr_png(&bundle.qr_uri, 220);
+                            Ok(SyncStartPayload {
+                                server: Arc::new(Mutex::new(Some(srv))),
+                                bundle,
+                                qr_png,
+                            })
+                        },
+                        Message::SyncServerStarted,
+                    )
+                }
+            }
+            Message::SyncServerStarted(res) => {
+                match res {
+                    Ok(payload) => {
+                        self.sync_enabled = true;
+                        self.sync_server = Some(payload.server);
+                        self.sync_qr_handle = payload
+                            .qr_png
+                            .map(iced::widget::image::Handle::from_bytes);
+                        self.sync_bundle = Some(payload.bundle);
+                        self.sync_error = None;
+                        if let Ok(db) = self.db.lock() {
+                            self.sync_peers = db.list_sync_peers().unwrap_or_default();
+                        }
+                    }
+                    Err(err) => {
+                        self.sync_enabled = false;
+                        self.sync_error = Some(err);
+                    }
+                }
+                Task::none()
+            }
+            Message::RegenerateSyncPin => {
+                if let Some(holder) = &self.sync_server {
+                    if let Ok(guard) = holder.lock() {
+                        if let Some(srv) = guard.as_ref() {
+                            let bundle = srv.state.regenerate_bundle();
+                            self.sync_qr_handle = sync::render_qr_png(&bundle.qr_uri, 220)
+                                .map(iced::widget::image::Handle::from_bytes);
+                            self.sync_bundle = Some(bundle);
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::RevokeSyncPeer(peer_id) => {
+                if let Ok(db) = self.db.lock() {
+                    let _ = db.revoke_sync_peer(&peer_id);
+                    self.sync_peers = db.list_sync_peers().unwrap_or_default();
+                }
+                self.status_message = Some("Device revoked".to_string());
                 Task::none()
             }
             Message::DismissStatus => {
