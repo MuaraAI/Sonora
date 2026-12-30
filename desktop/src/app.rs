@@ -306,6 +306,9 @@ pub enum Message {
     Tick,
     AnimTick,
     DismissStatus,
+    StartSidebarResize,
+    SidebarResizeMove(f32),
+    EndSidebarResize,
 }
 
 pub struct SonoraApp {
@@ -319,6 +322,8 @@ pub struct SonoraApp {
     pub nav_back: Vec<NavTab>,
     pub nav_forward: Vec<NavTab>,
     pub sidebar_collapsed: Option<bool>,
+    pub sidebar_width: f32,
+    pub is_resizing_sidebar: bool,
     pub eq_modal_open: bool,
     pub menu_track: Option<Track>,
     pub library_search: String,
@@ -503,6 +508,8 @@ impl SonoraApp {
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
             sidebar_collapsed: None,
+            sidebar_width: prefs.sidebar_width,
+            is_resizing_sidebar: false,
             eq_modal_open: false,
             menu_track: None,
             library_search: String::new(),
@@ -775,7 +782,20 @@ impl SonoraApp {
             }
             None
         });
-        Subscription::batch([tick, anim, keys])
+        let drag = if self.is_resizing_sidebar {
+            iced::event::listen_with(|event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Message::SidebarResizeMove(position.x))
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                )) => Some(Message::EndSidebarResize),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([tick, anim, keys, drag])
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
@@ -2781,6 +2801,27 @@ impl SonoraApp {
             }
             Message::DismissStatus => {
                 self.status_message = None;
+                Task::none()
+            }
+            Message::StartSidebarResize => {
+                self.is_resizing_sidebar = true;
+                Task::none()
+            }
+            Message::SidebarResizeMove(x) => {
+                if self.is_resizing_sidebar {
+                    // Subtract outer 8px shell gutter so sidebar tracks pointer directly.
+                    self.sidebar_width = (x - 8.0).clamp(180.0, 360.0);
+                }
+                Task::none()
+            }
+            Message::EndSidebarResize => {
+                if self.is_resizing_sidebar {
+                    self.is_resizing_sidebar = false;
+                    let w = self.sidebar_width.clamp(180.0, 360.0);
+                    if let Ok(db) = self.db.lock() {
+                        let _ = db.set_pref("sidebar_width", &format!("{w:.0}"));
+                    }
+                }
                 Task::none()
             }
         }
