@@ -133,6 +133,7 @@ fun SettingsScreen(
     syncStatus: String? = null,
     onPairDesktop: (String) -> Unit = {},
     onSendRemoteCmd: (String) -> Unit = {},
+    onSyncLibrary: () -> Unit = {},
     onRevokeDesktop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -531,8 +532,18 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        TextButton(onClick = onRevokeDesktop) {
-                            Text("Revoke", color = palette.warn)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SonoraSecondaryButton(
+                                label = "Sync Library",
+                                onClick = onSyncLibrary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRevokeDesktop) {
+                                Text("Revoke", color = palette.warn)
+                            }
                         }
                     }
                     if (!syncStatus.isNullOrBlank()) {

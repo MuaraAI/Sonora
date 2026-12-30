@@ -1086,6 +1086,19 @@ private fun SonoraRoot(
                                     }
                             }
                         },
+                        onSyncLibrary = {
+                            val peer = pairedPeer ?: return@SettingsScreen
+                            syncStatus = "Syncing library..."
+                            scope.launch {
+                                com.muaraai.sonora.data.sync.SonoraSyncClient.pullSnapshot(peer)
+                                    .onSuccess { snap ->
+                                        syncStatus = "Synced ${snap.likedTracks.size} liked · ${snap.playlists.size} playlists"
+                                    }
+                                    .onFailure { err ->
+                                        syncStatus = err.message ?: "Sync failed"
+                                    }
+                            }
+                        },
                         onRevokeDesktop = {
                             syncPrefs.edit().clear().apply()
                             pairedPeer = null

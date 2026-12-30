@@ -3,6 +3,12 @@ package com.muaraai.sonora.data.sync
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -40,6 +46,23 @@ data class RemotePlayerState(
     val positionMs: Long,
     val durationMs: Long,
     val isPlaying: Boolean
+)
+
+data class SyncLikedTrackDto(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long
+)
+
+data class SyncPlaylistDto(
+    val name: String,
+    val trackIds: List<String>
+)
+
+data class SyncSnapshot(
+    val likedTracks: List<SyncLikedTrackDto>,
+    val playlists: List<SyncPlaylistDto>
 )
 
 /**
@@ -274,6 +297,95 @@ object SonoraSyncClient {
                             isPlaying = json.optBoolean("is_playing", false)
                         )
                     )
+                    "auth_err" -> Result.failure(
+                        IllegalStateException(json.optString("reason", "Authentication rejected"))
+                    )
+                    else -> Result.failure(IllegalStateException("Unexpected sync response"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    internal fun parseSyncSnapshotJson(rawJson: String): SyncSnapshot {
+        val root = Json.parseToJsonElement(rawJson).jsonObject
+        val likedArr = root["liked_tracks"]?.jsonArray
+        val liked = mutableListOf<SyncLikedTrackDto>()
+        if (likedArr != null) {
+            for (el in likedArr) {
+                val obj = el as? JsonObject ?: continue
+                val id = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (id.isEmpty()) continue
+                liked.add(
+                    SyncLikedTrackDto(
+                        id = id,
+                        title = obj["title"]?.jsonPrimitive?.content.orEmpty(),
+                        artist = obj["artist"]?.jsonPrimitive?.content.orEmpty(),
+                        durationMs = obj["duration_ms"]?.jsonPrimitive?.longOrNull ?: 0L
+                    )
+                )
+            }
+        }
+        val plArr = root["playlists"]?.jsonArray
+        val pls = mutableListOf<SyncPlaylistDto>()
+        if (plArr != null) {
+            for (el in plArr) {
+                val obj = el as? JsonObject ?: continue
+                val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                val ids = obj["track_ids"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.content.trim().takeIf(String::isNotEmpty) }
+                    .orEmpty()
+                pls.add(SyncPlaylistDto(name = name, trackIds = ids))
+            }
+        }
+        return SyncSnapshot(likedTracks = liked, playlists = pls)
+    }
+
+    suspend fun pullSnapshot(peer: PairedPeer): Result<SyncSnapshot> = withContext(Dispatchers.IO) {
+        if (!isPrivateLanIp(peer.hostIp)) {
+            return@withContext Result.failure(IllegalArgumentException("Only private LAN IPs are allowed"))
+        }
+        val key = try {
+            hexDecode(peer.deviceToken)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val nonceBytes = ByteArray(12)
+        rng.nextBytes(nonceBytes)
+        val nonce = hexEncode(nonceBytes)
+        val tsMs = System.currentTimeMillis()
+        val macHex = computeAuthMacHex(peer.deviceToken, nonce, tsMs)
+
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(peer.hostIp, peer.hostPort), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = READ_TIMEOUT_MS
+                val out = DataOutputStream(socket.getOutputStream())
+                val inp = DataInputStream(socket.getInputStream())
+
+                val req = JSONObject()
+                    .put("type", "sync_pull")
+                    .put("peer_id", peer.peerId)
+                    .put("ts_ms", tsMs)
+                    .put("nonce", nonce)
+                    .put("mac_hex", macHex)
+                val enc = encryptFrame(key, req.toString().toByteArray(Charsets.UTF_8))
+                out.writeInt(enc.size)
+                out.write(enc)
+                out.flush()
+
+                val respLen = inp.readInt()
+                if (respLen <= 0 || respLen > MAX_FRAME_BYTES) {
+                    return@withContext Result.failure(IllegalStateException("Invalid sync frame size"))
+                }
+                val respEnc = ByteArray(respLen)
+                inp.readFully(respEnc)
+                val respPlain = decryptFrame(key, respEnc).toString(Charsets.UTF_8)
+                val json = JSONObject(respPlain)
+                when (json.optString("type")) {
+                    "sync_snapshot" -> Result.success(parseSyncSnapshotJson(respPlain))
                     "auth_err" -> Result.failure(
                         IllegalStateException(json.optString("reason", "Authentication rejected"))
                     )

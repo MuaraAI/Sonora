@@ -64,4 +64,15 @@ class SonoraSyncClientTest {
         assertEquals(64, mac1.length)
         assertEquals(mac1, mac2)
     }
+
+    @Test
+    fun parsesSyncSnapshotJson() {
+        val raw = """{"type":"sync_snapshot","liked_tracks":[{"id":"yt:abc","title":"Nina","artist":".Feast","duration_ms":277000}],"playlists":[{"name":"Chill","track_ids":["yt:abc"]}]}"""
+        val snap = SonoraSyncClient.parseSyncSnapshotJson(raw)
+        assertEquals(1, snap.likedTracks.size)
+        assertEquals("yt:abc", snap.likedTracks[0].id)
+        assertEquals(1, snap.playlists.size)
+        assertEquals("Chill", snap.playlists[0].name)
+        assertEquals(listOf("yt:abc"), snap.playlists[0].trackIds)
+    }
 }
