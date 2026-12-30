@@ -12,6 +12,7 @@ use std::path::Path;
 const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PLAYLIST_TRACKS: usize = 500;
+const MAX_CSV_ROWS: usize = MAX_PLAYLIST_TRACKS + 1;
 const YTM_CLIENT_VERSION: &str = "1.20250101.01.00";
 const WEB_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -700,6 +701,9 @@ fn parse_csv_rows(content: &str) -> Vec<Vec<String>> {
                 row.push(std::mem::take(&mut field));
                 if row.iter().any(|s| !s.trim().is_empty()) {
                     rows.push(std::mem::take(&mut row));
+                    if rows.len() >= MAX_CSV_ROWS {
+                        return rows;
+                    }
                 } else {
                     row.clear();
                 }
@@ -708,6 +712,9 @@ fn parse_csv_rows(content: &str) -> Vec<Vec<String>> {
                 row.push(std::mem::take(&mut field));
                 if row.iter().any(|s| !s.trim().is_empty()) {
                     rows.push(std::mem::take(&mut row));
+                    if rows.len() >= MAX_CSV_ROWS {
+                        return rows;
+                    }
                 } else {
                     row.clear();
                 }

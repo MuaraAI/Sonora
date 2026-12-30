@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const ARTWORK_CACHE_CAP: usize = 160;
+const ARTWORK_CACHE_CAP: usize = 64;
 const MAX_CONCURRENT_DOWNLOADS: usize = 3;
 const MAX_NAV_BACK: usize = 24;
 pub const MAX_LIBRARY_VISIBLE_ROWS: usize = 250;
@@ -492,6 +492,8 @@ pub struct SonoraApp {
     pub stats_items: Vec<ListeningStat>,
     pub lyrics_track_id: Option<String>,
     pub lyrics_lines: Vec<LyricLine>,
+    pub lyrics_romanized: Vec<Option<String>>,
+    pub lyrics_has_romanizable: bool,
     pub lyrics_loading: bool,
     pub romanize_lyrics: bool,
     pub artwork_cache: HashMap<String, ImageHandle>,
@@ -694,6 +696,8 @@ impl SonoraApp {
             stats_items: stats_summary.items,
             lyrics_track_id: None,
             lyrics_lines: Vec::new(),
+            lyrics_romanized: Vec::new(),
+            lyrics_has_romanizable: false,
             lyrics_loading: false,
             romanize_lyrics: false,
             artwork_cache: HashMap::new(),
@@ -1837,7 +1841,7 @@ impl SonoraApp {
                     self.lyrics_loading = false;
                     self.last_scrolled_lyric = None;
                     let raw = synced.or(plain).unwrap_or_default();
-                    self.lyrics_lines = parse_lrc(&raw);
+                    self.set_lyrics_lines(parse_lrc(&raw));
                 }
                 Task::none()
             }
@@ -3407,7 +3411,7 @@ impl SonoraApp {
             self.ensure_lyrics_loaded()
         } else {
             self.lyrics_track_id = None;
-            self.lyrics_lines.clear();
+            self.clear_lyrics_lines();
             Task::none()
         };
 
@@ -3556,16 +3560,19 @@ impl SonoraApp {
             return Task::none();
         }
         self.lyrics_track_id = Some(track.id.clone());
-        self.lyrics_lines.clear();
+        self.clear_lyrics_lines();
 
-        if let Ok(db) = self.db.lock() {
-            if let Some((synced, plain)) = db.get_cached_lyrics(&track.id) {
-                let raw = synced.or(plain).unwrap_or_default();
-                if !raw.is_empty() {
-                    self.lyrics_lines = parse_lrc(&raw);
-                    self.lyrics_loading = false;
-                    return Task::none();
-                }
+        let cached_lyrics = self
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| db.get_cached_lyrics(&track.id));
+        if let Some((synced, plain)) = cached_lyrics {
+            let raw = synced.or(plain).unwrap_or_default();
+            if !raw.is_empty() {
+                self.set_lyrics_lines(parse_lrc(&raw));
+                self.lyrics_loading = false;
+                return Task::none();
             }
         }
         if self.offline_mode {
@@ -3900,6 +3907,27 @@ impl SonoraApp {
                 .collect(),
             QueueSource::ArtistTracks => self.artist_tracks.clone(),
         }
+    }
+
+    fn set_lyrics_lines(&mut self, lines: Vec<LyricLine>) {
+        self.lyrics_has_romanizable = lines
+            .iter()
+            .any(|l| crate::domain::romanize::has_romanizable_script(&l.text));
+        self.lyrics_romanized = if self.lyrics_has_romanizable {
+            lines
+                .iter()
+                .map(|l| crate::domain::romanize::romanize_line(&l.text))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.lyrics_lines = lines;
+    }
+
+    fn clear_lyrics_lines(&mut self) {
+        self.lyrics_lines.clear();
+        self.lyrics_romanized.clear();
+        self.lyrics_has_romanizable = false;
     }
 
     fn insert_artwork_lru(&mut self, url: String, handle: ImageHandle) {
