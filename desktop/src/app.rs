@@ -7,7 +7,7 @@ use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
 use crate::db::Database;
 use crate::discord_rpc::{DiscordRpc, PresenceTrack};
-use crate::sync::{self, PairingBundle, RunningSyncServer};
+use crate::sync::{self, PairingBundle, PlayerSnapshot, RemoteControlCmd, RunningSyncServer};
 use crate::db::SyncPeerRecord;
 use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
 use crate::domain::lrc::{active_line_index, parse_lrc, LyricLine};
@@ -2876,6 +2876,7 @@ impl SonoraApp {
             }
             Message::Tick => {
                 if self.sync_enabled {
+                    let mut pending_cmds: Vec<RemoteControlCmd> = Vec::new();
                     if let Some(holder) = &self.sync_server {
                         if let Ok(guard) = holder.lock() {
                             if let Some(srv) = guard.as_ref() {
@@ -2893,6 +2894,46 @@ impl SonoraApp {
                                         self.sync_peers = db.list_sync_peers().unwrap_or_default();
                                     }
                                 }
+                                let (title, artist) = self
+                                    .queue
+                                    .current()
+                                    .map(|t| (t.title.clone(), t.artist.clone()))
+                                    .unwrap_or_default();
+                                srv.state.update_snapshot(PlayerSnapshot {
+                                    title,
+                                    artist,
+                                    position_ms: self.position_ms,
+                                    duration_ms: self.duration_ms,
+                                    is_playing: self.is_playing,
+                                });
+                                pending_cmds = srv.state.drain_commands();
+                            }
+                        }
+                    }
+                    for cmd in pending_cmds {
+                        match cmd {
+                            RemoteControlCmd::Play => {
+                                if !self.is_playing {
+                                    let _ = self.update(Message::TogglePlayPause);
+                                }
+                            }
+                            RemoteControlCmd::Pause => {
+                                if self.is_playing {
+                                    let _ = self.update(Message::TogglePlayPause);
+                                }
+                            }
+                            RemoteControlCmd::TogglePlay => {
+                                let _ = self.update(Message::TogglePlayPause);
+                            }
+                            RemoteControlCmd::Next => {
+                                return self.update(Message::SkipNext);
+                            }
+                            RemoteControlCmd::Prev => {
+                                return self.update(Message::SkipPrevious);
+                            }
+                            RemoteControlCmd::Seek(ms) => {
+                                let clamped = ms.min(self.duration_ms);
+                                return self.update(Message::SeekToMs(clamped));
                             }
                         }
                     }
