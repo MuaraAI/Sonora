@@ -45,6 +45,20 @@ pub struct PlayerSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncLikedTrackDto {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncPlaylistDto {
+    pub name: String,
+    pub track_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SyncMessage {
     PairReq {
@@ -90,6 +104,16 @@ pub enum SyncMessage {
         position_ms: u64,
         duration_ms: u64,
         is_playing: bool,
+    },
+    SyncPull {
+        peer_id: String,
+        ts_ms: i64,
+        nonce: String,
+        mac_hex: String,
+    },
+    SyncSnapshot {
+        liked_tracks: Vec<SyncLikedTrackDto>,
+        playlists: Vec<SyncPlaylistDto>,
     },
     Ping {
         ts_ms: i64,
@@ -455,6 +479,60 @@ impl SyncServerState {
             is_playing: s.is_playing,
         })
     }
+
+    pub fn handle_sync_pull(
+        &self,
+        peer_id: &str,
+        ts_ms: i64,
+        nonce: &str,
+        mac_hex: &str,
+    ) -> Result<SyncMessage, String> {
+        let db = self.db.lock().map_err(|_| "DB lock error".to_string())?;
+        let token_hex = db
+            .list_sync_peers()
+            .ok()
+            .and_then(|peers| peers.into_iter().find(|p| p.peer_id == peer_id))
+            .map(|p| p.token_hex)
+            .ok_or_else(|| "Unknown or revoked peer".to_string())?;
+        if !verify_auth_mac(&token_hex, nonce, ts_ms, mac_hex) {
+            return Err("Invalid HMAC or expired timestamp".to_string());
+        }
+        let liked_tracks = db
+            .list_tracks(None, true)
+            .unwrap_or_default()
+            .into_iter()
+            .take(500)
+            .map(|t| SyncLikedTrackDto {
+                id: t.id,
+                title: t.title,
+                artist: t.artist,
+                duration_ms: t.duration_ms,
+            })
+            .collect();
+        let playlists = db
+            .list_playlists()
+            .unwrap_or_default()
+            .into_iter()
+            .take(100)
+            .map(|pl| {
+                let track_ids = db
+                    .list_playlist_entries(pl.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .take(500)
+                    .map(|e| e.track.id)
+                    .collect();
+                SyncPlaylistDto {
+                    name: pl.name,
+                    track_ids,
+                }
+            })
+            .collect();
+        Ok(SyncMessage::SyncSnapshot {
+            liked_tracks,
+            playlists,
+        })
+    }
     pub fn regenerate_bundle(&self) -> PairingBundle {
         let mut b = self.bundle.lock().unwrap_or_else(|e| e.into_inner());
         let next = new_pairing_bundle(&b.ip, b.port, &self.host_snr_id);
@@ -668,6 +746,15 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SyncServerState>) -
                 Ok(m) => m,
                 Err(reason) => SyncMessage::AuthErr { reason },
             },
+            SyncMessage::SyncPull {
+                peer_id,
+                ts_ms,
+                nonce,
+                mac_hex,
+            } => match state.handle_sync_pull(&peer_id, ts_ms, &nonce, &mac_hex) {
+                Ok(m) => m,
+                Err(reason) => SyncMessage::AuthErr { reason },
+            },
             SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
             _ => SyncMessage::AuthErr {
                 reason: "Unsupported peer command".to_string(),
@@ -772,6 +859,12 @@ mod tests {
             "00".repeat(32).as_str(),
         );
         assert!(bad_cmd.is_err());
+
+        // Sync pull returns snapshot for valid HMAC and rejects bad HMAC.
+        let pull_ok = state.handle_sync_pull(&p.peer_id, cmd_ts, &cmd_nonce, &cmd_mac);
+        assert!(matches!(pull_ok, Ok(SyncMessage::SyncSnapshot { .. })));
+        let pull_bad = state.handle_sync_pull(&p.peer_id, cmd_ts, &cmd_nonce, "ff".repeat(32).as_str());
+        assert!(pull_bad.is_err());
     }
 
     #[test]
