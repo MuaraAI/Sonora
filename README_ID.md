@@ -8,7 +8,7 @@
 
 Sonora adalah pemutar musik open-source **Android & Desktop (Windows, Linux, macOS)** buatan MuaraAI bersama [Mediora](https://github.com/MuaraAI/mediora). Lagu YouTube bisa diputar langsung, disimpan offline dalam format asli `.m4a` atau `.opus` tanpa FFmpeg, dan digabung dengan file MP3 maupun audio lokal lain di satu library.
 
-Versi saat ini adalah `0.0.22` dengan lisensi Apache-2.0. **Desktop (`desktop/`)** ditulis murni dengan **Rust + `iced 0.14`** (`649` crate, 0 GPLv3/AGPL, tanpa Electron/WebView/Python/FFmpeg). Di **Android (`android/`)**, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk info versi dan kebijakan URL/header.
+Versi saat ini adalah `0.0.24` dengan lisensi Apache-2.0. **Desktop (`desktop/`)** ditulis murni dengan **Rust + `iced 0.14`** (`649` crate, 0 GPLv3/AGPL, tanpa Electron/WebView/Python/FFmpeg). Di **Android (`android/`)**, pencarian dan ekstraksi YouTube saat runtime berjalan lewat `YouTubeClient.kt` (YouTube Music `WEB_REMIX` + BoringSSL `VISIONOS 1.02` / InnerTube / `WATCH_HTML` dengan fallback HLS), sementara `native/mediora_bridge/` (`libmediora.so`, Mediora `v0.6.4`) dipertahankan untuk info versi dan kebijakan URL/header.
 
 ## Tangkapan Layar
 
@@ -57,7 +57,14 @@ Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 | Cold startup (`am start -W`, steady-state) | **940 ms** median (`870`–`1,028 ms`; launch pertama setelah update `1.54 detik`) |
 | Crash (`FATAL` / `AndroidRuntime`) | **0** |
 
-## Fitur Utama (0.0.22)
+## Fitur Utama (0.0.24)
+
+- **CLI Desktop (`sonora ctl`) & Server MCP Lazy (`sonora mcp`)**: kontrol pemutaran, playlist, lirik, dan statistik dari terminal atau AI agent (Antigravity, Claude Code, Cursor) lewat Unix socket lokal `0600` — **default `Off`**, 0 crate baru, 13 tool stdio JSON-RPC 2.0, plus **`--target android`** lewat `sonora-sync`.
+- **`sonora-sync` Sinkronisasi LAN Terenkripsi & Auto-Discovery**: pairing tanpa cloud di LAN RFC1918 (`AES-256-GCM` + `HMAC-SHA256`), scanner QR di Android (tanpa izin `CAMERA`), auto-discovery UDP (`port 54322`), simpan otomatis `SyncSnapshot` ke Room, dan enkripsi token via Android Keystore.
+- **Migrator Playlist Universal & Romanisasi Lirik KR/JP Offline**: impor URL playlist YouTube Music publik, arsip Metrolist/InnerTune/OuterTune `.backup`/`.zip`/`.db`, Spotify/Exportify `.csv`, serta `.m3u`/`.m3u8` tanpa login; tombol **`Rom`** dua baris untuk lirik Korea (Hangul) dan Jepang (Kana).
+- **Performance Budget Gates**: gate ukuran otomatis di CI (`APK <= 5.0 MB`, binary Desktop `<= 35 MiB`, `.deb <= 15 MiB`), [performance-budget.md](docs/performance-budget.md), `./scripts/bench.sh` wajib sebelum rilis, cache artwork/Coil lebih hemat RAM, dan permission DB Desktop `0600`.
+
+### Fitur Inti Lintas Platform (0.0.22+)
 
 - **Platform Baru — Desktop (Windows · Linux · macOS)**: UX 3-panel ala Spotify dengan parity penuh Android, murni Rust + `iced 0.14`, artwork HD kotak dual-tier (`256×256` list / `720×720` hero, `CatmullRom`), metering RMS audio lock-free untuk logo animasi 20 FPS & visualizer 18-bar Now Playing (0% CPU idle), kartu `UP NEXT`, header compact Now Playing (`<680px`), Discord Rich Presence IPC lokal (default On, bisa di-toggle di Pengaturan), auto-update check & modal startup, serta installer 1-baris lintas OS ber-SHA-256.
 - Pemutaran terpadu dari `MediaStore`, banyak folder SAF / folder lokal Desktop (dengan filter durasi/ukuran/pengecualian dan ekstraksi artwork embedded), unduhan offline, dan streaming YouTube Music `WEB_REMIX` (pencarian lagu, cover kotak HD, dan autoplay Up-Next).
@@ -70,6 +77,11 @@ Diukur langsung di Realme `RMX2195` (HP Android entry-level) lewat `adb`:
 ## Unduh
 
 ### Installer Desktop 1-Baris (v0.0.22+)
+
+```bash
+# macOS (arm64) — Homebrew
+brew install muaraai/tap/sonora
+```
 
 ```bash
 # Linux (x86_64) / macOS (arm64)
