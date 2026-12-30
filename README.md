@@ -35,26 +35,26 @@ The current version is `0.0.24` (Apache-2.0). **Desktop (`desktop/`)** is writte
 
 ## Benchmarks
 
-### Desktop (Linux x86_64 official `v0.0.23` release, Wayland / Hyprland)
+### Desktop (Linux x86_64 official `v0.0.24` release, Wayland / Hyprland)
 
 | Metric | Result |
 |---|---|
-| Packages (`.deb` / `.tar.gz`) | **10.01 MiB** / **13.09 MiB** (`24.91 MiB` Windows `.exe` / `11.36 MiB` `.zip` / `10.07 MiB` macOS `arm64`) |
-| Single binary size | **31.01 MiB** (`32,512,512 bytes`, stripped, fat LTO) |
-| Cold startup (to live window) | **317 ms** (`0.32 s`) |
-| RAM usage (settled idle, `t=12s–15s`) | **119.3–126.9 MiB PSS** / **129.5–137.7 MiB RSS** (~61.6 MiB app `[anon]`+`[heap]`; ~25.2 MiB shared GPU/Vulkan drivers & ~23.9 MiB mapped binary) |
-| Idle CPU (settled) | **0.67%** (1 core = 100%, `23` threads) |
+| Packages (`.deb` / `.tar.gz`) | **10.05 MiB** / **13.13 MiB** (`25.01 MiB` Windows `.exe` / `11.41 MiB` `.zip` / `10.12 MiB` macOS `arm64`) |
+| Single binary size | **31.13 MiB** (`32,643,712 bytes`, stripped, fat LTO) |
+| Cold startup (steady-state) | **420 ms** (`0.42 s`; first post-install `1.52 s`) |
+| RAM usage (settled idle, `t=12s–15s`) | **96.8 MiB PSS** / **120.3 MiB RSS** (`58.8 MiB` app `Pss_Anon`; rest is mapped binary & shared GPU/Vulkan drivers) |
+| Idle CPU (settled) | **0.33%** (1 core = 100%, `23` threads) |
 | Dependencies | **649 crates** (Apache-2.0/MIT compatible, 0 GPLv3/AGPL) |
 
-### Android (`v0.0.23` on `RMX2195`)
+### Android (`v0.0.24` on `RMX2195`)
 
 Measured directly on a Realme `RMX2195` (entry-level Android device) via `adb`:
 
 | Metric | Result |
 |---|---|
-| APK size (`arm64-v8a`) | **4.08 MB** (`4,078,964 bytes` / `3.89 MiB`) |
-| RAM usage (`TOTAL PSS`, settled idle) | **62.9 MiB** (`64,456 KB` PSS + `23.1 MiB` SwapPss; `97.2 MiB` peak at `t=10s` post-cold-start) |
-| Cold startup (`am start -W`, steady-state) | **940 ms** median (`870`–`1,028 ms`; first post-update launch `1.54 s`) |
+| APK size (`arm64-v8a`) | **4.10 MB** (`4,095,348 bytes` / `3.91 MiB`) |
+| RAM usage (`TOTAL PSS`, `t=15s`) | **89.1 MiB** (`91,204 KB` PSS; down from `97.2 MiB` post-launch in `v0.0.23`) |
+| Cold startup (`am start -W`, steady-state) | **921 ms** median (`831`–`1,052 ms`; first post-update launch `1.60 s`) |
 | Crashes (`FATAL` / `AndroidRuntime`) | **0** |
 
 ## Highlights (0.0.24)
