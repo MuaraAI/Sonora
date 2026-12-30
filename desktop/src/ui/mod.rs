@@ -2762,63 +2762,84 @@ fn render_sync_settings_card<'a>(
     }
 
     if app.sync_enabled {
-        if let Some(bundle) = &app.sync_bundle {
-            let remaining = (bundle.expires_at - crate::sync::now_secs()).max(0);
-            let mins = remaining / 60;
-            let secs = remaining % 60;
-            let qr_box: Element<'a, Message> = if let Some(handle) = &app.sync_qr_handle {
-                container(
-                    iced::widget::image(handle.clone())
-                        .width(136)
-                        .height(136),
-                )
-                .padding(6)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::WHITE)),
-                    border: Border {
-                        radius: 10.0.into(),
+        let qr_visible = app.show_sync_qr || app.sync_peers.is_empty();
+        if qr_visible {
+            if let Some(bundle) = &app.sync_bundle {
+                let remaining = (bundle.expires_at - crate::sync::now_secs()).max(0);
+                let mins = remaining / 60;
+                let secs = remaining % 60;
+                let qr_box: Element<'a, Message> = if let Some(handle) = &app.sync_qr_handle {
+                    container(
+                        iced::widget::image(handle.clone())
+                            .width(136)
+                            .height(136),
+                    )
+                    .padding(6)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::WHITE)),
+                        border: Border {
+                            radius: 10.0.into(),
+                            ..Default::default()
+                        },
                         ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into()
-            } else {
-                container(text("QR").size(12).color(p.muted))
-                    .width(136)
-                    .height(136)
-                    .center_x(136)
-                    .center_y(136)
+                    })
                     .into()
-            };
+                } else {
+                    container(text("QR").size(12).color(p.muted))
+                        .width(136)
+                        .height(136)
+                        .center_x(136)
+                        .center_y(136)
+                        .into()
+                };
 
-            let info = column![
-                text("Scan from Sonora Android")
-                    .font(DISPLAY_FONT)
-                    .size(14)
-                    .color(p.text),
-                text(format!("{}:{}", bundle.ip, bundle.port))
-                    .font(MONO_FONT)
-                    .size(12)
-                    .color(p.muted),
-                text(format!(
-                    "PIN fallback: {}  ({mins}:{secs:02})",
-                    crate::sync::format_pin_display(&bundle.pin)
-                ))
-                .font(MONO_FONT)
-                .size(12)
-                .color(p.accent),
-                row![
+                let mut btn_row = row![
                     ghost_btn("Regenerate QR", p, Message::RegenerateSyncPin),
                     ghost_btn("Copy Link", p, Message::CopySyncUri),
                 ]
-                .spacing(8),
-            ]
-            .spacing(6);
+                .spacing(8);
+                if !app.sync_peers.is_empty() {
+                    btn_row = btn_row.push(ghost_btn("Hide QR", p, Message::ToggleSyncQr));
+                }
 
+                let info = column![
+                    text("Scan from Sonora Android")
+                        .font(DISPLAY_FONT)
+                        .size(14)
+                        .color(p.text),
+                    text(format!("{}:{}", bundle.ip, bundle.port))
+                        .font(MONO_FONT)
+                        .size(12)
+                        .color(p.muted),
+                    text(format!(
+                        "PIN fallback: {}  ({mins}:{secs:02})",
+                        crate::sync::format_pin_display(&bundle.pin)
+                    ))
+                    .font(MONO_FONT)
+                    .size(12)
+                    .color(p.accent),
+                    btn_row,
+                ]
+                .spacing(6);
+
+                body = body.push(
+                    row![qr_box, info]
+                        .spacing(16)
+                        .align_y(Vertical::Center),
+                );
+            }
+        } else {
             body = body.push(
-                row![qr_box, info]
-                    .spacing(16)
-                    .align_y(Vertical::Center),
+                row![
+                    text("Ready for remote control & sync")
+                        .font(BODY_FONT)
+                        .size(12)
+                        .color(p.accent)
+                        .width(Length::Fill),
+                    ghost_btn("+ Pair Device", p, Message::ToggleSyncQr),
+                ]
+                .spacing(8)
+                .align_y(Vertical::Center),
             );
         }
     }
