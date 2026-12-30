@@ -7,6 +7,7 @@ use crate::audio::eq::{EqPreset, EqSettings};
 use crate::audio::AudioEngine;
 use crate::db::Database;
 use crate::discord_rpc::{DiscordRpc, PresenceTrack};
+use crate::ipc::{IpcCommand, IpcSnapshot, RunningIpcServer};
 use crate::sync::{self, PairingBundle, PlayerSnapshot, RemoteControlCmd, RunningSyncServer};
 use crate::db::SyncPeerRecord;
 use crate::domain::discovery::{build_discovery_queries, filter_single_tracks};
@@ -314,6 +315,7 @@ pub enum Message {
         pixels: (u32, u32, Vec<u8>),
     },
     ToggleLanSync,
+    ToggleAiControl,
     ToggleSyncQr,
     SyncServerStarted(Result<SyncStartPayload, String>),
     RegenerateSyncPin,
@@ -447,6 +449,9 @@ pub struct SonoraApp {
     pub sync_qr_handle: Option<iced::widget::image::Handle>,
     pub sync_peers: Vec<SyncPeerRecord>,
     pub sync_error: Option<String>,
+    pub ai_control_enabled: bool,
+    pub ipc_server: Option<RunningIpcServer>,
+    pub ipc_error: Option<String>,
     pub home_genre: Option<String>,
     pub last_scrolled_lyric: Option<usize>,
     pub offline_count: usize,
@@ -651,6 +656,9 @@ impl SonoraApp {
             sync_qr_handle: None,
             sync_peers,
             sync_error: None,
+            ai_control_enabled: false,
+            ipc_server: None,
+            ipc_error: None,
             home_genre: None,
             last_scrolled_lyric: None,
             offline_count,
@@ -782,6 +790,7 @@ impl SonoraApp {
             || self.is_loading_stream
             || self.pending_audio_start
             || self.sync_enabled
+            || self.ai_control_enabled
         {
             iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick)
         } else {
@@ -2959,6 +2968,69 @@ impl SonoraApp {
                         }
                     }
                 }
+                if self.ai_control_enabled {
+                    let mut pending_ipc: Vec<IpcCommand> = Vec::new();
+                    if let Some(srv) = &self.ipc_server {
+                        let current = self.queue.current();
+                        let (title, artist, is_liked) = current
+                            .map(|t| (t.title.clone(), t.artist.clone(), t.is_liked))
+                            .unwrap_or_default();
+                        srv.state.update_snapshot(IpcSnapshot {
+                            title,
+                            artist,
+                            position_ms: self.position_ms,
+                            duration_ms: self.duration_ms,
+                            is_playing: self.is_playing,
+                            volume: self.volume,
+                            queue_len: self.queue.items.len(),
+                            is_liked,
+                            lyrics: self.lyrics_lines.iter().map(|l| l.text.clone()).collect(),
+                            stats_total_ms: self.stats_total_ms,
+                            stats_streak_days: self.stats_streak_days,
+                            stats_date_range: self.stats_date_range.clone(),
+                            stats_top_count: self.stats_items.len(),
+                        });
+                        pending_ipc = srv.state.drain_commands();
+                    }
+                    for cmd in pending_ipc {
+                        match cmd {
+                            IpcCommand::Play => {
+                                if !self.is_playing {
+                                    let _ = self.update(Message::TogglePlayPause);
+                                }
+                            }
+                            IpcCommand::Pause => {
+                                if self.is_playing {
+                                    let _ = self.update(Message::TogglePlayPause);
+                                }
+                            }
+                            IpcCommand::Toggle => {
+                                let _ = self.update(Message::TogglePlayPause);
+                            }
+                            IpcCommand::Next => {
+                                return self.update(Message::SkipNext);
+                            }
+                            IpcCommand::Previous => {
+                                return self.update(Message::SkipPrevious);
+                            }
+                            IpcCommand::Seek(ms) => {
+                                let clamped = ms.min(self.duration_ms);
+                                return self.update(Message::SeekToMs(clamped));
+                            }
+                            IpcCommand::SetVolume(v) => {
+                                let _ = self.update(Message::VolumeChanged(v));
+                            }
+                            IpcCommand::ToggleLike => {
+                                if let Some(track) = self.queue.current().cloned() {
+                                    let _ = self.update(Message::ToggleLike(track));
+                                }
+                            }
+                            IpcCommand::RefreshPlaylists => {
+                                self.refresh_playlists();
+                            }
+                        }
+                    }
+                }
                 if let Some(rem) = self.sleep_remaining_sec {
                     if rem > 0 && self.is_playing {
                         self.sleep_accum_ms += 250;
@@ -3132,6 +3204,28 @@ impl SonoraApp {
             }
             Message::ToggleSyncQr => {
                 self.show_sync_qr = !self.show_sync_qr;
+                Task::none()
+            }
+            Message::ToggleAiControl => {
+                if self.ai_control_enabled {
+                    self.ai_control_enabled = false;
+                    self.ipc_error = None;
+                    if let Some(srv) = self.ipc_server.take() {
+                        srv.stop();
+                    }
+                } else {
+                    match RunningIpcServer::start(Arc::clone(&self.db)) {
+                        Ok(srv) => {
+                            self.ai_control_enabled = true;
+                            self.ipc_server = Some(srv);
+                            self.ipc_error = None;
+                        }
+                        Err(err) => {
+                            self.ai_control_enabled = false;
+                            self.ipc_error = Some(err);
+                        }
+                    }
+                }
                 Task::none()
             }
             Message::SyncServerStarted(res) => {

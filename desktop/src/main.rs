@@ -8,6 +8,7 @@ mod discord_rpc;
 mod domain;
 mod icons;
 mod importer;
+mod ipc;
 mod remote;
 mod scanner;
 mod share_card;
@@ -20,6 +21,14 @@ use iced::window;
 use theme::{FONT_BODY, FONT_DISPLAY_BOLD, FONT_DISPLAY_SEMIBOLD, FONT_MONO};
 
 fn main() -> iced::Result {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 2 {
+        match args[1].as_str() {
+            "ctl" => std::process::exit(ipc::run_cli(&args[2..])),
+            "mcp" => std::process::exit(ipc::run_mcp_stdio()),
+            _ => {}
+        }
+    }
     iced::application(SonoraApp::boot, SonoraApp::update, SonoraApp::view)
         .title(SonoraApp::title)
         .subscription(SonoraApp::subscription)
