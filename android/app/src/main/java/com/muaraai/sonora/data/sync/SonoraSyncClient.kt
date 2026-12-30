@@ -97,7 +97,7 @@ object SonoraSyncClient {
         val pin = params["pin"]?.trim().orEmpty()
         val keyHex = params["key"]?.trim().orEmpty()
         val hostId = params["id"]?.trim().orEmpty()
-        if (ip.isEmpty() || port !in 1..65535 || pin.length != 6 || keyHex.length != 64) {
+        if (ip.isEmpty() || port !in 1..65535 || !isValidPin(pin) || !isValidHexKey(keyHex)) {
             return null
         }
         if (!isPrivateLanIp(ip)) return null
@@ -122,30 +122,48 @@ object SonoraSyncClient {
         val pin = params["pin"]?.trim().orEmpty()
         val keyHex = params["key"]?.trim().orEmpty()
         val hostId = params["id"]?.trim().orEmpty()
-        if (ip.isEmpty() || port !in 1..65535 || pin.length != 6 || keyHex.length != 64) {
+        if (ip.isEmpty() || port !in 1..65535 || !isValidPin(pin) || !isValidHexKey(keyHex)) {
             return null
         }
         if (!isPrivateLanIp(ip)) return null
         return SyncPairUri(ip, port, pin, keyHex, hostId)
     }
 
+    private fun isValidPin(pin: String): Boolean =
+        pin.length == 6 && pin.all { it in '0'..'9' }
+
+    private fun isValidHexKey(keyHex: String): Boolean =
+        keyHex.length == 64 && keyHex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    /**
+     * Strictly accepts numeric RFC1918 IPv4 or link-local IPv6 literals only.
+     * Rejects hostnames to eliminate DNS rebinding / TOCTOU and main-thread DNS lookups.
+     */
     fun isPrivateLanIp(host: String): Boolean {
         val clean = host.trim()
-        val addr = try {
-            InetAddress.getByName(clean)
-        } catch (_: Exception) {
-            return false
-        }
-        return when (addr) {
-            is Inet4Address -> {
-                val b = addr.address
-                val o0 = b[0].toInt() and 0xFF
-                val o1 = b[1].toInt() and 0xFF
-                o0 == 10 || (o0 == 172 && o1 in 16..31) || (o0 == 192 && o1 == 168)
+        val ipv4Parts = clean.split('.')
+        if (ipv4Parts.size == 4) {
+            val octets = ipv4Parts.map { part ->
+                if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return false
+                val n = part.toIntOrNull() ?: return false
+                if (n !in 0..255) return false
+                n
             }
-            is Inet6Address -> addr.isLinkLocalAddress
-            else -> false
+            val o0 = octets[0]
+            val o1 = octets[1]
+            return o0 == 10 || (o0 == 172 && o1 in 16..31) || (o0 == 192 && o1 == 168)
         }
+        // Only accept explicit bracketed/unbracketed numeric fe80:: link-local literals.
+        val unbracketed = clean.removePrefix("[").removeSuffix("]")
+        if (unbracketed.contains(':')) {
+            val addr = try {
+                InetAddress.getByName(unbracketed)
+            } catch (_: Exception) {
+                return false
+            }
+            return addr is Inet6Address && addr.isLinkLocalAddress
+        }
+        return false
     }
 
     fun encryptFrame(key: ByteArray, plaintext: ByteArray): ByteArray {
