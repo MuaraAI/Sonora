@@ -570,6 +570,73 @@ object SonoraSyncClient {
         }
     }
 
+    suspend fun pollAndroidCommands(peer: PairedPeer): Result<List<Pair<String, Long?>>> = withContext(Dispatchers.IO) {
+        if (!isPrivateLanIp(peer.hostIp)) {
+            return@withContext Result.failure(IllegalArgumentException("Only private LAN IPs are allowed"))
+        }
+        val key = try {
+            hexDecode(peer.deviceToken)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val nonceBytes = ByteArray(12)
+        rng.nextBytes(nonceBytes)
+        val nonce = hexEncode(nonceBytes)
+        val tsMs = System.currentTimeMillis()
+        val macHex = computeAuthMacHex(peer.deviceToken, nonce, tsMs)
+
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(peer.hostIp, peer.hostPort), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = READ_TIMEOUT_MS
+                val out = DataOutputStream(socket.getOutputStream())
+                val inp = DataInputStream(socket.getInputStream())
+
+                val req = JSONObject()
+                    .put("type", "poll_android_cmds")
+                    .put("peer_id", peer.peerId)
+                    .put("ts_ms", tsMs)
+                    .put("nonce", nonce)
+                    .put("mac_hex", macHex)
+                val enc = encryptFrame(key, req.toString().toByteArray(Charsets.UTF_8))
+                out.writeInt(enc.size)
+                out.write(enc)
+                out.flush()
+
+                val respLen = inp.readInt()
+                if (respLen <= 0 || respLen > MAX_FRAME_BYTES) {
+                    return@withContext Result.failure(IllegalStateException("Invalid sync frame size"))
+                }
+                val respEnc = ByteArray(respLen)
+                inp.readFully(respEnc)
+                val respPlain = decryptFrame(key, respEnc).toString(Charsets.UTF_8)
+                val json = JSONObject(respPlain)
+                when (json.optString("type")) {
+                    "android_cmd_batch" -> {
+                        val arr = json.optJSONArray("cmds")
+                        val cmds = mutableListOf<Pair<String, Long?>>()
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val obj = arr.optJSONObject(i) ?: continue
+                                val c = obj.optString("cmd", "").trim()
+                                if (c.isEmpty()) continue
+                                val pos = if (obj.isNull("position_ms")) null else obj.optLong("position_ms")
+                                cmds.add(c to pos)
+                            }
+                        }
+                        Result.success(cmds)
+                    }
+                    "auth_err" -> Result.failure(
+                        IllegalStateException(json.optString("reason", "Authentication rejected"))
+                    )
+                    else -> Result.failure(IllegalStateException("Unexpected sync response"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     internal fun parseDiscoveryReply(rawJson: String, senderIp: String): Pair<String, Int>? {
         if (!isPrivateLanIp(senderIp)) return null
         val root = runCatching { Json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
