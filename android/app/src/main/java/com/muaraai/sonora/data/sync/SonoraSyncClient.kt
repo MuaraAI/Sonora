@@ -73,6 +73,72 @@ data class SyncPersistSummary(
     val linkedTrackCount: Int
 )
 
+/**
+ * Encrypts the paired device token at rest using Android Keystore (AES-256-GCM).
+ * Transparently reads legacy plaintext tokens so existing pairings keep working.
+ */
+object SyncTokenCipher {
+    private const val KEYSTORE = "AndroidKeyStore"
+    private const val ALIAS = "sonora_sync_token_v1"
+    private const val PREFIX = "enc1:"
+    private const val GCM_TAG_BITS = 128
+
+    private fun getOrCreateKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        val existing = ks.getKey(ALIAS, null) as? javax.crypto.SecretKey
+        if (existing != null) return existing
+        val gen = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            KEYSTORE
+        )
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    fun encrypt(plaintext: String): String {
+        return runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(1 + iv.size + ct.size)
+            combined[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, combined, 1, iv.size)
+            System.arraycopy(ct, 0, combined, 1 + iv.size, ct.size)
+            PREFIX + android.util.Base64.encodeToString(combined, android.util.Base64.NO_WRAP)
+        }.getOrElse { plaintext }
+    }
+
+    fun decrypt(stored: String): String? {
+        if (!stored.startsWith(PREFIX)) return stored
+        return runCatching {
+            val raw = android.util.Base64.decode(stored.removePrefix(PREFIX), android.util.Base64.NO_WRAP)
+            if (raw.isEmpty()) return null
+            val ivLen = raw[0].toInt() and 0xFF
+            if (ivLen <= 0 || raw.size <= 1 + ivLen) return null
+            val iv = raw.copyOfRange(1, 1 + ivLen)
+            val ct = raw.copyOfRange(1 + ivLen, raw.size)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                getOrCreateKey(),
+                javax.crypto.spec.GCMParameterSpec(GCM_TAG_BITS, iv)
+            )
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrNull()
+    }
+}
+
 suspend fun persistSyncSnapshot(
     db: com.muaraai.sonora.data.db.SonoraDatabase,
     snapshot: SyncSnapshot,

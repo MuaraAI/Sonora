@@ -890,7 +890,8 @@ private fun SonoraRoot(
                     var pairedPeer by remember {
                         mutableStateOf(
                             syncPrefs.getString("peer_id", null)?.let { pid ->
-                                val tok = syncPrefs.getString("device_token", null) ?: return@let null
+                                val rawTok = syncPrefs.getString("device_token", null) ?: return@let null
+                                val tok = com.muaraai.sonora.data.sync.SyncTokenCipher.decrypt(rawTok) ?: return@let null
                                 val ip = syncPrefs.getString("host_ip", null) ?: return@let null
                                 val port = syncPrefs.getInt("host_port", 0)
                                 if (port <= 0) return@let null
@@ -1059,7 +1060,7 @@ private fun SonoraRoot(
                                     ).onSuccess { peer ->
                                         syncPrefs.edit()
                                             .putString("peer_id", peer.peerId)
-                                            .putString("device_token", peer.deviceToken)
+                                            .putString("device_token", com.muaraai.sonora.data.sync.SyncTokenCipher.encrypt(peer.deviceToken))
                                             .putString("host_name", peer.hostName)
                                             .putString("host_snr_id", peer.hostSnrId)
                                             .putString("host_ip", peer.hostIp)
@@ -1095,7 +1096,7 @@ private fun SonoraRoot(
                                             ).onSuccess { peer ->
                                                 syncPrefs.edit()
                                                     .putString("peer_id", peer.peerId)
-                                                    .putString("device_token", peer.deviceToken)
+                                                    .putString("device_token", com.muaraai.sonora.data.sync.SyncTokenCipher.encrypt(peer.deviceToken))
                                                     .putString("host_name", peer.hostName)
                                                     .putString("host_snr_id", peer.hostSnrId)
                                                     .putString("host_ip", peer.hostIp)
