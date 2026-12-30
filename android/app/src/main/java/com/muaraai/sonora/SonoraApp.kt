@@ -97,7 +97,7 @@ class SonoraApp : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.12)
+                    .maxSizePercent(context, 0.08)
                     .build()
             }
             .diskCache {

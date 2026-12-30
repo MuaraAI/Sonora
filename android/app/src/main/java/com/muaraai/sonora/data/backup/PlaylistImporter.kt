@@ -55,6 +55,7 @@ object PlaylistImporter {
     private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
     private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
     private const val MAX_PLAYLIST_TRACKS = 500
+    private const val MAX_CSV_ROWS = MAX_PLAYLIST_TRACKS + 1
     private const val YTM_CLIENT_VERSION = "1.20250101.01.00"
     private const val WEB_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -414,7 +415,10 @@ object PlaylistImporter {
                         if (c == '\r' && i + 1 < content.length && content[i + 1] == '\n') i++
                         row.add(field.toString())
                         field.setLength(0)
-                        if (row.any { it.isNotBlank() }) rows.add(row.toList())
+                        if (row.any { it.isNotBlank() }) {
+                            rows.add(row.toList())
+                            if (rows.size >= MAX_CSV_ROWS) return rows
+                        }
                         row.clear()
                     }
                     else -> field.append(c)

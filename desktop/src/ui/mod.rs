@@ -2165,7 +2165,7 @@ fn render_now_playing<'a>(
                 .size(if is_active { 19 } else { 15 })
                 .color(if is_active { p.accent } else { p.muted });
             let content_el: Element<'a, Message> = if app.romanize_lyrics {
-                if let Some(rom) = crate::domain::romanize::romanize_line(&line.text) {
+                if let Some(rom) = app.lyrics_romanized.get(idx).and_then(|r| r.as_deref()) {
                     column![
                         main_txt,
                         text(rom)
@@ -2199,12 +2199,8 @@ fn render_now_playing<'a>(
         }
     }
 
-    let can_romanize = app
-        .lyrics_lines
-        .iter()
-        .any(|l| crate::domain::romanize::has_romanizable_script(&l.text));
     let mut header_actions = row![].spacing(8).align_y(Vertical::Center);
-    if can_romanize {
+    if app.lyrics_has_romanizable {
         header_actions = header_actions.push(chip_btn(
             "Rom",
             app.romanize_lyrics,
@@ -3505,11 +3501,7 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
     } else if app.lyrics_lines.is_empty() {
         content = content.push(empty_state(icons::LYRICS_SVG, s.no_lyrics, p));
     } else {
-        let can_romanize = app
-            .lyrics_lines
-            .iter()
-            .any(|l| crate::domain::romanize::has_romanizable_script(&l.text));
-        if can_romanize {
+        if app.lyrics_has_romanizable {
             content = content.push(chip_btn(
                 "Rom",
                 app.romanize_lyrics,
@@ -3525,7 +3517,7 @@ fn render_right_panel<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Elemen
                 .size(if is_active { 16 } else { 13 })
                 .color(if is_active { p.accent } else { p.muted });
             let line_el: Element<'a, Message> = if app.romanize_lyrics {
-                if let Some(rom) = crate::domain::romanize::romanize_line(&line.text) {
+                if let Some(rom) = app.lyrics_romanized.get(idx).and_then(|r| r.as_deref()) {
                     column![
                         main_txt,
                         text(rom)
