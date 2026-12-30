@@ -186,6 +186,9 @@ fn render_active_modal<'a>(
     if app.show_update_modal {
         return Some(render_update_modal(app, p, s));
     }
+    if app.show_import_modal {
+        return Some(render_import_modal(app, p, s));
+    }
     if let Some(track) = app.menu_track.clone() {
         return Some(render_track_menu_modal(app, track, p, s));
     }
@@ -1730,6 +1733,7 @@ fn render_playlists<'a>(
         )
         .id(iced::widget::Id::new("sonora-playlist-name-input")),
         accent_btn(s.create, p, Message::CreatePlaylist),
+        ghost_btn(s.import_playlist, p, Message::OpenImportModal),
     ]
     .spacing(10);
     col = col.push(create_row);
@@ -4159,6 +4163,72 @@ fn render_update_modal<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Eleme
     container(col)
         .width(440)
         .max_height(460.0)
+        .padding(22)
+        .style(move |_| modal_style(p))
+        .into()
+}
+
+fn render_import_modal<'a>(app: &'a SonoraApp, p: Palette, s: &Strings) -> Element<'a, Message> {
+    let url_row = row![
+        styled_input(
+            s.import_url_placeholder,
+            &app.import_url_input,
+            p,
+            Message::ImportUrlInput,
+            Message::ImportFromUrl,
+        ),
+        accent_btn(
+            if app.is_importing {
+                s.importing
+            } else {
+                s.import_playlist
+            },
+            p,
+            Message::ImportFromUrl,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    let col = column![
+        row![
+            text(s.import_playlist)
+                .font(DISPLAY_FONT)
+                .size(18)
+                .color(p.text),
+            space().width(Length::Fill),
+            icon_btn_tip(
+                icons::CLOSE_SVG,
+                14.0,
+                p.muted,
+                p,
+                s.close,
+                Message::CloseImportModal,
+            ),
+        ]
+        .align_y(Vertical::Center),
+        text(s.import_hint)
+            .font(BODY_FONT)
+            .size(12)
+            .color(p.muted),
+        url_row,
+        row![
+            action_btn_enabled(
+                s.import_file_btn,
+                !app.is_importing,
+                p,
+                Message::PickImportFile,
+            ),
+        ],
+        row![
+            space().width(Length::Fill),
+            ghost_btn(s.close, p, Message::CloseImportModal),
+        ],
+    ]
+    .spacing(12);
+    container(col)
+        .width(460)
+        .max_height(380.0)
         .padding(22)
         .style(move |_| modal_style(p))
         .into()

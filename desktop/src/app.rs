@@ -223,6 +223,13 @@ pub enum Message {
     PlaylistNameInput(String),
     PlaylistRenameInput(String),
     OpenNewPlaylist,
+    OpenImportModal,
+    CloseImportModal,
+    ImportUrlInput(String),
+    ImportFromUrl,
+    PickImportFile,
+    ImportFilePicked(Option<String>),
+    ImportFinished(Result<crate::importer::ImportSummary, String>),
     CreatePlaylist,
     RenameActivePlaylist,
     OpenPlaylist(Option<i64>),
@@ -395,6 +402,9 @@ pub struct SonoraApp {
     pub latest_release_notes: Option<String>,
     pub show_update_modal: bool,
     pub show_whats_new: bool,
+    pub show_import_modal: bool,
+    pub import_url_input: String,
+    pub is_importing: bool,
     pub search_query: String,
     pub search_seq: u64,
     pub search_suggest_seq: u64,
@@ -586,6 +596,9 @@ impl SonoraApp {
             latest_release_notes: None,
             show_update_modal: false,
             show_whats_new,
+            show_import_modal: false,
+            import_url_input: String::new(),
+            is_importing: false,
             search_query: String::new(),
             search_seq: 0,
             search_suggest_seq: 0,
@@ -925,6 +938,7 @@ impl SonoraApp {
                     }
                 }
                 self.show_update_modal = false;
+                self.show_import_modal = false;
                 Task::none()
             }
             Message::Noop => Task::none(),
@@ -1829,6 +1843,149 @@ impl SonoraApp {
                     "sonora-playlist-name-input",
                 ))
             }
+            Message::OpenImportModal => {
+                self.close_all_modals();
+                self.show_import_modal = true;
+                Task::none()
+            }
+            Message::CloseImportModal => {
+                self.show_import_modal = false;
+                Task::none()
+            }
+            Message::ImportUrlInput(v) => {
+                self.import_url_input = v;
+                Task::none()
+            }
+            Message::ImportFromUrl => {
+                if self.is_importing {
+                    return Task::none();
+                }
+                if self.offline_mode {
+                    self.status_message =
+                        Some("Disable Offline mode to import a YouTube playlist".to_string());
+                    return Task::none();
+                }
+                let Some(pid) = crate::importer::extract_playlist_id(&self.import_url_input) else {
+                    self.status_message =
+                        Some("Paste a valid YouTube / YouTube Music playlist URL".to_string());
+                    return Task::none();
+                };
+                self.is_importing = true;
+                self.status_message = Some("Fetching playlist from YouTube Music...".to_string());
+                let client = self.http.clone();
+                let db = self.db.clone();
+                Task::perform(
+                    async move {
+                        let pl = crate::importer::fetch_youtube_playlist(&client, &pid).await?;
+                        let summary = tokio::task::spawn_blocking(move || {
+                            let guard = db.lock().map_err(|_| "Database busy".to_string())?;
+                            Ok::<_, String>(crate::importer::apply_import_to_db(&guard, &[pl]))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+                        Ok(summary)
+                    },
+                    Message::ImportFinished,
+                )
+            }
+            Message::PickImportFile => {
+                if self.is_importing {
+                    return Task::none();
+                }
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(scanner::pick_import_file_native)
+                            .await
+                            .ok()
+                            .flatten()
+                    },
+                    Message::ImportFilePicked,
+                )
+            }
+            Message::ImportFilePicked(None) => Task::none(),
+            Message::ImportFilePicked(Some(path_str)) => {
+                self.is_importing = true;
+                self.status_message = Some("Importing playlist file...".to_string());
+                let client = self.http.clone();
+                let db = self.db.clone();
+                let offline = self.offline_mode;
+                Task::perform(
+                    async move {
+                        let path = PathBuf::from(&path_str);
+                        let mut playlists = tokio::task::spawn_blocking(move || {
+                            crate::importer::parse_import_file(&path)
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+
+                        // Resolve CSV/M3U rows without video IDs via YouTube Music search (capped at 60 per import).
+                        if !offline {
+                            let mut searched = 0usize;
+                            for pl in &mut playlists {
+                                for item in &mut pl.items {
+                                    if searched >= 60 {
+                                        break;
+                                    }
+                                    if let crate::importer::ImportItem::NeedsSearch {
+                                        title,
+                                        artist,
+                                        ..
+                                    } = item
+                                    {
+                                        let q = if artist == "Unknown Artist" {
+                                            title.clone()
+                                        } else {
+                                            format!("{artist} {title}")
+                                        };
+                                        searched += 1;
+                                        if let Ok(hits) = youtube::search(&client, &q, 1).await {
+                                            if let Some(first) = hits.into_iter().next() {
+                                                *item = crate::importer::ImportItem::Resolved(first);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        let summary = tokio::task::spawn_blocking(move || {
+                            let guard = db.lock().map_err(|_| "Database busy".to_string())?;
+                            Ok::<_, String>(crate::importer::apply_import_to_db(
+                                &guard,
+                                &playlists,
+                            ))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+                        Ok(summary)
+                    },
+                    Message::ImportFinished,
+                )
+            }
+            Message::ImportFinished(res) => {
+                self.is_importing = false;
+                match res {
+                    Ok(summary) => {
+                        self.import_url_input.clear();
+                        self.show_import_modal = false;
+                        self.refresh_playlists();
+                        self.refresh_library();
+                        let skip_note = if summary.unresolved_skipped > 0 {
+                            format!(" ({} skipped)", summary.unresolved_skipped)
+                        } else {
+                            String::new()
+                        };
+                        self.status_message = Some(format!(
+                            "Imported {} tracks into {} playlists{}",
+                            summary.tracks_added, summary.playlists_created, skip_note
+                        ));
+                    }
+                    Err(e) => {
+                        self.status_message = Some(format!("Import failed: {e}"));
+                    }
+                }
+                Task::none()
+            }
             Message::CreatePlaylist => {
                 let name = self.playlist_name_input.trim().to_string();
                 if name.is_empty() {
@@ -2554,6 +2711,7 @@ impl SonoraApp {
                     open_safe_https_url(&url);
                 }
                 self.show_update_modal = false;
+                self.show_import_modal = false;
                 Task::none()
             }
             Message::RequestClearAction(kind) => {
@@ -2620,6 +2778,7 @@ impl SonoraApp {
             Message::DismissUpdateModal => {
                 self.dismissed_update_tag = self.update_tag.clone();
                 self.show_update_modal = false;
+                self.show_import_modal = false;
                 Task::none()
             }
             Message::DismissWhatsNew => {

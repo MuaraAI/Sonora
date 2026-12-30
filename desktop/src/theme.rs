@@ -262,6 +262,11 @@ pub struct Strings {
     pub update_fallback_notes: &'static str,
     pub later: &'static str,
     pub download_update: &'static str,
+    pub import_playlist: &'static str,
+    pub import_url_placeholder: &'static str,
+    pub import_file_btn: &'static str,
+    pub import_hint: &'static str,
+    pub importing: &'static str,
 }
 
 impl Strings {
@@ -392,6 +397,11 @@ impl Strings {
                 update_fallback_notes: "A newer version of Sonora is available on GitHub Releases.",
                 later: "Later",
                 download_update: "Download",
+                import_playlist: "Import",
+                import_url_placeholder: "Paste YouTube / YT Music playlist URL...",
+                import_file_btn: "Choose file (.backup / .zip / .db / .csv / .m3u)",
+                import_hint: "Supports public YouTube Music playlists, Metrolist/InnerTune backups, Spotify CSV exports, and M3U playlists — no login required.",
+                importing: "Importing...",
             },
             Language::Id => Self {
                 home: "Beranda",
@@ -518,6 +528,11 @@ impl Strings {
                 update_fallback_notes: "Versi terbaru Sonora sudah tersedia di GitHub Releases.",
                 later: "Nanti",
                 download_update: "Unduh",
+                import_playlist: "Impor",
+                import_url_placeholder: "Tempel URL playlist YouTube / YT Music...",
+                import_file_btn: "Pilih file (.backup / .zip / .db / .csv / .m3u)",
+                import_hint: "Mendukung playlist publik YouTube Music, backup Metrolist/InnerTune, ekspor CSV Spotify, dan playlist M3U — tanpa perlu login.",
+                importing: "Mengimpor...",
             },
         }
     }
