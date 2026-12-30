@@ -33,6 +33,18 @@ Versi saat ini adalah `0.0.24` dengan lisensi Apache-2.0. **Desktop (`desktop/`)
   <img src="assets/screenshots/09_share_card.webp" alt="Preview Share Card" width="160" />
 </p>
 
+## Kenapa Sonora?
+
+| Aspek | Sonora (`v0.0.24`) | Player Electron / WebView Umumnya | App Streaming Closed-Source Umumnya |
+|---|---|---|---|
+| **Stack & ukuran** | Native Rust + `iced 0.14` (`31.13 MiB`) / Kotlin + Media3 (`4.10 MB` APK); tanpa FFmpeg/Python | Bundling Chromium + Node.js runtime | Bundle tertutup / hybrid proprietary |
+| **Login & privasi** | Tanpa login, tanpa cloud, tanpa SDK telemetry; open-source Apache-2.0 | Bervariasi; permukaan serangan WebView lebih besar | Wajib akun & telemetry tertutup |
+| **LAN Sync & AI/CLI** | Sync LAN RFC1918 terenkripsi (`AES-256-GCM`) + CLI & MCP `0600` (default `Off`) | Biasanya lewat cloud / plugin pihak ketiga | Berbasis cloud & API tertutup |
+| **Disiplin performa** | Gate ukuran keras di CI (`<= 5 MB` APK, `<= 35 MiB` binary) + `./scripts/bench.sh` | Jarang ada gate ukuran di CI publik | Tidak ada benchmark publik yang bisa diulang |
+| **Tradeoff (jujur)** | Rilis awal; bergantung pada endpoint publik YouTube (dimitigasi fallback chain) | Ekosistem plugin browser yang matang | SLA katalog berlisensi resmi |
+
+Lihat matriks lengkap di [docs/features_ID.md](docs/features_ID.md), [docs/security_ID.md](docs/security_ID.md), dan [docs/performance-budget.md](docs/performance-budget.md).
+
 ## Benchmark
 
 ### Desktop (Linux x86_64 rilis resmi `v0.0.24`, Wayland / Hyprland)

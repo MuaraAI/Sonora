@@ -33,6 +33,18 @@ The current version is `0.0.24` (Apache-2.0). **Desktop (`desktop/`)** is writte
   <img src="assets/screenshots/09_share_card.webp" alt="Wrapped Share Card preview" width="160" />
 </p>
 
+## Why Sonora?
+
+| Dimension | Sonora (`v0.0.24`) | Typical Electron / WebView Players | Typical Closed-Source Streaming Apps |
+|---|---|---|---|
+| **Stack & footprint** | Native Rust + `iced 0.14` (`31.13 MiB`) / Kotlin + Media3 (`4.10 MB` APK); zero FFmpeg/Python | Bundles Chromium + Node.js runtime | Proprietary hybrid/native bundles |
+| **Login & privacy** | Zero login, zero cloud, zero telemetry SDKs; Apache-2.0 open source | Varies; larger WebView/Node surface | Account-gated clouds & opaque telemetry |
+| **LAN Sync & AI Control** | Encrypted RFC1918 LAN sync (`AES-256-GCM`) + opt-in `0600` CLI & MCP (`Off` by default) | Usually cloud-based or third-party plugins | Cloud-only; closed APIs |
+| **Budget accountability** | Public CI hard gates (`<= 5 MB` APK, `<= 35 MiB` binary) + `./scripts/bench.sh` | Rarely hard-gated in public CI | No public reproducible benchmarks |
+| **Tradeoffs (honest)** | Early release; relies on public YouTube endpoints (mitigated w/ fallback chain) | Mature browser-grade plugin ecosystems | Official licensed catalog SLAs |
+
+See full matrices in [docs/features.md](docs/features.md), [docs/security.md](docs/security.md), and [docs/performance-budget.md](docs/performance-budget.md).
+
 ## Benchmarks
 
 ### Desktop (Linux x86_64 official `v0.0.24` release, Wayland / Hyprland)
