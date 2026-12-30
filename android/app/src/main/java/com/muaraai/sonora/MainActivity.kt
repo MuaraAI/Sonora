@@ -855,6 +855,31 @@ private fun SonoraRoot(
                 }
                 SubScreen.SETTINGS -> {
                     val mb = downloadedBytes / (1024.0 * 1024.0)
+                    val syncPrefs = remember {
+                        context.getSharedPreferences("sonora_sync_prefs", android.content.Context.MODE_PRIVATE)
+                    }
+                    var pairedPeer by remember {
+                        mutableStateOf(
+                            syncPrefs.getString("peer_id", null)?.let { pid ->
+                                val tok = syncPrefs.getString("device_token", null) ?: return@let null
+                                val ip = syncPrefs.getString("host_ip", null) ?: return@let null
+                                val port = syncPrefs.getInt("host_port", 0)
+                                if (port <= 0) return@let null
+                                com.muaraai.sonora.data.sync.PairedPeer(
+                                    peerId = pid,
+                                    deviceToken = tok,
+                                    hostName = syncPrefs.getString("host_name", "Sonora Desktop").orEmpty(),
+                                    hostSnrId = syncPrefs.getString("host_snr_id", "").orEmpty(),
+                                    hostIp = ip,
+                                    hostPort = port
+                                )
+                            }
+                        )
+                    }
+                    var remoteState by remember {
+                        mutableStateOf<com.muaraai.sonora.data.sync.RemotePlayerState?>(null)
+                    }
+                    var syncStatus by remember { mutableStateOf<String?>(null) }
                     SettingsScreen(
                         displayName = prefs.displayName,
                         profileAvatarUri = prefs.profileAvatarUri,
@@ -987,6 +1012,56 @@ private fun SonoraRoot(
                         },
                         onToggleWifiOnlyDownloads = { enabled ->
                             scope.launch { container.userPreferences.setWifiOnlyDownloads(enabled) }
+                        },
+                        pairedPeer = pairedPeer,
+                        remoteState = remoteState,
+                        syncStatus = syncStatus,
+                        onPairDesktop = { rawUri ->
+                            val parsed = com.muaraai.sonora.data.sync.SonoraSyncClient.parsePairUri(rawUri)
+                            if (parsed == null) {
+                                syncStatus = "Invalid or non-LAN pairing URI"
+                            } else {
+                                syncStatus = "Pairing..."
+                                scope.launch {
+                                    com.muaraai.sonora.data.sync.SonoraSyncClient.pair(
+                                        uri = parsed,
+                                        deviceName = android.os.Build.MODEL ?: "Android",
+                                        snrId = prefs.userHashId
+                                    ).onSuccess { peer ->
+                                        syncPrefs.edit()
+                                            .putString("peer_id", peer.peerId)
+                                            .putString("device_token", peer.deviceToken)
+                                            .putString("host_name", peer.hostName)
+                                            .putString("host_snr_id", peer.hostSnrId)
+                                            .putString("host_ip", peer.hostIp)
+                                            .putInt("host_port", peer.hostPort)
+                                            .apply()
+                                        pairedPeer = peer
+                                        syncStatus = "Paired with ${peer.hostName}"
+                                    }.onFailure { err ->
+                                        syncStatus = err.message ?: "Pairing failed"
+                                    }
+                                }
+                            }
+                        },
+                        onSendRemoteCmd = { cmd ->
+                            val peer = pairedPeer ?: return@SettingsScreen
+                            scope.launch {
+                                com.muaraai.sonora.data.sync.SonoraSyncClient.sendRemoteCommand(peer, cmd)
+                                    .onSuccess { st ->
+                                        remoteState = st
+                                        syncStatus = null
+                                    }
+                                    .onFailure { err ->
+                                        syncStatus = err.message ?: "Desktop unreachable"
+                                    }
+                            }
+                        },
+                        onRevokeDesktop = {
+                            syncPrefs.edit().clear().apply()
+                            pairedPeer = null
+                            remoteState = null
+                            syncStatus = "Desktop revoked"
                         },
                         onOpenEqualizer = { showEqualizer = true },
                         onBack = navigateBack

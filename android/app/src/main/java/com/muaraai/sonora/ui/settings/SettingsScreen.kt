@@ -32,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -51,6 +52,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.muaraai.sonora.data.backup.BackupCrypto
+import com.muaraai.sonora.data.sync.PairedPeer
+import com.muaraai.sonora.data.sync.RemotePlayerState
+import com.muaraai.sonora.data.sync.SonoraSyncClient
+import kotlinx.coroutines.launch
 import com.muaraai.sonora.data.prefs.AudioQuality
 import com.muaraai.sonora.data.prefs.ThemeMode
 import com.muaraai.sonora.ui.components.SonoraDialog
@@ -123,6 +128,12 @@ fun SettingsScreen(
     onToggleOfflineMode: (Boolean) -> Unit = {},
     onToggleWifiOnlyDownloads: (Boolean) -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
+    pairedPeer: PairedPeer? = null,
+    remoteState: RemotePlayerState? = null,
+    syncStatus: String? = null,
+    onPairDesktop: (String) -> Unit = {},
+    onSendRemoteCmd: (String) -> Unit = {},
+    onRevokeDesktop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = SonoraTheme.colors
@@ -142,6 +153,7 @@ fun SettingsScreen(
     var nameDraft by remember(displayName) { mutableStateOf(displayName) }
     var backupPassphraseMode by remember { mutableStateOf<String?>(null) }
     var passphraseDraft by remember { mutableStateOf("") }
+    var pairUriDraft by remember { mutableStateOf("") }
 
     val selectedTzLabel = remember(timezoneId) {
         COMMON_TIMEZONES.firstOrNull { it.id == timezoneId }?.label ?: timezoneId
@@ -456,6 +468,78 @@ fun SettingsScreen(
                             folderUri = folderUri,
                             tintAccent = false,
                             onRemove = { onRemoveExcludedFolder(folderUri) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingsCard(title = "LAN Sync (Wi-Fi)") {
+                    if (pairedPeer == null) {
+                        Text(
+                            text = "Paste pairing link from Sonora Desktop Settings (AES-256-GCM · No cloud).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
+                        OutlinedTextField(
+                            value = pairUriDraft,
+                            onValueChange = { pairUriDraft = it },
+                            placeholder = { Text("sonora://pair?v=1&...", color = palette.muted) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SonoraSecondaryButton(
+                            label = "Pair Desktop",
+                            onClick = {
+                                if (pairUriDraft.isNotBlank()) {
+                                    onPairDesktop(pairUriDraft.trim())
+                                    pairUriDraft = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        AboutInfoRow(
+                            label = pairedPeer.hostName,
+                            value = "${pairedPeer.hostIp}:${pairedPeer.hostPort}"
+                        )
+                        if (remoteState != null && remoteState.title.isNotBlank()) {
+                            Text(
+                                text = "${remoteState.title} · ${remoteState.artist}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.accent,
+                                maxLines = 1
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SonoraSecondaryButton(
+                                label = "Prev",
+                                onClick = { onSendRemoteCmd("prev") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SonoraSecondaryButton(
+                                label = if (remoteState?.isPlaying == true) "Pause" else "Play",
+                                onClick = { onSendRemoteCmd("toggle") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SonoraSecondaryButton(
+                                label = "Next",
+                                onClick = { onSendRemoteCmd("next") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        TextButton(onClick = onRevokeDesktop) {
+                            Text("Revoke", color = palette.warn)
+                        }
+                    }
+                    if (!syncStatus.isNullOrBlank()) {
+                        Text(
+                            text = syncStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
                         )
                     }
                 }

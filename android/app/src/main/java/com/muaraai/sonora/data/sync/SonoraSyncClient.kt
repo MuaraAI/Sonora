@@ -34,6 +34,14 @@ data class PairedPeer(
     val hostPort: Int
 )
 
+data class RemotePlayerState(
+    val title: String,
+    val artist: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val isPlaying: Boolean
+)
+
 /**
  * Lightweight zero-dependency LAN Wi-Fi pairing client matching Sonora Desktop's
  * `desktop/src/sync.rs` wire format:
@@ -198,6 +206,76 @@ object SonoraSyncClient {
                     )
                     "pair_err" -> Result.failure(
                         IllegalStateException(json.optString("reason", "Pairing rejected"))
+                    )
+                    else -> Result.failure(IllegalStateException("Unexpected sync response"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendRemoteCommand(
+        peer: PairedPeer,
+        cmd: String,
+        positionMs: Long? = null
+    ): Result<RemotePlayerState> = withContext(Dispatchers.IO) {
+        if (!isPrivateLanIp(peer.hostIp)) {
+            return@withContext Result.failure(IllegalArgumentException("Only private LAN IPs are allowed"))
+        }
+        val key = try {
+            hexDecode(peer.deviceToken)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val nonceBytes = ByteArray(12)
+        rng.nextBytes(nonceBytes)
+        val nonce = hexEncode(nonceBytes)
+        val tsMs = System.currentTimeMillis()
+        val macHex = computeAuthMacHex(peer.deviceToken, nonce, tsMs)
+
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(peer.hostIp, peer.hostPort), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = READ_TIMEOUT_MS
+                val out = DataOutputStream(socket.getOutputStream())
+                val inp = DataInputStream(socket.getInputStream())
+
+                val req = JSONObject()
+                    .put("type", "player_cmd")
+                    .put("peer_id", peer.peerId)
+                    .put("cmd", cmd)
+                    .put("ts_ms", tsMs)
+                    .put("nonce", nonce)
+                    .put("mac_hex", macHex)
+                if (positionMs != null) {
+                    req.put("position_ms", positionMs)
+                }
+                val enc = encryptFrame(key, req.toString().toByteArray(Charsets.UTF_8))
+                out.writeInt(enc.size)
+                out.write(enc)
+                out.flush()
+
+                val respLen = inp.readInt()
+                if (respLen <= 0 || respLen > MAX_FRAME_BYTES) {
+                    return@withContext Result.failure(IllegalStateException("Invalid sync frame size"))
+                }
+                val respEnc = ByteArray(respLen)
+                inp.readFully(respEnc)
+                val respPlain = decryptFrame(key, respEnc).toString(Charsets.UTF_8)
+                val json = JSONObject(respPlain)
+                when (json.optString("type")) {
+                    "player_state" -> Result.success(
+                        RemotePlayerState(
+                            title = json.optString("title", ""),
+                            artist = json.optString("artist", ""),
+                            positionMs = json.optLong("position_ms", 0L),
+                            durationMs = json.optLong("duration_ms", 0L),
+                            isPlaying = json.optBoolean("is_playing", false)
+                        )
+                    )
+                    "auth_err" -> Result.failure(
+                        IllegalStateException(json.optString("reason", "Authentication rejected"))
                     )
                     else -> Result.failure(IllegalStateException("Unexpected sync response"))
                 }
