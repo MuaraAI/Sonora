@@ -17,9 +17,69 @@
   <meta name="twitter:title" content="Sonora | Lightweight Native Android &amp; Desktop Music Player" />
   <meta name="twitter:description" content="Zero-login, open-source music player for Android, Windows, Linux &amp; macOS. 4.1 MB APK, 31 MiB Rust desktop, offline downloads without FFmpeg, AES-256-GCM LAN sync, CLI &amp; MCP." />
   <meta name="twitter:image" content="https://sonora.muaraai.com/assets/og-image.png?v=3" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="author" content="MuaraAI" />
+  <link rel="canonical" href="https://sonora.muaraai.com/" />
   <meta name="theme-color" content="#0F1115" />
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Sonora",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Android, Windows, Linux, macOS",
+        "softwareVersion": "0.0.24",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "url": "https://sonora.muaraai.com/",
+        "downloadUrl": "https://github.com/MuaraAI/Sonora/releases/latest",
+        "author": {
+          "@type": "Organization",
+          "name": "MuaraAI",
+          "url": "https://github.com/MuaraAI"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Open-source, zero-login native music player for Android and Desktop (Windows, Linux, macOS). 4.1 MB APK, 31 MiB Rust binary, offline downloads without FFmpeg, encrypted LAN sync, KR/JP lyrics romanization, CLI and MCP server."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does Sonora require an account, login, or FFmpeg?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Sonora requires zero login, zero cloud accounts, and zero telemetry. It saves native .m4a and .opus audio streams offline without bundling FFmpeg, Python, or Electron."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How lightweight is Sonora v0.0.24?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "On Android (arm64-v8a, RMX2195), the APK is 4.10 MB with 89.1 MiB TOTAL PSS and 921 ms steady-state cold start. On Linux Desktop (x86_64), the single Rust binary is 31.13 MiB with 96.8 MiB PSS, 420 ms cold start, and 0.33% idle CPU."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Sonora support LAN sync and AI agent control?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. sonora-sync pairs Android and Desktop over RFC1918 LAN using AES-256-GCM, HMAC-SHA256, QR codes, and UDP auto-discovery without a cloud. Desktop also includes an opt-in 0600 local Unix socket with sonora ctl CLI and a lazy sonora mcp stdio server (13 tools) plus --target android forwarding."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#top">Skip to content</a>
