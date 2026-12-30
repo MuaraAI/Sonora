@@ -35,6 +35,15 @@ pub struct PairingBundle {
     pub qr_uri: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PlayerSnapshot {
+    pub title: String,
+    pub artist: String,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub is_playing: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SyncMessage {
@@ -67,6 +76,21 @@ pub enum SyncMessage {
     AuthErr {
         reason: String,
     },
+    PlayerCmd {
+        peer_id: String,
+        cmd: String,
+        position_ms: Option<u64>,
+        ts_ms: i64,
+        nonce: String,
+        mac_hex: String,
+    },
+    PlayerState {
+        title: String,
+        artist: String,
+        position_ms: u64,
+        duration_ms: u64,
+        is_playing: bool,
+    },
     Ping {
         ts_ms: i64,
         seq: u64,
@@ -75,6 +99,28 @@ pub enum SyncMessage {
         ts_ms: i64,
         seq: u64,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteControlCmd {
+    Play,
+    Pause,
+    TogglePlay,
+    Next,
+    Prev,
+    Seek(u64),
+}
+
+pub fn parse_remote_cmd(cmd: &str, position_ms: Option<u64>) -> Option<RemoteControlCmd> {
+    match cmd.trim().to_ascii_lowercase().as_str() {
+        "play" => Some(RemoteControlCmd::Play),
+        "pause" => Some(RemoteControlCmd::Pause),
+        "toggle" | "toggle_play" => Some(RemoteControlCmd::TogglePlay),
+        "next" => Some(RemoteControlCmd::Next),
+        "prev" | "previous" => Some(RemoteControlCmd::Prev),
+        "seek" => Some(RemoteControlCmd::Seek(position_ms.unwrap_or(0))),
+        _ => None,
+    }
 }
 
 pub fn now_secs() -> i64 {
@@ -351,9 +397,64 @@ pub struct SyncServerState {
     pub db: Arc<Mutex<Database>>,
     pub host_name: String,
     pub host_snr_id: String,
+    pub snapshot: Mutex<PlayerSnapshot>,
+    pub cmd_queue: Mutex<Vec<RemoteControlCmd>>,
 }
 
 impl SyncServerState {
+    pub fn update_snapshot(&self, snap: PlayerSnapshot) {
+        if let Ok(mut guard) = self.snapshot.lock() {
+            *guard = snap;
+        }
+    }
+
+    pub fn current_snapshot(&self) -> PlayerSnapshot {
+        self.snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn drain_commands(&self) -> Vec<RemoteControlCmd> {
+        let mut q = self.cmd_queue.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *q)
+    }
+
+    pub fn handle_player_cmd(
+        &self,
+        peer_id: &str,
+        cmd: &str,
+        position_ms: Option<u64>,
+        ts_ms: i64,
+        nonce: &str,
+        mac_hex: &str,
+    ) -> Result<SyncMessage, String> {
+        let token_hex = self
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| db.list_sync_peers().ok())
+            .and_then(|peers| peers.into_iter().find(|p| p.peer_id == peer_id))
+            .map(|p| p.token_hex)
+            .ok_or_else(|| "Unknown or revoked peer".to_string())?;
+        if !verify_auth_mac(&token_hex, nonce, ts_ms, mac_hex) {
+            return Err("Invalid HMAC or expired timestamp".to_string());
+        }
+        if let Some(parsed) = parse_remote_cmd(cmd, position_ms) {
+            self.cmd_queue
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(parsed);
+        }
+        let s = self.current_snapshot();
+        Ok(SyncMessage::PlayerState {
+            title: s.title,
+            artist: s.artist,
+            position_ms: s.position_ms,
+            duration_ms: s.duration_ms,
+            is_playing: s.is_playing,
+        })
+    }
     pub fn regenerate_bundle(&self) -> PairingBundle {
         let mut b = self.bundle.lock().unwrap_or_else(|e| e.into_inner());
         let next = new_pairing_bundle(&b.ip, b.port, &self.host_snr_id);
@@ -466,6 +567,8 @@ impl RunningSyncServer {
             db,
             host_name,
             host_snr_id,
+            snapshot: Mutex::new(PlayerSnapshot::default()),
+            cmd_queue: Mutex::new(Vec::new()),
         });
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let srv_state = Arc::clone(&state);
@@ -513,31 +616,69 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SyncServerState>) -
         .await
         .map_err(|_| "timeout".to_string())??;
 
-    // First frame must be encrypted with the active QR pairing key.
-    let key_hex = state.current_bundle().key_hex;
-    let Some(key) = derive_key(&key_hex) else {
-        return Err("invalid pairing key".to_string());
-    };
-    let plain = decrypt_frame(&key, &raw)?;
-    let msg: SyncMessage = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+    // 1. Try active QR pairing key first (for pair_req / ping).
+    let pair_key_hex = state.current_bundle().key_hex;
+    if let Some(pair_key) = derive_key(&pair_key_hex) {
+        if let Ok(plain) = decrypt_frame(&pair_key, &raw) {
+            let msg: SyncMessage = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+            let reply = match msg {
+                SyncMessage::PairReq {
+                    pin,
+                    device_name,
+                    snr_id,
+                    platform,
+                    ts_ms,
+                } => state.handle_pair_req(&pin, &device_name, &snr_id, &platform, ts_ms),
+                SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
+                _ => SyncMessage::PairErr {
+                    reason: "Expected pair_req".to_string(),
+                },
+            };
+            let reply_bytes = serde_json::to_vec(&reply).map_err(|e| e.to_string())?;
+            let encrypted = encrypt_frame(&pair_key, &reply_bytes)?;
+            return write_len_prefixed(&mut stream, &encrypted).await;
+        }
+    }
 
-    let reply = match msg {
-        SyncMessage::PairReq {
-            pin,
-            device_name,
-            snr_id,
-            platform,
-            ts_ms,
-        } => state.handle_pair_req(&pin, &device_name, &snr_id, &platform, ts_ms),
-        SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
-        _ => SyncMessage::PairErr {
-            reason: "Expected pair_req".to_string(),
-        },
-    };
-    let reply_bytes = serde_json::to_vec(&reply).map_err(|e| e.to_string())?;
-    let encrypted = encrypt_frame(&key, &reply_bytes)?;
-    write_len_prefixed(&mut stream, &encrypted).await?;
-    Ok(())
+    // 2. Otherwise try trusted peer device_token keys (for remote control / state).
+    let peers = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| db.list_sync_peers().ok())
+        .unwrap_or_default();
+    for peer in peers {
+        let Some(key) = derive_key(&peer.token_hex) else {
+            continue;
+        };
+        let Ok(plain) = decrypt_frame(&key, &raw) else {
+            continue;
+        };
+        let msg: SyncMessage = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+        let reply = match msg {
+            SyncMessage::PlayerCmd {
+                peer_id,
+                cmd,
+                position_ms,
+                ts_ms,
+                nonce,
+                mac_hex,
+            } => match state.handle_player_cmd(&peer_id, &cmd, position_ms, ts_ms, &nonce, &mac_hex)
+            {
+                Ok(m) => m,
+                Err(reason) => SyncMessage::AuthErr { reason },
+            },
+            SyncMessage::Ping { ts_ms, seq } => SyncMessage::Pong { ts_ms, seq },
+            _ => SyncMessage::AuthErr {
+                reason: "Unsupported peer command".to_string(),
+            },
+        };
+        let reply_bytes = serde_json::to_vec(&reply).map_err(|e| e.to_string())?;
+        let encrypted = encrypt_frame(&key, &reply_bytes)?;
+        return write_len_prefixed(&mut stream, &encrypted).await;
+    }
+
+    Err("unauthenticated frame".to_string())
 }
 
 #[cfg(test)]
@@ -588,6 +729,8 @@ mod tests {
             db: Arc::clone(&db),
             host_name: "Test PC".to_string(),
             host_snr_id: "SNR-HOST01".to_string(),
+            snapshot: Mutex::new(PlayerSnapshot::default()),
+            cmd_queue: Mutex::new(Vec::new()),
         };
 
         let bad = state.handle_pair_req("000000", "Phone", "SNR-1", "android", now_ms());
@@ -603,6 +746,32 @@ mod tests {
         let peers = db.lock().unwrap().list_sync_peers().unwrap();
         assert_eq!(peers.len(), 1);
         assert_eq!(peers[0].device_name, "Realme");
+
+        // Remote command requires valid HMAC from a non-revoked peer.
+        let p = &peers[0];
+        let cmd_nonce = random_hex(12);
+        let cmd_ts = now_ms();
+        let cmd_mac = compute_auth_mac(&p.token_hex, &cmd_nonce, cmd_ts).unwrap();
+        let ok_cmd = state.handle_player_cmd(
+            &p.peer_id,
+            "toggle",
+            None,
+            cmd_ts,
+            &cmd_nonce,
+            &cmd_mac,
+        );
+        assert!(matches!(ok_cmd, Ok(SyncMessage::PlayerState { .. })));
+        assert_eq!(state.drain_commands(), vec![RemoteControlCmd::TogglePlay]);
+
+        let bad_cmd = state.handle_player_cmd(
+            &p.peer_id,
+            "pause",
+            None,
+            cmd_ts,
+            &cmd_nonce,
+            "00".repeat(32).as_str(),
+        );
+        assert!(bad_cmd.is_err());
     }
 
     #[test]
