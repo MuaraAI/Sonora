@@ -691,6 +691,8 @@ object PlaylistImporter {
     private fun isAllowedArtworkUrl(raw: String): Boolean {
         val uri = runCatching { URL(raw) }.getOrNull() ?: return false
         if (uri.protocol != "https") return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        if (uri.port != -1 && uri.port != 443) return false
         val host = uri.host.lowercase()
         return host == "i.ytimg.com" ||
             host == "lh3.googleusercontent.com" ||
