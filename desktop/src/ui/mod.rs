@@ -3768,7 +3768,7 @@ fn render_track_row<'a>(
             .align_y(Vertical::Center),
         );
 
-    button(inner)
+    let row_btn = button(inner)
         .width(Length::Fill)
         .padding([6, 10])
         .style(move |_t, st| button::Style {
@@ -3791,7 +3791,9 @@ fn render_track_row<'a>(
             text_color: p.text,
             ..Default::default()
         })
-        .on_press(play_msg)
+        .on_press(play_msg);
+    mouse_area(row_btn)
+        .on_right_press(Message::OpenTrackMenu(Some(track.clone())))
         .into()
 }
 
