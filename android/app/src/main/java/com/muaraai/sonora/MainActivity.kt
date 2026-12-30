@@ -213,6 +213,48 @@ private fun SonoraRoot(
     var pendingCoverEditTrack by remember { mutableStateOf<Track?>(null) }
 
     val playbackState by container.playbackController.state.collectAsState()
+
+    val syncContext = androidx.compose.ui.platform.LocalContext.current
+    // Poll queued remote CLI/MCP commands from paired Desktop over encrypted LAN sync.
+    LaunchedEffect(Unit) {
+        val syncPrefs = syncContext.getSharedPreferences("sonora_sync_prefs", android.content.Context.MODE_PRIVATE)
+        while (true) {
+            kotlinx.coroutines.delay(3_000L)
+            val peer = syncPrefs.getString("peer_id", null)?.let { pid ->
+                val rawTok = syncPrefs.getString("device_token", null) ?: return@let null
+                val tok = com.muaraai.sonora.data.sync.SyncTokenCipher.decrypt(rawTok) ?: return@let null
+                val ip = syncPrefs.getString("host_ip", null) ?: return@let null
+                val port = syncPrefs.getInt("host_port", 0)
+                if (port <= 0) return@let null
+                com.muaraai.sonora.data.sync.PairedPeer(
+                    peerId = pid,
+                    deviceToken = tok,
+                    hostName = syncPrefs.getString("host_name", "Sonora Desktop").orEmpty(),
+                    hostSnrId = syncPrefs.getString("host_snr_id", "").orEmpty(),
+                    hostIp = ip,
+                    hostPort = port
+                )
+            } ?: continue
+            val cmds = com.muaraai.sonora.data.sync.SonoraSyncClient.pollAndroidCommands(peer)
+                .getOrNull() ?: continue
+            for ((cmd, posMs) in cmds) {
+                when (cmd) {
+                    "play" -> if (!container.playbackController.state.value.isPlaying) {
+                        container.playbackController.togglePlayPause()
+                    }
+                    "pause" -> if (container.playbackController.state.value.isPlaying) {
+                        container.playbackController.togglePlayPause()
+                    }
+                    "toggle" -> container.playbackController.togglePlayPause()
+                    "next" -> container.playbackController.skipNext()
+                    "prev" -> container.playbackController.skipPrevious()
+                    "seek" -> if (posMs != null && posMs >= 0L) {
+                        container.playbackController.seekTo(posMs)
+                    }
+                }
+            }
+        }
+    }
     val allTracks by container.trackRepository.observeAll().collectAsState(initial = emptyList())
     val likedTracks by container.trackRepository.observeLiked().collectAsState(initial = emptyList())
     val likedIds = remember(likedTracks) { likedTracks.mapTo(mutableSetOf()) { it.id } }
