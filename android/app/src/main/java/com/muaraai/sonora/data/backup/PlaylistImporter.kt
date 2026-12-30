@@ -3,6 +3,7 @@ package com.muaraai.sonora.data.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.room.withTransaction
 import com.muaraai.sonora.data.db.PlaylistEntity
 import com.muaraai.sonora.data.db.PlaylistTrackCrossRef
 import com.muaraai.sonora.data.db.SonoraDatabase
@@ -136,26 +137,27 @@ object PlaylistImporter {
             setRequestProperty("X-YouTube-Client-Version", YTM_CLIENT_VERSION)
             setRequestProperty("Origin", "https://music.youtube.com")
         }
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            conn.disconnect()
-            error("HTTP $code")
-        }
-        val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-            val sb = StringBuilder()
-            val buf = CharArray(8192)
-            var total = 0
-            while (total < 4 * 1024 * 1024) {
-                val n = reader.read(buf)
-                if (n <= 0) break
-                sb.appendRange(buf, 0, n)
-                total += n
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                error("HTTP $code")
             }
-            sb.toString()
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(8192)
+                var total = 0
+                while (total < 4 * 1024 * 1024) {
+                    val n = reader.read(buf)
+                    if (n <= 0) break
+                    sb.appendRange(buf, 0, n)
+                    total += n
+                }
+                sb.toString()
+            }
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
-        return text
     }
 
     fun parseYouTubePlaylistJson(raw: String, fallbackName: String): ImportedPlaylist {
@@ -328,11 +330,17 @@ object PlaylistImporter {
         val rows = parseCsvRows(content)
         if (rows.isEmpty()) return ImportedPlaylist(defaultName.ifBlank { "Imported CSV" }, emptyList())
         val header = rows.first()
+        val headersNorm = header.map { it.trim().removePrefix("\uFEFF").lowercase() }
         fun findCol(vararg candidates: String): Int {
-            return header.indexOfFirst { h ->
-                val norm = h.trim().removePrefix("\uFEFF").lowercase()
-                candidates.any { c -> norm == c || norm.contains(c) }
+            for (cand in candidates) {
+                val exact = headersNorm.indexOfFirst { it == cand }
+                if (exact >= 0) return exact
             }
+            for (cand in candidates) {
+                val sub = headersNorm.indexOfFirst { it.contains(cand) }
+                if (sub >= 0) return sub
+            }
+            return -1
         }
         val titleCol = findCol("track name", "song title", "song name", "title", "track")
         if (titleCol < 0) return ImportedPlaylist(defaultName.ifBlank { "Imported CSV" }, emptyList())
@@ -444,10 +452,19 @@ object PlaylistImporter {
     }
 
     private fun readTextCapped(context: Context, uri: Uri): String {
+        val maxBytes = 16 * 1024 * 1024
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
-            require(bytes.size <= 16 * 1024 * 1024) { "Playlist file too large" }
-            return bytes.toString(Charsets.UTF_8)
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                require(total <= maxBytes) { "Playlist file exceeds 16 MB limit" }
+                out.write(buf, 0, n)
+            }
+            return out.toString(Charsets.UTF_8.name())
         } ?: error("Cannot open selected file")
     }
 
@@ -537,7 +554,9 @@ object PlaylistImporter {
                     null
                 ).use { c ->
                     while (c.moveToNext()) {
-                        artistsBySong.getOrPut(c.getString(0)) { mutableListOf() }.add(c.getString(1))
+                        val sid = c.getString(0) ?: continue
+                        val name = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                        artistsBySong.getOrPut(sid) { mutableListOf() }.add(name)
                     }
                 }
             }
@@ -558,7 +577,7 @@ object PlaylistImporter {
                     val artist = artistsBySong[id]?.joinToString(", ")
                         ?.takeIf { it.isNotBlank() } ?: "YouTube"
                     val thumb = c.getString(3)
-                        ?.takeIf { it.startsWith("https://") }
+                        ?.takeIf { isAllowedArtworkUrl(it) }
                         ?: "https://i.ytimg.com/vi/$id/sddefault.jpg"
                     if (liked) likedIds.add(id)
                     songs[id] = TrackEntity(
@@ -627,32 +646,51 @@ object PlaylistImporter {
             val trackDao = db.trackDao()
             val plDao = db.playlistDao()
 
-            for (pl in playlists) {
-                val resolved = mutableListOf<ImportItem.Resolved>()
-                for (item in pl.items) {
-                    when (item) {
-                        is ImportItem.Resolved -> resolved.add(item)
-                        is ImportItem.NeedsSearch -> skipped++
+            db.withTransaction {
+                for (pl in playlists) {
+                    val resolved = mutableListOf<ImportItem.Resolved>()
+                    for (item in pl.items) {
+                        when (item) {
+                            is ImportItem.Resolved -> resolved.add(item)
+                            is ImportItem.NeedsSearch -> skipped++
+                        }
                     }
-                }
-                if (resolved.isEmpty()) continue
-                val plId = plDao.insert(PlaylistEntity(name = pl.name, createdAt = now, updatedAt = now))
-                created++
-                resolved.forEachIndexed { idx, entry ->
-                    trackDao.upsert(entry.track)
-                    if (pl.liked || entry.liked) {
-                        trackDao.setLiked(entry.track.id, true, now)
-                    }
-                    plDao.addTrackRef(
-                        PlaylistTrackCrossRef(
-                            playlistId = plId,
-                            trackId = entry.track.id,
-                            position = idx
+                    if (resolved.isEmpty()) continue
+                    val plId = plDao.insert(PlaylistEntity(name = pl.name, createdAt = now, updatedAt = now))
+                    created++
+                    var pos = 0
+                    for (entry in resolved) {
+                        val existing = trackDao.getById(entry.track.id)
+                        if (existing == null) {
+                            trackDao.upsert(entry.track)
+                        }
+                        if (pl.liked || entry.liked) {
+                            trackDao.setLiked(entry.track.id, true, existing?.likedAt ?: now)
+                        }
+                        val rowId = plDao.addTrackRef(
+                            PlaylistTrackCrossRef(
+                                playlistId = plId,
+                                trackId = entry.track.id,
+                                position = pos
+                            )
                         )
-                    )
-                    added++
+                        if (rowId != -1L) {
+                            added++
+                            pos++
+                        }
+                    }
                 }
             }
             ImportSummary(created, added, skipped)
         }
+
+    private fun isAllowedArtworkUrl(raw: String): Boolean {
+        val uri = runCatching { URL(raw) }.getOrNull() ?: return false
+        if (uri.protocol != "https") return false
+        val host = uri.host.lowercase()
+        return host == "i.ytimg.com" ||
+            host == "lh3.googleusercontent.com" ||
+            host == "yt3.ggpht.com" ||
+            host == "yt3.googleusercontent.com"
+    }
 }
